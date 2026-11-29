@@ -120,6 +120,16 @@ void registerParityTools()
          });
 
     //==========================================================================
+    add ("mix_keys", "The mixer's Shift-key shortcuts on the selected tracks (select with set_selection tracks): bypass_inserts what = all | a-e | f-j | eq | dynamics | reverb | delay | modulation; mute_sends what = a-e | f-j | all. One call switches the matching ones off if any is on, back on if all are off.",
+         R"json({"type":"object","properties":{"action":{"type":"string","enum":["bypass_inserts","mute_sends"]},"what":{"type":"string"}},"required":["action","what"]})json",
+         [this, st, needUi, refresh] (const juce::var& a)
+         {
+             auto s = st(); if (s == nullptr) return needUi();
+             auto said = str (a, "action") == "mute_sends" ? MixKeys::muteSends (session, *s, str (a, "what")) : MixKeys::bypassInserts (session, *s, str (a, "what"));
+             refresh();
+             return said.startsWith ("Unknown") || said.startsWith ("No matching") ? ToolResult::error (said) : ToolResult::ok (said);
+         });
+
     add ("edit_command", "Run a Pro Tools edit command on the current selection (make one with set_selection first): separate, clear, delete_close_gap, cut, copy, paste, duplicate, repeat (times), fade (length_seconds), remove_fades, trim_to_selection, trim_start_to_playhead, trim_end_to_playhead, strip_silence (threshold_db, min_length_seconds, pad_seconds), consolidate, heal, nudge (direction -1/1, by_grid), select_all, insert_silence, separate_at_transients (sensitivity 0-1), mute_clips, normalize_clip_gain, reverse, quantize_to_grid (selected clip starts to the nearest grid line), repeat_to_fill (selected clips tiled to the time selection's end), batch_rename (name + number from first, digits; or find / replace).",
          R"json({"type":"object","properties":{"command":{"type":"string"},"times":{"type":"integer"},"length_seconds":{"type":"number"},"threshold_db":{"type":"number"},"min_length_seconds":{"type":"number"},"pad_seconds":{"type":"number"},"direction":{"type":"integer"},"by_grid":{"type":"boolean"},"sensitivity":{"type":"number"},"name":{"type":"string"},"first":{"type":"integer"},"digits":{"type":"integer"},"find":{"type":"string"},"replace":{"type":"string"}},"required":["command"]})json",
          [this, st, needUi, refresh] (const juce::var& a)

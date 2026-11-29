@@ -695,6 +695,24 @@ inline int runSelfTest()
         auto sel2 = call ("get_selection", "{}");
         check (sel2.contains ("Shuffle") && sel2.contains ("Grabber"), "get_selection reports mode and tool");
 
+        {   // 1.60: the mixer's Shift-key shortcuts and the zoom presets
+            call ("add_track", R"({"kind":"audio","name":"MixKeys"})");
+            call ("insert_plugin", R"({"track":"MixKeys","plugin":"4-Band EQ"})");
+            call ("insert_plugin", R"({"track":"MixKeys","plugin":"Compressor"})");
+            call ("set_selection", R"({"tracks":["MixKeys"]})");
+            auto eqOff = call ("mix_keys", R"({"action":"bypass_inserts","what":"eq"})");
+            auto ins1 = call ("get_plugin_parameters", R"({"track":"MixKeys","slot":1})"), ins2 = call ("get_plugin_parameters", R"({"track":"MixKeys","slot":2})");
+            check (eqOff.contains ("1 insert(s) bypassed") && (bool) juce::JSON::parse (ins1)["bypassed"] && ! (bool) juce::JSON::parse (ins2)["bypassed"], "Shift+E bypasses only the EQ on the selected track (" + eqOff + ")");
+            auto allOff = call ("mix_keys", R"({"action":"bypass_inserts","what":"all"})");
+            check (allOff.contains ("2 insert(s) bypassed"), "Shift+A bypasses every insert while any is on (" + allOff + ")");
+            auto allOn = call ("mix_keys", R"({"action":"bypass_inserts","what":"all"})");
+            check (allOn.contains ("back in"), "a second press brings them back (" + allOn + ")");
+            check (MixKeys::handle (*session, headlessState, 'C').contains ("Dynamics"), "the key itself: Shift+C reaches the compressor");
+            MixKeys::handle (*session, headlessState, 'C');
+            auto none = call ("mix_keys", R"({"action":"mute_sends","what":"all"})", false);
+            check (none.contains ("No matching sends"), "muting sends on a track with none says so");
+        }
+
         {   // 1.59: Repeat to Fill Selection, Batch Rename, Quantize Clips to Grid
             call ("add_track", R"({"kind":"instrument","name":"Loop","instrument":"Mothsynth"})");
             call ("create_midi_clip", R"({"track":"Loop","start_bar":1,"length_bars":1,"name":"Riff","notes":[{"pitch":"C3","start_beat":0,"length_beats":1,"velocity":90}]})");

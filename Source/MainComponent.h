@@ -473,6 +473,8 @@ public:
         if (currentView == "edit") return timeline.keyPressed (k);
         if (currentView == "mix")
         {
+            if (shift && ! cmd && ! mods.isAltDown() && ! mods.isCtrlDown())
+                if (auto said = MixKeys::handle (session, timeline.state, code); said.isNotEmpty()) { session.log.add ("You", said); repaint(); return true; }
             if (shift && ! cmd && (ch == 's' || ch == 'm' || ch == 'r'))
                 for (auto t : session.getRows())
                     if (timeline.state.isTrackSelected (t))

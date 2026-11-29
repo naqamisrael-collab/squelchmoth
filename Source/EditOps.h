@@ -5,6 +5,8 @@
 
 #include "EditState.h"
 #include "RenderGuard.h"
+#include "Signature.h"
+#include "PluginCatalog.h"
 
 namespace EditOps
 {
@@ -798,5 +800,84 @@ namespace EditOps
         if (Prefs::playFromSelection() && st.timeSelection && st.timeSelection->getLength() > 0.001s)
             return st.timeSelection->getStart();
         return tr.getPosition();
+    }
+}
+
+//==============================================================================
+/** 1.60: the mixer's Shift-key shortcuts, on the selected tracks - bypass inserts (all, slots A-E, F-J, or by kind:
+    EQ, Dynamics, Reverb, Delay, Modulation) and mute sends (A-E, F-J, all). A press switches the matching ones off when
+    any is on, and back on when all are off. Shared by the Edit window, the Mix window and the assistant's tool. */
+namespace MixKeys
+{
+    inline juce::String kindOf (te::Plugin& p)
+    {
+        if (auto ext = dynamic_cast<te::ExternalPlugin*> (&p)) return PluginCatalog::classify (ext->getName(), ext->desc.category, ext->desc.isInstrument);
+        if (auto e = Signature::findForPlugin (p)) return PluginCatalog::classifyBuiltIn (e->name, e->category);
+        return PluginCatalog::classifyBuiltIn (p.getName(), {});
+    }
+
+    /** what: all, a-e, f-j, eq, dynamics, reverb, delay, modulation. Returns a sentence saying what was done. */
+    inline juce::String bypassInserts (Session& session, TimelineState& st, juce::String what)
+    {
+        what = what.toLowerCase().removeCharacters (" _");
+        const juce::String kind = what == "eq" ? "EQ" : what == "dynamics" ? "Dynamics" : what == "reverb" ? "Reverb" : what == "delay" ? "Delay" : what == "modulation" ? "Modulation" : juce::String();
+        if (kind.isEmpty() && what != "all" && what != "a-e" && what != "f-j") return "Unknown kind '" + what + "': all, a-e, f-j, eq, dynamics, reverb, delay, modulation";
+        juce::Array<te::Plugin*> hit;
+        for (auto t : session.getRows())
+            if (st.isTrackSelected (t))
+                if (auto at = dynamic_cast<te::AudioTrack*> (t))
+                {
+                    auto ins = Session::getInserts (at->pluginList, at);
+                    for (int i = 0; i < ins.size(); ++i)
+                    {
+                        const bool match = what == "all" || (what == "a-e" && i < 5) || (what == "f-j" && i >= 5 && i < 10) || (kind.isNotEmpty() && kindOf (*ins[i]) == kind);
+                        if (match) hit.add (ins[i]);
+                    }
+                }
+        if (hit.isEmpty()) return "No matching inserts on the selected tracks";
+        bool anyOn = false; for (auto p : hit) anyOn = anyOn || p->isEnabled();
+        for (auto p : hit) p->setEnabled (! anyOn);
+        return juce::String (hit.size()) + " insert(s) " + (anyOn ? "bypassed" : "back in") + " (" + (kind.isNotEmpty() ? kind : what.toUpperCase()) + ")";
+    }
+
+    /** what: a-e, f-j, all. */
+    inline juce::String muteSends (Session& session, TimelineState& st, juce::String what)
+    {
+        what = what.toLowerCase().removeCharacters (" _");
+        if (what != "all" && what != "a-e" && what != "f-j") return "Unknown: a-e, f-j, all";
+        juce::Array<te::AuxSendPlugin*> hit;
+        for (auto t : session.getRows())
+            if (st.isTrackSelected (t))
+                if (auto at = dynamic_cast<te::AudioTrack*> (t))
+                {
+                    auto sends = Session::getSends (*at);
+                    for (int i = 0; i < sends.size(); ++i)
+                        if (what == "all" ? i < 10 : what == "a-e" ? i < 5 : (i >= 5 && i < 10)) hit.add (sends[i]);
+                }
+        if (hit.isEmpty()) return "No matching sends on the selected tracks";
+        bool anyOn = false; for (auto s : hit) anyOn = anyOn || ! s->isMute();
+        for (auto s : hit) s->setMute (anyOn);
+        return juce::String (hit.size()) + " send(s) " + (anyOn ? "muted" : "unmuted") + " (" + what.toUpperCase() + ")";
+    }
+
+    /** The key itself (Shift held, nothing else). Empty when the key is not one of these. */
+    inline juce::String handle (Session& session, TimelineState& st, int keyCode)
+    {
+        switch (keyCode)
+        {
+            case 'A': return bypassInserts (session, st, "all");
+            case '2': return bypassInserts (session, st, "a-e");
+            case '3': return bypassInserts (session, st, "f-j");
+            case 'E': return bypassInserts (session, st, "eq");
+            case 'C': return bypassInserts (session, st, "dynamics");
+            case 'V': return bypassInserts (session, st, "reverb");
+            case 'D': return bypassInserts (session, st, "delay");
+            case 'W': return bypassInserts (session, st, "modulation");
+            case '4': return muteSends (session, st, "a-e");
+            case '5': return muteSends (session, st, "f-j");
+            case 'Q': return muteSends (session, st, "all");
+            default: break;
+        }
+        return {};
     }
 }

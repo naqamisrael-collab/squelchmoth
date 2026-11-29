@@ -840,6 +840,24 @@ public:
         // Tab to transient / clip boundary
         if (code == juce::KeyPress::tabKey) { canvas.tabToNext (alt); repaintAll(); return true; }
 
+        // 1.60: Shift + A / 2 / 3 / E / C / V / D / W bypass inserts, Shift + 4 / 5 / Q mute sends, on the selected tracks
+        if (shift && ! cmd && ! alt && ! mods.isCtrlDown())
+            if (auto said = MixKeys::handle (session, state, code); said.isNotEmpty()) { session.log.add ("You", said); repaintAll(); return true; }
+        // 1.60: zoom presets - Ctrl + 1-5 recalls, Ctrl + Option + 1-5 stores the present zoom
+        if (mods.isCtrlDown() && ! cmd && ! shift && code >= '1' && code <= '5')
+        {
+            static const double defaults[5] = { 0.5, 0.1, 0.02, 0.005, 0.001 };
+            const auto key = "zoomPreset" + juce::String (code - '0');
+            if (alt) Prefs::set (key.toRawUTF8(), state.secondsPerPixel);
+            else
+            {
+                double at = session.edit != nullptr ? session.edit->getTransport().getPosition().inSeconds() : state.viewStart;
+                if (state.timeSelection) at = state.timeSelection->getStart().inSeconds();
+                const double want = juce::jlimit (0.00002, 2.0, Prefs::getDouble (key.toRawUTF8(), defaults[code - '1']));
+                state.secondsPerPixel = want; state.viewStart = juce::jmax (0.0, at - 0.25 * canvas.getWidth() * want); repaintAll();
+            }
+            return true;
+        }
         // Track selection / solo / mute / arm on selected tracks
         if (shift && ! cmd && (ch == 's' || ch == 'm' || ch == 'r'))
         {
