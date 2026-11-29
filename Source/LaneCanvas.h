@@ -1606,6 +1606,26 @@ public:
         aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw] (int r) { aw->setVisible (false); if (r == 1) { EditOps::duplicate (session, state, juce::jlimit (1, 200, aw->getTextEditorContents ("n").getIntValue())); notify(); } }));
     }
 
+    /** Edit > Batch Fades (1.61): one length for fades on free clip edges and crossfades where the selected clips butt. */
+    void batchFadesDialog()
+    {
+        auto aw = std::make_shared<juce::AlertWindow> ("Batch Fades", "Fades on the selected clips (or every clip in the selection). Type 0 in a box to leave that part out.", juce::MessageBoxIconType::NoIcon);
+        aw->addTextEditor ("len", "10", "Length in ms");
+        aw->addTextEditor ("in", "1", "Fade ins (1 / 0)");
+        aw->addTextEditor ("out", "1", "Fade outs (1 / 0)");
+        aw->addTextEditor ("x", "1", "Crossfades (1 / 0)");
+        aw->addButton ("Fade", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw] (int r)
+        {
+            aw->setVisible (false);
+            if (r != 1) return;
+            EditOps::batchFades (session, state, aw->getTextEditorContents ("len").getDoubleValue(), aw->getTextEditorContents ("in").getIntValue() != 0,
+                                 aw->getTextEditorContents ("out").getIntValue() != 0, aw->getTextEditorContents ("x").getIntValue() != 0);
+            notify();
+        }));
+    }
+
     /** Clip > Batch Rename (1.59): a new name with numbers, or find and replace in the selected clips' names. */
     void batchRenameDialog()
     {

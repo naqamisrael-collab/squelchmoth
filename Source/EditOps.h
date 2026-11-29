@@ -5,6 +5,7 @@
 
 #include "EditState.h"
 #include "RenderGuard.h"
+#include <set>
 #include "Signature.h"
 #include "PluginCatalog.h"
 
@@ -634,6 +635,61 @@ namespace EditOps
 
     //==========================================================================
     /** Heal Separation (Cmd+H): rejoins adjacent pieces of the same source file. */
+    /** Edit > Fades > Batch Fades (1.61): on the selected clips (or every clip in the time selection) - a fade in at each
+        free start, a fade out at each free end, and a crossfade of the same length centred on every join where two of
+        them butt. Lengths in milliseconds; each part can be left out. Returns fades + crossfades made. */
+    inline int batchFades (Session& session, TimelineState& st, double lengthMs = 10.0, bool fadeIns = true, bool fadeOuts = true, bool crossfades = true)
+    {
+        Clips targets = st.selectedClips;
+        if (targets.empty() && st.timeSelection)
+            for (auto t : targetTracks (session, st)) for (auto& c : clipsIn (*t, *st.timeSelection)) targets.push_back (c);
+        const double len = juce::jlimit (0.001, 10.0, lengthMs / 1000.0);
+        auto shape = Prefs::fadeShape();
+        auto type = shape == "s-curve" ? te::AudioFadeCurve::sCurve : (shape == "convex" ? te::AudioFadeCurve::convex : (shape == "concave" ? te::AudioFadeCurve::concave : te::AudioFadeCurve::linear));
+        std::vector<te::AudioClipBase*> clips;
+        for (auto& c : targets) if (auto ac = dynamic_cast<te::AudioClipBase*> (c.get())) clips.push_back (ac);
+        std::sort (clips.begin(), clips.end(), [] (auto a, auto b) { return a->getPosition().getStart() < b->getPosition().getStart(); });
+        std::set<te::AudioClipBase*> joinedAtStart, joinedAtEnd;
+        int n = 0;
+        for (auto a : clips)
+            for (auto b : clips)
+            {
+                if (a == b || a->getClipTrack() != b->getClipTrack()) continue;
+                const auto j = a->getPosition().getEnd();
+                if (std::abs ((b->getPosition().getStart() - j).inSeconds()) > 0.002) continue;
+                joinedAtEnd.insert (a); joinedAtStart.insert (b);
+                if (crossfades && crossfade (*a, *b, te::TimeRange (j - te::TimeDuration::fromSeconds (0.5 * len), j + te::TimeDuration::fromSeconds (0.5 * len))) > 0) ++n;
+            }
+        for (auto c : clips)
+        {
+            const double most = 0.45 * c->getPosition().getLength().inSeconds();
+            if (fadeIns && ! joinedAtStart.count (c))  { c->setFadeInType (type);  c->setFadeIn (te::TimeDuration::fromSeconds (juce::jmin (len, most)));  ++n; }
+            if (fadeOuts && ! joinedAtEnd.count (c))   { c->setFadeOutType (type); c->setFadeOut (te::TimeDuration::fromSeconds (juce::jmin (len, most))); ++n; }
+        }
+        return n;
+    }
+
+    /** Edit > Automation > Thin (1.61): removes automation points that barely change the line, on the selected tracks,
+        inside the time selection (or everywhere). strength 0 light, 1 medium, 2 heavy (the engine's own three steps:
+        points closer than 30 / 50 / 80 ms and 0.4 / 3 / 6 % of the range). Returns points removed. */
+    inline int thinAutomation (Session& session, TimelineState& st, int strength, int* curvesTouched = nullptr)
+    {
+        if (session.edit == nullptr) return 0;
+        const auto range = st.timeSelection && st.timeSelection->getLength() > 0.001s ? *st.timeSelection : te::TimeRange (te::TimePosition(), te::TimePosition::fromSeconds (1.0e6));
+        int removed = 0, touched = 0;
+        for (auto t : session.getRows())
+            if (st.isTrackSelected (t))
+                for (auto p : t->getAllAutomatableParams())
+                {
+                    auto& curve = p->getCurve();
+                    if (curve.getNumPoints() < 3) continue;
+                    const int r = te::simplify (curve, juce::jlimit (0, 2, strength), range, p->getValueRange(), &session.edit->getUndoManager());
+                    if (r > 0) { removed += r; ++touched; }
+                }
+        if (curvesTouched != nullptr) *curvesTouched = touched;
+        return removed;
+    }
+
     /** Clip > Quantize to Grid (1.59): each selected clip's start moves to the nearest grid line (sync point not used yet). One undo step. */
     inline int quantizeClipsToGrid (Session& session, TimelineState& st)
     {

@@ -781,6 +781,8 @@ public:
         if (cmd && code == 'E') { EditOps::separate (session, state); repaintAll(); return true; }
         if (cmd && ! shift && code == 'D') { EditOps::duplicate (session, state); repaintAll(); return true; }
         if ((cmd && shift && code == 'D') || (alt && code == 'R')) { canvas.repeatDialog(); return true; }
+        if (cmd && shift && code == 'F') { canvas.batchFadesDialog(); return true; }                                                                   // 1.61: Batch Fades
+        if (cmd && alt && code == 'T') { int curves = 0; const int n = EditOps::thinAutomation (session, state, 1, &curves); session.log.add ("You", "Thin Automation: " + juce::String (n) + " point(s) removed from " + juce::String (curves) + " line(s)"); repaintAll(); return true; }   // 1.61
         if (cmd && code == 'F') { EditOps::fade (session, state); repaintAll(); return true; }
         if (cmd && code == 'U') { canvas.stripSilenceDialog(); return true; }
         if (cmd && code == 'H') { EditOps::heal (session, state); repaintAll(); return true; }

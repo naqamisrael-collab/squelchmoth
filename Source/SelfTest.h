@@ -695,6 +695,33 @@ inline int runSelfTest()
         auto sel2 = call ("get_selection", "{}");
         check (sel2.contains ("Shuffle") && sel2.contains ("Grabber"), "get_selection reports mode and tool");
 
+        if (! bounced.isEmpty())   // 1.61: Batch Fades on real audio - one clip cut in three: fade in, two crossfades, fade out
+        {
+            call ("add_track", R"({"kind":"audio","name":"Fades"})");
+            call ("import_audio", R"({"track":"Fades","path":")" + bounced[0].getFullPathName().replace ("\\", "/") + R"(","start_bar":1})");
+            call ("set_edit_mode", R"({"mode":"slip"})");
+            call ("set_selection", R"({"start_seconds":0.5,"end_seconds":1.0,"tracks":["Fades"]})");
+            call ("edit_command", R"({"command":"separate"})");
+            call ("set_selection", R"({"start_seconds":0,"end_seconds":600,"tracks":["Fades"],"all_clips_in_range":true})");
+            auto bf = call ("edit_command", R"({"command":"batch_fades","length_ms":20})");
+            auto fc = juce::JSON::parse (call ("list_clips", R"({"track":"Fades"})"))[0]["clips"];
+            const int nf = fc.size();
+            const double firstIn = nf > 0 ? (double) fc[0]["fade_in_seconds"] : -1, lastOut = nf > 0 ? (double) fc[nf - 1]["fade_out_seconds"] : -1, midIn = nf > 1 ? (double) fc[1]["fade_in_seconds"] : -1;
+            check (nf == 3 && std::abs (firstIn - 0.02) < 0.001 && std::abs (lastOut - 0.02) < 0.001 && midIn > 0.005,
+                   "Batch Fades: 20 ms in on the first clip, out on the last, crossfades at both joins (" + bf + "; " + juce::String (nf) + " clips, " + juce::String (firstIn, 3) + " / " + juce::String (midIn, 3) + " / " + juce::String (lastOut, 3) + " s)");
+            call ("set_selection", R"({"clear":true})");
+        }
+
+        {   // 1.61: Thin Automation
+            call ("add_track", R"({"kind":"audio","name":"Thin"})");
+            juce::String pts; for (int i = 0; i < 200; ++i) pts << (i ? "," : "") << "{\"seconds\":" << juce::String (1.0 + i * 0.01, 3) << ",\"value\":" << juce::String (-12.0 + i * 0.03, 3) << "}";
+            call ("write_automation", "{\"track\":\"Thin\",\"target\":\"volume\",\"points\":[" + pts + "]}");
+            call ("set_selection", R"({"clear":true})"); call ("set_selection", R"({"tracks":["Thin"]})");
+            auto thin = call ("edit_command", R"({"command":"thin_automation","strength":2})");
+            const int gone = thin.fromFirstOccurrenceOf ("thin_automation: ", false, false).getIntValue();
+            check (gone >= 100 && gone < 200 && thin.contains ("1 automation line"), "Thin Automation removes most of 200 points on a straight ramp and keeps its ends (" + thin + ")");
+        }
+
         {   // 1.60: the mixer's Shift-key shortcuts and the zoom presets
             call ("add_track", R"({"kind":"audio","name":"MixKeys"})");
             call ("insert_plugin", R"({"track":"MixKeys","plugin":"4-Band EQ"})");
