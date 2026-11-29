@@ -1203,3 +1203,47 @@ namespace TimeOps
         return "Bars " + juce::String (startBar) + " to " + juce::String (endBar) + " cut out (" + juce::String (r.getLength().inSeconds(), 3) + " s); what followed moved earlier";
     }
 }
+
+//==============================================================================
+/** 1.69: Edit > Automation > Copy to Send - the track's volume automation written onto a send's level, so the send
+    follows the fader's moves (both use the same fader scale, so the numbers carry over as they are). On the selected
+    tracks, inside the time selection or everywhere. send: 0-based, or -1 for every send. Returns a sentence. */
+namespace AutoOps
+{
+    inline juce::String copyVolumeToSend (Session& session, TimelineState& st, int send)
+    {
+        if (session.edit == nullptr) return "Error: no session";
+        const bool whole = ! (st.timeSelection && st.timeSelection->getLength() > 0.001s);
+        const auto range = whole ? te::TimeRange (te::TimePosition(), te::TimePosition::fromSeconds (1.0e6)) : *st.timeSelection;
+        auto* um = &session.edit->getUndoManager();
+        int sendsDone = 0, points = 0, tracksSeen = 0;
+        for (auto t : session.getRows())
+        {
+            auto at = dynamic_cast<te::AudioTrack*> (t);
+            if (at == nullptr || ! st.isTrackSelected (t) || at->getVolumePlugin() == nullptr) continue;
+            ++tracksSeen;
+            auto src = at->getVolumePlugin()->volParam; auto& from = src->getCurve();
+            auto sends = Session::getSends (*at);
+            for (int i = 0; i < sends.size(); ++i)
+            {
+                if (send >= 0 && i != send) continue;
+                auto dst = sends[i]->gain; if (dst == nullptr) continue;
+                auto& to = dst->getCurve();
+                if (from.getNumPoints() == 0) { dst->setParameter (src->getCurrentValue(), juce::sendNotification); ++sendsDone; continue; }   // no moves written: the send takes the fader's level
+                to.removePointsInRegion (range, um);
+                if (! whole) { to.addPoint (range.getStart(), from.getValueAt (range.getStart(), src->getCurrentValue()), 0.0f, um); ++points; }
+                for (int k = 0; k < from.getNumPoints(); ++k)
+                {
+                    const auto when = from.getPointTime (k);
+                    if (when < range.getStart() || when > range.getEnd()) continue;
+                    to.addPoint (when, from.getPointValue (k), from.getPointCurve (k), um); ++points;
+                }
+                if (! whole) { to.addPoint (range.getEnd(), from.getValueAt (range.getEnd(), src->getCurrentValue()), 0.0f, um); ++points; }
+                ++sendsDone;
+            }
+        }
+        if (tracksSeen == 0) return "Error: select the tracks whose volume automation should go to their sends";
+        if (sendsDone == 0) return send >= 0 ? "Error: the selected tracks have no send " + juce::String::charToString ((juce::juce_wchar) ('A' + juce::jlimit (0, 25, send))) : juce::String ("Error: the selected tracks have no sends");
+        return "Volume automation copied to " + juce::String (sendsDone) + " send(s): " + juce::String (points) + " point(s) written" + (whole ? "" : " inside the selection");
+    }
+}

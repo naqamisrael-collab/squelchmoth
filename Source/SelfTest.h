@@ -751,6 +751,25 @@ inline int runSelfTest()
             call ("set_selection", R"({"clear":true})");
         }
 
+        {   // 1.69: Copy Volume Automation to Sends
+            call ("add_track", R"({"kind":"audio","name":"SendAuto"})");
+            call ("add_send", R"({"track":"SendAuto","bus":"new","bus_name":"SendAuto Verb","level_db":-10})");
+            call ("write_automation", R"({"track":"SendAuto","target":"volume","points":[{"seconds":1,"value":-20},{"seconds":2,"value":0},{"seconds":3,"value":-6}]})");
+            call ("set_selection", R"({"clear":true})"); call ("set_selection", R"({"tracks":["SendAuto"]})");
+            auto cps = call ("edit_command", R"({"command":"copy_automation_to_send","send":"A"})");
+            bool same = false; int n1 = 0, n2 = 0;
+            if (auto sat = session->findTrack (juce::var ("SendAuto")))
+                if (auto sds = Session::getSends (*sat); sds.size() == 1 && sat->getVolumePlugin() != nullptr)
+                {
+                    auto& a1 = sat->getVolumePlugin()->volParam->getCurve(); auto& a2 = sds[0]->gain->getCurve(); n1 = a1.getNumPoints(); n2 = a2.getNumPoints(); same = n1 == 3 && n2 == 3;
+                    for (double tt : { 1.0, 1.5, 2.0, 2.7, 3.0 }) if (std::abs (a1.getValueAt (te::TimePosition::fromSeconds (tt), 0.0f) - a2.getValueAt (te::TimePosition::fromSeconds (tt), 1.0f)) > 1.0e-4f) same = false;
+                }
+            check (same && cps.contains ("1 send(s)") && cps.contains ("3 point(s)"), "the send's level now follows the fader's three points exactly (" + cps + "; " + juce::String (n1) + " / " + juce::String (n2) + " points)");
+            auto noB = call ("edit_command", R"({"command":"copy_automation_to_send","send":"B"})", false);
+            check (noB.contains ("no send B"), "a send that is not there is named");
+            call ("set_selection", R"({"clear":true})");
+        }
+
         {   // 1.68: command search - the ranking, and the window's own run path on a made-up menu
             juce::Array<juce::var> tr;
             auto addCmd = [&tr] (const char* path, bool enabled) { auto o = new juce::DynamicObject(); o->setProperty ("path", path); o->setProperty ("enabled", enabled); tr.add (juce::var (o)); };

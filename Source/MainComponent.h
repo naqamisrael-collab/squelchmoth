@@ -564,6 +564,7 @@ public:
             m.addItem (124, "Separate Clip at Transients", audioSel);
             m.addItem (113, "Heal Separation  (" SQ_CMD "+H)", clipSel);
             m.addItem (125, "Batch Fades...  (" SQ_CMD "+Shift+F)", clipSel || timeSel);
+            m.addItem (127, "Copy Volume Automation to Sends  (" SQ_CMD "+" SQ_OPT "+H)", trackSel || anySel);
             m.addItem (126, "Thin Automation on selected tracks  (" SQ_CMD "+" SQ_OPT "+T)", trackSel || anySel);
             m.addItem (121, "Repeat to Fill Selection  (" SQ_CMD "+" SQ_OPT "+V)", clipSel && timeSel);
             m.addItem (122, "Quantize Clips to Grid  (" SQ_CMD "+0)", clipSel);
@@ -1019,6 +1020,7 @@ public:
         else if (id == 124 || id == 607) separateAtTransients();
         else if (id == 113) { EditOps::heal (session, st); repaintViews(); }
         else if (id == 125) timeline.keyPressed (juce::KeyPress ('F', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0));
+        else if (id == 127) { auto said = AutoOps::copyVolumeToSend (session, st, -1); if (said.startsWith ("Error")) Ui::message (juce::MessageBoxIconType::InfoIcon, "Copy Automation to Sends", said.fromFirstOccurrenceOf ("Error: ", false, false)); else session.log.add ("You", said); repaintViews(); }
         else if (id == 126) timeline.keyPressed (juce::KeyPress ('T', juce::ModifierKeys::commandModifier | juce::ModifierKeys::altModifier, 0));
         else if (id == 121) { juce::String err; EditOps::repeatToFill (session, st, err); if (err.isNotEmpty()) Ui::message (juce::MessageBoxIconType::InfoIcon, "Repeat to Fill Selection", err); repaintViews(); }
         else if (id == 122) { EditOps::quantizeClipsToGrid (session, st); repaintViews(); }
