@@ -726,6 +726,24 @@ inline int runSelfTest()
             auto cyc = EditOps::compCycle (*session, headlessState, 1);
             auto after = call ("playlists", R"({"track":"Comp","action":"list"})");
             check (cyc.contains ("take 1") && after.contains ("2 take(s)") && ! after.contains ("take 2") && juce::JSON::parse (call ("list_clips", R"({"track":"Comp"})"))[0]["clips"].size() == 1, "Cmd+Shift+Down over that stretch puts take 1 back and the pieces join up (" + cyc + " | " + after + ")");
+            {   // 1.63: takes stored the engine's way (as loop recording leaves them) are read, switched without loss, and laid out
+                call ("add_track", R"({"kind":"audio","name":"Loop takes"})");
+                call ("import_audio", R"({"track":"Loop takes","path":")" + wavPath + R"(","start_bar":1})");
+                if (auto lt = session->findTrack (juce::var ("Loop takes")))
+                    if (auto lwc = dynamic_cast<te::WaveAudioClip*> (lt->getClips().getFirst()))
+                    {
+                        lwc->addTake (bounced[0]); lwc->addTake (bounced[0]); lwc->addTake (bounced[0]);
+                        check (EditOps::takeFiles (*lwc).size() == 3, "three engine takes are read as three files");
+                        auto selTake = call ("playlists", R"({"track":"Loop takes","action":"select","take":3})");
+                        auto still = call ("playlists", R"({"track":"Loop takes","action":"list"})");
+                        check (selTake.contains ("take 3") && still.startsWith ("3 take(s)"), "choosing take 3 keeps all three takes (" + still + ")");
+                        const int before = session->getTracks().size();
+                        auto ex = call ("playlists", R"({"track":"Loop takes","action":"expand_to_tracks"})");
+                        check (session->getTracks().size() == before + 3 && ex.contains ("3 muted track"), "every take laid out on its own muted track (" + ex + ")");
+                        auto t2 = call ("playlists", R"({"track":"Loop takes take 2","action":"list"})");
+                        check (t2.contains ("s take 2") && ! t2.contains ("s take 3"), "the second of them plays take 2 (" + t2 + ")");
+                    }
+            }
             auto bad = call ("playlists", R"({"track":"Comp","action":"comp","take":9,"start_seconds":0.5,"end_seconds":1.0})", false);
             check (bad.contains ("does not exist"), "a take that is not there is refused by number");
             call ("set_selection", R"({"clear":true})");

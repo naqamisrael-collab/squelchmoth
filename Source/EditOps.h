@@ -736,6 +736,50 @@ namespace EditOps
         return {};
     }
 
+    /** The whole clip plays a take (1.63: used everywhere a take is chosen - the engine's own switch drops takes
+        whose files it cannot find in a project database, which Squelchmoth sessions do not have). */
+    inline juce::String selectTake (te::WaveAudioClip& wc, int take)
+    {
+        auto t = dynamic_cast<te::AudioTrack*> (wc.getClipTrack());
+        return t != nullptr ? compUseTake (*t, take, wc.getPosition().time) : juce::String ("The clip is not on an audio track");
+    }
+
+    /** Every take laid out on its own muted track under this one, so they can be seen and heard side by side.
+        Returns how many tracks were made. */
+    inline int expandTakesToTracks (te::AudioTrack& t)
+    {
+        auto clips = takeClipsOn (t);
+        if (clips.empty()) return 0;
+        const int n = takeFiles (*clips.front()).size(); int made = 0; te::Track* after = &t;
+        for (int i = 0; i < n; ++i)
+        {
+            auto stt = t.state.createCopy();
+            te::EditItemID::remapIDs (stt, nullptr, t.edit);
+            stt.setProperty (te::IDs::name, t.getName() + " take " + juce::String (i + 1), nullptr);
+            auto nt = t.edit.insertTrack (te::TrackInsertPoint (t.getParentFolderTrack(), after), stt, nullptr);
+            if (auto at = dynamic_cast<te::AudioTrack*> (nt.get()))
+            {
+                compUseTake (*at, i, te::TimeRange (te::TimePosition(), te::TimePosition::fromSeconds (1.0e6)));
+                at->setMute (true); after = at; ++made;
+            }
+        }
+        return made;
+    }
+
+    /** Forgets the other takes: every take clip on the track keeps only what it plays now (the files stay on disk). */
+    inline int keepCurrentTakesOnly (te::AudioTrack& t)
+    {
+        int n = 0;
+        for (auto wc : takeClipsOn (t))
+        {
+            auto* um = &wc->edit.getUndoManager();
+            wc->state.removeProperty ("sqmTakes", um); wc->state.removeProperty ("sqmTake", um);
+            if (wc->hasAnyTakes()) wc->clearTakes();
+            ++n;
+        }
+        return n;
+    }
+
     /** The take playing at a timeline time on a track (0-based; -1 none). */
     inline int compTakeAt (te::AudioTrack& t, double seconds)
     {

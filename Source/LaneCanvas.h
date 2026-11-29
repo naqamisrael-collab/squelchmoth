@@ -1079,7 +1079,7 @@ private:
                 {
                     if (std::abs (ac->getGainDB()) > 0.05f) label << "  " << (ac->getGainDB() > 0 ? "+" : "") << juce::String (ac->getGainDB(), 1) << " dB";
                     if (ac->getAutoTempo()) label << "  ~";
-                    if (ac->hasAnyTakes()) label << "  [" << (ac->getCurrentTake() + 1) << "/" << ac->getTakes().size() << "]";
+                    if (auto wct = dynamic_cast<te::WaveAudioClip*> (ac)) if (const int nt = EditOps::takeFiles (*wct).size(); nt > 0) label << "  [take " << (EditOps::takeOf (*wct) + 1) << "/" << nt << "]";
                     if (ac->getClipEffects() != nullptr && ac->state.getChildWithName (te::IDs::EFFECTS).getNumChildren() > 0) label << "  fx";
                 }
                 g.drawText (label, r.withHeight (15.0f).reduced (5, 0).toNearestInt(), juce::Justification::centredLeft, true);
@@ -1511,13 +1511,12 @@ public:
             audioSuite.addItem (55, "Remove all rendered effects", ac->getClipEffects() != nullptr && ac->state.getChildWithName (te::IDs::EFFECTS).getNumChildren() > 0);
             m.addSubMenu ("AudioSuite (rendered effects)", audioSuite);
 
-            if (ac->hasAnyTakes())
+            if (auto wct = dynamic_cast<te::WaveAudioClip*> (ac); wct != nullptr && ! EditOps::takeFiles (*wct).isEmpty())
             {
-                auto tk = ac->getTakes();
-                for (int i = 0; i < tk.size(); ++i) takes.addItem (60 + i, "Take " + juce::String (i + 1), true, ac->getCurrentTake() == i);
+                const int nt = EditOps::takeFiles (*wct).size(), cur = EditOps::takeOf (*wct);
+                for (int i = 0; i < nt; ++i) takes.addItem (60 + i, "Take " + juce::String (i + 1), true, cur == i);
                 takes.addSeparator();
-                takes.addItem (90, "Expand takes to new tracks");
-                takes.addItem (91, "Expand takes to lanes (comp)");
+                takes.addItem (90, "Lay every take out on its own (muted) track");
                 m.addSubMenu ("Playlists / takes", takes);
             }
         }
@@ -1578,9 +1577,8 @@ public:
                 else if (r == 44) speedDialog();
                 else if (r == 24) { if (openInCutLab) openInCutLab (*cp); }
                 else if (r >= 50 && r <= 55) applyAudioSuite (r);
-                else if (r >= 60 && r < 90) ac->setCurrentTake (r - 60);
-                else if (r == 90) ac->unpackTakes (true);
-                else if (r == 91) ac->unpackTakes (false);
+                else if (r >= 60 && r < 90) { if (auto wct = dynamic_cast<te::WaveAudioClip*> (ac)) { auto e = EditOps::selectTake (*wct, r - 60); if (e.isNotEmpty()) session.log.add ("You", e); } }
+                else if (r == 90) { if (auto at = dynamic_cast<te::AudioTrack*> (ac->getClipTrack())) EditOps::expandTakesToTracks (*at); }
                 else if (PluginMenu::isSearch (r))
                 {
                     auto sp = juce::Component::SafePointer<juce::Component> (this);

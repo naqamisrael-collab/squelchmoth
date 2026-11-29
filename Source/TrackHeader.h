@@ -474,7 +474,7 @@ public:
             elasticBtn.setButtonText (idx == 0 ? "EL" : juce::String (Session::elasticModeNames()[idx]).substring (0, 2).toUpperCase());
             elasticBtn.setColour (juce::TextButton::buttonColourId, idx == 0 ? Theme::panel2() : Theme::mint().darker (0.5f));
             int takes = 0;
-            for (auto c : audio->getClips()) if (auto a = dynamic_cast<te::AudioClipBase*> (c)) if (a->hasAnyTakes()) takes = juce::jmax (takes, (int) a->getTakes().size());
+            for (auto wc : EditOps::takeClipsOn (*audio)) takes = juce::jmax (takes, EditOps::takeFiles (*wc).size());
             playlistBtn.setButtonText (takes > 0 ? "P" + juce::String (takes) : "P");
             playlistBtn.setColour (juce::TextButton::buttonColourId, takes > 0 ? Theme::violet().darker (0.3f) : Theme::panel2());
         }
@@ -599,42 +599,37 @@ private:
     {
         if (audio == nullptr) return;
         juce::PopupMenu m;
-        te::AudioClipBase* takeClip = nullptr;
-        for (auto c : audio->getClips()) if (auto a = dynamic_cast<te::AudioClipBase*> (c)) if (a->hasAnyTakes()) { takeClip = a; break; }
-        if (takeClip == nullptr)
+        auto compClips = EditOps::takeClipsOn (*audio);       // 1.63: all take handling goes through Squelchmoth's own takes
+        if (compClips.empty())
         {
-            m.addItem (1, "No alternate playlists yet - loop record to create takes", false);
+            m.addItem (1, "No takes yet - loop record over a selection, or ask the assistant to add a take", false);
             m.addItem (2, "Duplicate track as new playlist");
         }
         else
         {
-            auto takes = takeClip->getTakes();
-            for (int i = 0; i < takes.size(); ++i) m.addItem (10 + i, "Playlist " + juce::String (i + 1) + "  (" + takeClip->getName() + ")", true, takeClip->getCurrentTake() == i);
+            const bool sel = state.timeSelection && state.timeSelection->getLength() > 0.001s;
+            const int n = EditOps::takeFiles (*compClips.front()).size();
+            const int whole = compClips.size() == 1 ? EditOps::takeOf (*compClips.front()) : -1;
+            for (int i = 0; i < n; ++i) m.addItem (10 + i, "Take " + juce::String (i + 1) + " for the whole part", true, whole == i);
+            juce::PopupMenu cmenu;
+            for (int i = 0; i < n; ++i) cmenu.addItem (40 + i, "Take " + juce::String (i + 1), sel);
             m.addSeparator();
-            m.addItem (3, "Expand all takes to new tracks");
-            m.addItem (4, "Expand takes to lanes on this track (comp)");
-            m.addItem (5, "Keep current take only");
+            m.addSubMenu (sel ? "Comp: the Edit selection plays..." : "Comp: make a time selection first", cmenu, sel);
+            m.addItem (6, "Now: " + EditOps::compDescribe (*audio).substring (0, 100), false);
+            m.addSeparator();
+            m.addItem (3, "Lay every take out on its own (muted) track");
+            m.addItem (5, "Keep what plays now, forget the other takes");
+            m.addSeparator();
+            m.addItem (2, "Duplicate track as new playlist");
         }
-        {   // 1.62: comping from the menu - the Edit selection plays a chosen take
-            auto compClips = EditOps::takeClipsOn (*audio);
-            if (! compClips.empty())
-            {
-                const bool sel = state.timeSelection && state.timeSelection->getLength() > 0.001s;
-                const int n = EditOps::takeFiles (*compClips.front()).size();
-                juce::PopupMenu cmenu;
-                for (int i = 0; i < n; ++i) cmenu.addItem (40 + i, "Take " + juce::String (i + 1), sel);
-                m.addSeparator();
-                m.addSubMenu (sel ? "Comp: the Edit selection plays..." : "Comp: make a time selection first", cmenu, sel);
-                m.addItem (6, "Now: " + EditOps::compDescribe (*audio).substring (0, 100), false);
-            }
-        }
-        te::Clip::Ptr tc (takeClip);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (playlistBtn), [this, tc] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (playlistBtn), [this] (int r)
         {
-            if (r >= 40)
-            {
-                if (audio != nullptr && state.timeSelection) { auto e = EditOps::compUseTake (*audio, r - 40, *state.timeSelection); if (e.isNotEmpty()) session.log.add ("You", e); }
-            }
+            if (r == 0 || audio == nullptr) return;
+            juce::String err;
+            if (r >= 40) { if (state.timeSelection) err = EditOps::compUseTake (*audio, r - 40, *state.timeSelection); }
+            else if (r >= 10) err = EditOps::compUseTake (*audio, r - 10, te::TimeRange (te::TimePosition(), te::TimePosition::fromSeconds (1.0e6)));
+            else if (r == 3) EditOps::expandTakesToTracks (*audio);
+            else if (r == 5) EditOps::keepCurrentTakesOnly (*audio);
             else if (r == 2)
             {
                 auto st = track.state.createCopy();
@@ -642,13 +637,7 @@ private:
                 st.setProperty (te::IDs::name, track.getName() + ".01", nullptr);
                 track.edit.insertTrack (te::TrackInsertPoint (track.getParentFolderTrack(), &track), st, nullptr);
             }
-            else if (tc != nullptr)
-            {
-                if (r >= 10) tc->setCurrentTake (r - 10);
-                else if (r == 3) tc->unpackTakes (true);
-                else if (r == 4) tc->unpackTakes (false);
-                else if (r == 5) if (auto wc = dynamic_cast<te::WaveAudioClip*> (tc.get())) wc->deleteAllUnusedTakes (false);
-            }
+            if (err.isNotEmpty()) session.log.add ("You", err);
             refresh();
         });
     }

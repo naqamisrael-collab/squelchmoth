@@ -535,8 +535,8 @@ void registerParityTools()
              return ToolResult::ok ("Group " + g->id + " '" + g->name + "' now has " + juce::String ((int) g->tracks.size()) + " track(s)" + (g->active ? "" : " (inactive)"));
          });
 
-    add ("playlists", "Work with takes / playlists on a track's clip: list (the takes and which stretch plays which), add_take (path: an audio file of the same performance becomes another take of the track's clip), comp (take + start_seconds / end_seconds, or the Edit selection: that stretch of the timeline plays that take - done with ordinary clips, so Undo, trims and fades work on it), select (engine takes from loop recording: take index 1-based), expand_to_tracks, expand_to_lanes, or new_playlist (duplicates the track as an alternate).",
-         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["list","select","add_take","comp","expand_to_tracks","expand_to_lanes","new_playlist"]},"take":{"type":"integer"},"clip":{"type":["string","integer"]},"path":{"type":"string"},"start_seconds":{"type":"number"},"end_seconds":{"type":"number"}},"required":["track","action"]})json",
+    add ("playlists", "Work with takes / playlists on a track's clip: list (the takes and which stretch plays which), add_take (path: an audio file of the same performance becomes another take of the track's clip), comp (take + start_seconds / end_seconds, or the Edit selection: that stretch of the timeline plays that take - done with ordinary clips, so Undo, trims and fades work on it), select (the whole part plays that take, 1-based), expand_to_tracks (every take on its own muted track underneath), keep_current (forget the other takes; files stay on disk), expand_to_tracks, expand_to_lanes, or new_playlist (duplicates the track as an alternate).",
+         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["list","select","add_take","comp","expand_to_tracks","keep_current","new_playlist"]},"take":{"type":"integer"},"clip":{"type":["string","integer"]},"path":{"type":"string"},"start_seconds":{"type":"number"},"end_seconds":{"type":"number"}},"required":["track","action"]})json",
          [this, refresh] (const juce::var& a)
          {
              juce::String err; auto t = trackArg (a, err); if (! t) return ToolResult::error (err);
@@ -573,6 +573,14 @@ void registerParityTools()
                  refresh();
                  return ToolResult::ok ("Comp: " + EditOps::compDescribe (*t));
              }
+             if (action == "select" || action == "expand_to_tracks" || action == "expand_to_lanes" || action == "keep_current")
+             {
+                 if (EditOps::takeClipsOn (*t).empty()) return ToolResult::error ("No clip with takes on this track");
+                 if (action == "select") { auto e2 = EditOps::compUseTake (*t, (int) num (a, "take", 1) - 1, te::TimeRange (te::TimePosition(), te::TimePosition::fromSeconds (1.0e6))); if (e2.isNotEmpty()) return ToolResult::error (e2); refresh(); return ToolResult::ok ("Whole part: " + EditOps::compDescribe (*t)); }
+                 if (action == "keep_current") { const int n = EditOps::keepCurrentTakesOnly (*t); refresh(); return ToolResult::ok ("Other takes forgotten on " + juce::String (n) + " clip(s); their files stay on disk"); }
+                 const int made = EditOps::expandTakesToTracks (*t); refresh();
+                 return ToolResult::ok (juce::String (made) + " muted track(s) made under '" + t->getName() + "', one per take");
+             }
              if (action == "list" && ! EditOps::takeClipsOn (*t).empty())
              {
                  auto clips = EditOps::takeClipsOn (*t);
@@ -581,9 +589,6 @@ void registerParityTools()
              if (ac == nullptr || ! ac->hasAnyTakes()) return ToolResult::ok ("No takes on this track yet. Enable Loop Record (set_record_mode) and record over a selection to create takes.");
              auto takes = ac->getTakes();
              if (action == "list") return ToolResult::ok ("'" + ac->getName() + "' has " + juce::String (takes.size()) + " take(s); current take " + juce::String (ac->getCurrentTake() + 1));
-             if (action == "select") { int i = (int) num (a, "take", 1) - 1; if (i < 0 || i >= takes.size()) return ToolResult::error ("take out of range"); ac->setCurrentTake (i); refresh(); return ToolResult::ok ("Take " + juce::String (i + 1) + " selected"); }
-             if (action == "expand_to_tracks") { ac->unpackTakes (true); refresh(); return ToolResult::ok ("Takes expanded to new tracks"); }
-             if (action == "expand_to_lanes") { ac->unpackTakes (false); refresh(); return ToolResult::ok ("Takes expanded on the track"); }
              return ToolResult::error ("Unknown action");
          });
 
