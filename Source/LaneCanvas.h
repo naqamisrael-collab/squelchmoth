@@ -58,6 +58,65 @@ struct Transients
         return out;
     }
 };
+//==============================================================================
+/** 1.66: Beat Detective in one step, on the selected audio clips - cut each at its hits (transients), move every
+    piece's start to the nearest grid line, close what that opens or overlaps (a piece that now runs into the next is
+    shortened; a gap is filled from the earlier piece's own audio when it has any), and put a short fade on every
+    cut. One undo step. Returns a sentence. */
+namespace BeatDetective
+{
+    inline juce::String conform (Session& session, TimelineState& st, float sensitivity = 0.5f, double fadeMs = 3.0)
+    {
+        if (session.edit == nullptr) return "Error: no session";
+        std::vector<te::WaveAudioClip*> sources;
+        for (auto& c : st.selectedClips) if (auto wc = dynamic_cast<te::WaveAudioClip*> (c.get())) sources.push_back (wc);
+        if (sources.empty()) return "Error: select the audio clips to conform first";
+        int cuts = 0, moved = 0, filled = 0; double furthest = 0.0;
+        EditOps::Clips newSelection;
+        for (auto wc : sources)
+        {
+            auto t = dynamic_cast<te::ClipTrack*> (wc->getClipTrack());
+            if (t == nullptr) continue;
+            std::vector<te::Clip::Ptr> pieces; te::Clip::Ptr cur (wc); pieces.push_back (cur);
+            double lastLine = st.snapToGrid (*session.edit, wc->getPosition().getStart().inSeconds());
+            for (auto p : Transients::find (session.getEngine(), *wc, sensitivity))
+            {
+                if (p <= cur->getPosition().getStart().inSeconds() + 0.02 || p >= cur->getPosition().getEnd().inSeconds() - 0.02) continue;
+                const double line = st.snapToGrid (*session.edit, p);
+                if (line <= lastLine + 1.0e-6) continue;                    // two hits for one grid line: the first keeps it, the second stays inside its piece
+                if (auto nc = t->splitClip (*cur, te::TimePosition::fromSeconds (p))) { cur = nc; pieces.push_back (cur); ++cuts; lastLine = line; }
+            }
+            for (auto& pc : pieces)
+            {
+                const double from = pc->getPosition().getStart().inSeconds(), to = st.snapToGrid (*session.edit, from);
+                if (std::abs (to - from) > 1.0e-6) { pc->setStart (te::TimePosition::fromSeconds (to), false, true); ++moved; furthest = juce::jmax (furthest, std::abs (to - from)); }
+            }
+            std::sort (pieces.begin(), pieces.end(), [] (auto& x, auto& y) { return x->getPosition().getStart() < y->getPosition().getStart(); });
+            for (size_t i = 0; i + 1 < pieces.size(); ++i)
+            {
+                auto a = dynamic_cast<te::AudioClipBase*> (pieces[i].get()); const auto nextStart = pieces[i + 1]->getPosition().getStart();
+                if (a == nullptr) continue;
+                const auto end = a->getPosition().getEnd();
+                if (end > nextStart) a->setEnd (nextStart, true);
+                else if (nextStart > end + 0.0005s)
+                {
+                    const double room = EditOps::handleAfter (*a), want = (nextStart - end).inSeconds();
+                    if (room > 0.0005) { a->setEnd (end + te::TimeDuration::fromSeconds (juce::jmin (room, want)), true); ++filled; }
+                }
+            }
+            const auto fade = te::TimeDuration::fromSeconds (juce::jlimit (0.0, 0.05, fadeMs / 1000.0));
+            for (auto& pc : pieces)
+                if (auto a = dynamic_cast<te::AudioClipBase*> (pc.get()))
+                {
+                    const auto most = a->getPosition().getLength() * 0.4;
+                    if (fade > 0.0s) { a->setFadeIn (juce::jmin (fade, most)); a->setFadeOut (juce::jmin (fade, most)); }
+                    newSelection.push_back (pc);
+                }
+        }
+        st.deselectClips(); for (auto& c : newSelection) st.selectClip (c, true);
+        return juce::String (cuts) + " cut(s) at hits, " + juce::String (moved) + " piece(s) moved to the grid (the furthest by " + juce::String (furthest * 1000.0, 1) + " ms), " + juce::String (filled) + " gap(s) filled, " + juce::String (fadeMs, 1) + " ms fades";
+    }
+}
 
 //==============================================================================
 class LaneCanvas : public juce::Component,

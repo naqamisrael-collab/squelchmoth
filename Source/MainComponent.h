@@ -429,6 +429,7 @@ public:
         if (cmd && shift && code == 'V') { toggleWindow ("video", ! isWindowVisible ("video")); return true; }
         if (cmd && shift && code == 'C') { toggleChat(); return true; }
         if (k == juce::KeyPress::returnKey && plain)   { transportCtl.returnToZero(); return true; }
+        if (cmd && ! shift && ! mods.isAltDown() && code == juce::KeyPress::numberPad8) { menuItemSelected (516, 5); return true; }   // 1.66: Beat Detective
         if (mods.isAltDown() && ! cmd && ! shift && code == juce::KeyPress::numberPad1) { menuItemSelected (515, 5); return true; }   // 1.65: Time Operations
         if (mods.isAltDown() && ! cmd && ! shift && code == juce::KeyPress::numberPad2) { menuItemSelected (514, 5); return true; }   // 1.64: Tempo Operations
         if (plain && code == juce::KeyPress::numberPad1) { transportCtl.skipBars (-1); return true; }
@@ -752,6 +753,7 @@ public:
             m.addItem (510, "Tempo...");
             m.addItem (511, "Meter...");
             m.addItem (515, "Time Operations: Insert or Cut Bars...  (" SQ_OPT "+keypad 1)");
+            m.addItem (516, "Beat Detective: cut at hits and conform to the grid  (" SQ_CMD "+keypad 8)", audioSel);
             m.addItem (514, "Tempo Operations...  (" SQ_OPT "+keypad 2)");
             m.addItem (512, "Identify Beat (set tempo from Edit selection = 1 bar)", timeSel);
             m.addItem (513, "Tap Tempo...");
@@ -2273,6 +2275,12 @@ private:
                 if (id == 510) { auto bpm = v.getDoubleValue(); if (bpm >= 20 && bpm <= 400) session.edit->tempoSequence.getTempo (0)->setBpm (bpm); }
                 else { auto p = juce::StringArray::fromTokens (v, "/", ""); if (p.size() == 2 && p[0].getIntValue() > 0 && p[1].getIntValue() > 0) { session.edit->tempoSequence.getTimeSig (0)->numerator = p[0].getIntValue(); session.edit->tempoSequence.getTimeSig (0)->denominator = p[1].getIntValue(); } }
             }));
+        }
+        else if (id == 516)
+        {
+            auto said = BeatDetective::conform (session, timeline.state);
+            if (said.startsWith ("Error")) Ui::message (juce::MessageBoxIconType::InfoIcon, "Beat Detective", said.fromFirstOccurrenceOf ("Error: ", false, false)); else session.log.add ("You", "Beat Detective: " + said);
+            timeline.repaint(); mixer.repaint();
         }
         else if (id == 515)
         {

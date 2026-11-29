@@ -749,6 +749,39 @@ inline int runSelfTest()
             call ("set_selection", R"({"clear":true})");
         }
 
+        {   // 1.66: Beat Detective - four drum-like hits played late / early are cut and put on the quarter-note grid (120 BPM: 0.5 s)
+            auto bdFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_selftest_beatdet.wav");
+            bdFile.deleteFile();
+            {
+                const double sr = 48000.0; juce::AudioBuffer<float> buf (1, (int) (sr * 2.2)); buf.clear();
+                juce::Random rnd (7);
+                for (double hit : { 0.03, 0.54, 0.97, 1.53 })
+                    for (int i = 0; i < (int) (sr * 0.12); ++i)
+                        buf.addSample (0, (int) (hit * sr) + i, (float) (std::exp (-i / (sr * 0.02)) * (0.7 * std::sin (2.0 * juce::MathConstants<double>::pi * 110.0 * i / sr) + 0.3 * (rnd.nextFloat() * 2.0f - 1.0f))));
+                juce::WavAudioFormat fmt;
+                if (auto os = std::unique_ptr<juce::OutputStream> (bdFile.createOutputStream()))
+                    if (auto w = std::unique_ptr<juce::AudioFormatWriter> (fmt.createWriterFor (os.get(), sr, 1, 24, {}, 0))) { os.release(); w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples()); }
+            }
+            call ("add_track", R"({"kind":"audio","name":"BeatDet"})");
+            call ("import_audio", R"({"track":"BeatDet","path":")" + bdFile.getFullPathName().replace ("\\", "/") + R"(","start_seconds":0})");
+            call ("set_edit_mode", R"({"mode":"slip","grid":"1/4 note","nudge":"1/16 note"})");
+            call ("set_selection", R"({"start_seconds":0,"end_seconds":3,"tracks":["BeatDet"],"all_clips_in_range":true})");
+            auto bd = call ("edit_command", R"({"command":"beat_detective","sensitivity":0.5})");
+            auto bc = juce::JSON::parse (call ("list_clips", R"({"track":"BeatDet"})"))[0]["clips"];
+            juce::String starts; bool onGrid = bc.size() >= 4, noOverlap = true; double prevEnd = -1;
+            for (int i = 0; i < bc.size(); ++i)
+            {
+                const double sb = (double) bc[i]["start_bar"], secs = (sb - 1.0) * 2.0, len = (double) bc[i]["length_seconds"];
+                starts << juce::String (secs, 3) << " ";
+                if (std::abs (secs / 0.5 - std::round (secs / 0.5)) > 0.004) onGrid = false;
+                if (secs < prevEnd - 0.002 || len < 0.01) noOverlap = false;
+                prevEnd = secs + len;
+            }
+            check (onGrid && noOverlap && starts.contains ("0.500") && starts.contains ("1.000") && starts.contains ("1.500"),
+                   "Beat Detective: hits at 0.03 / 0.54 / 0.97 / 1.53 s end up on 0 / 0.5 / 1.0 / 1.5 s with no overlaps (pieces start at " + starts + "s; " + bd + ")");
+            call ("set_selection", R"({"clear":true})");
+        }
+
         {   // 1.65: Time Operations (120 BPM, 4/4: a bar is 2 s)
             call ("add_track", R"({"kind":"instrument","name":"TimeOps","instrument":"Mothsynth"})");
             call ("create_midi_clip", R"({"track":"TimeOps","start_bar":3,"length_bars":4,"name":"Long","notes":[{"pitch":"C3","start_beat":0,"length_beats":1,"velocity":90}]})");
