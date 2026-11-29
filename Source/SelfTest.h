@@ -751,6 +751,36 @@ inline int runSelfTest()
             call ("set_selection", R"({"clear":true})");
         }
 
+        {   // 1.70: step input in the Event List - typed and "played" notes go in a step at a time
+            call ("add_track", R"({"kind":"instrument","name":"StepIn","instrument":"Mothsynth"})");
+            call ("create_midi_clip", R"({"track":"StepIn","start_bar":1,"length_bars":2,"name":"Steps","notes":[]})");
+            call ("set_selection", R"({"clips":["Steps"],"tracks":["StepIn"]})");
+            EventListContent sv; attachEventList (sv, *session, headlessState);
+            sv.playheadBeatInClip = [] { return 0.0; };
+            sv.setStepLength (4);                                     // 1/8: half a beat
+            sv.setStepInput (true);
+            auto unread = sv.typeStep ("C4, E4 G4, -, H7, A3");
+            check (sv.numRows() == 4 && unread.contains ("H7") && sv.cellText (0, EventList::colBeat) == "0.000" && sv.cellText (1, EventList::colBeat) == "0.500" && sv.cellText (2, EventList::colBeat) == "0.500"
+                   && sv.cellText (3, EventList::colBeat) == "1.500" && sv.cellText (3, EventList::colNote) == "A3" && sv.cellText (0, EventList::colLength) == "0.500" && std::abs (sv.stepCursor() - 2.0) < 1.0e-9,
+                   "typed steps: a note, a chord on the next eighth, a rest, then A3 at beat 1.5; H7 is named and skipped (" + unread + ")");
+            sv.stepNoteOn (60, 90); sv.stepNoteOn (67, 80); sv.stepNoteOff(); const double mid = sv.stepCursor(); sv.stepNoteOff();
+            check (sv.numRows() == 6 && std::abs (mid - 2.0) < 1.0e-9 && std::abs (sv.stepCursor() - 2.5) < 1.0e-9 && sv.cellText (4, EventList::colBeat) == "2.000" && sv.cellText (5, EventList::colVelocity) == "80",
+                   "two keys held together make a chord at beat 2; the cursor moves on only when both are up");
+            sv.typeStep ("<");
+            check (sv.numRows() == 4 && std::abs (sv.stepCursor() - 2.0) < 1.0e-9, "Back takes the chord away and returns the cursor");
+            sv.setStepInput (false);
+            check (sv.typeStep ("C4") == "Step input is off" && sv.numRows() == 4, "with Step input off nothing is entered");
+            {
+                sv.setStepInput (true); sv.setSize (560, 300);
+                auto img = sv.createComponentSnapshot (sv.getLocalBounds(), true, 2.0f);
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("main_stepinput.png"); shot.deleteFile();
+                if (auto os = std::unique_ptr<juce::FileOutputStream> (shot.createOutputStream())) { juce::PNGImageFormat png; png.writeImageToStream (img, *os); }
+                check (shot.getSize() > 2000, "the Event List with step input draws offscreen");
+                sv.setStepInput (false);
+            }
+            call ("set_selection", R"({"clear":true})");
+        }
+
         {   // 1.69: Copy Volume Automation to Sends
             call ("add_track", R"({"kind":"audio","name":"SendAuto"})");
             call ("add_send", R"({"track":"SendAuto","bus":"new","bus_name":"SendAuto Verb","level_db":-10})");

@@ -82,6 +82,55 @@ namespace EventList
 }
 
 //==============================================================================
+/** 1.70 step input: notes go in one step at a time without playing in tempo. A note lands at the cursor with the
+    step's length; when every key is up again the cursor moves on one step, so keys held together make a chord.
+    A rest moves the cursor without a note; back takes the last step away. */
+struct StepInput
+{
+    double cursorBeat = 0.0, stepBeats = 0.25, gate = 1.0;      // gate: how much of the step the note lasts
+    int held = 0, entered = 0;
+    std::vector<std::vector<te::MidiNote*>> steps;               // what each step put in, for stepping back
+    std::vector<double> stepStarts;
+
+    void begin (double atBeat, double step) { cursorBeat = juce::jmax (0.0, atBeat); stepBeats = juce::jlimit (1.0 / 64.0, 16.0, step); held = 0; entered = 0; steps.clear(); stepStarts.clear(); }
+    void noteOn (te::MidiClip& mc, int pitch, int velocity)
+    {
+        if (held == 0) { mc.edit.getUndoManager().beginNewTransaction ("Step input"); steps.emplace_back(); stepStarts.push_back (cursorBeat); }
+        if (auto n = EventList::insert (mc, cursorBeat, pitch, velocity > 0 ? velocity : 100, stepBeats * juce::jlimit (0.05, 1.0, gate))) { steps.back().push_back (n); ++entered; }
+        ++held;
+    }
+    void noteOff() { if (held > 0 && --held == 0) cursorBeat += stepBeats; }
+    void rest() { if (held == 0) { steps.emplace_back(); stepStarts.push_back (cursorBeat); cursorBeat += stepBeats; } }
+    /** Takes the last step away (its notes too) and puts the cursor back where it was. */
+    bool back (te::MidiClip& mc)
+    {
+        if (steps.empty() || held > 0) return false;
+        mc.edit.getUndoManager().beginNewTransaction ("Step input: back");
+        for (auto n : steps.back()) { if (mc.getSequence().getNotes().contains (n)) EventList::remove (mc, *n); --entered; }      // a note already taken back by Undo is left alone
+        cursorBeat = stepStarts.back(); steps.pop_back(); stepStarts.pop_back();
+        return true;
+    }
+    /** Typed entry: "C4 E4 G4" is a chord on one step, "-" a rest, "<" one step back; several steps separated by commas. Returns what could not be read. */
+    juce::String type (te::MidiClip& mc, const juce::String& text, int velocity = 100)
+    {
+        juce::StringArray bad;
+        for (auto& stepText : juce::StringArray::fromTokens (text, ",;", ""))
+        {
+            auto words = juce::StringArray::fromTokens (stepText, " ", ""); words.removeEmptyStrings();
+            if (words.isEmpty()) continue;
+            if (words.size() == 1 && (words[0] == "-" || words[0].equalsIgnoreCase ("r") || words[0].equalsIgnoreCase ("rest"))) { rest(); continue; }
+            if (words.size() == 1 && words[0] == "<") { back (mc); continue; }
+            std::vector<int> pitches;
+            for (auto& w : words) { const int p = EventList::parseNote (w); if (p < 0) bad.add (w); else pitches.push_back (p); }
+            if (pitches.empty()) continue;
+            for (int p : pitches) noteOn (mc, p, velocity);
+            for (size_t i = 0; i < pitches.size(); ++i) noteOff();
+        }
+        return bad.isEmpty() ? juce::String() : "Not read as notes: " + bad.joinIntoString (" ");
+    }
+};
+
+//==============================================================================
 class EventListContent : public juce::Component, private juce::TableListBoxModel, private juce::Timer
 {
 public:
@@ -105,9 +154,20 @@ public:
         insertBtn.setButtonText ("Insert note"); deleteBtn.setButtonText ("Delete selected");
         insertBtn.setTooltip ("A new note (C4, velocity 100, one beat) at the playhead - then type over its numbers"); deleteBtn.setTooltip ("Removes the selected rows (Delete key)");
         insertBtn.onClick = [this] { insertNote(); }; deleteBtn.onClick = [this] { deleteSelected(); };
+        for (auto* c : std::initializer_list<juce::Component*> { &stepBtn, &stepLen, &stepBox, &restBtn, &backBtn }) addAndMakeVisible (*c);
+        stepBtn.setButtonText ("Step input"); stepBtn.setClickingTogglesState (true);
+        stepBtn.setTooltip ("On: notes from your MIDI keyboard, or typed in the box, go in one step at a time from the playhead. Keys held together make a chord.");
+        { int id = 1; for (auto* nm : { "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/4 T", "1/8 T", "1/16 T" }) stepLen.addItem (nm, id++); stepLen.setSelectedId (5, juce::dontSendNotification); }
+        stepLen.setTooltip ("How long each step is"); stepLen.onChange = [this] { step.stepBeats = stepBeatsFor (stepLen.getSelectedId()); };
+        stepBox.setFont (Theme::font (13.0f)); stepBox.setTextToShowWhenEmpty ("C4 E4 G4 + Return   ( - rest )", juce::Colours::grey);
+        stepBox.onReturnKey = [this] { typeStep (stepBox.getText()); stepBox.clear(); };
+        restBtn.setButtonText ("Rest"); backBtn.setButtonText ("Back");
+        restBtn.onClick = [this] { if (stepBtn.getToggleState()) { step.rest(); sayStep ({}); } }; backBtn.onClick = [this] { if (auto mc = currentClip ? currentClip() : nullptr; mc != nullptr && stepBtn.getToggleState()) { step.back (*mc); refresh(); sayStep ({}); } };
+        stepBtn.onClick = [this] { setStepInput (stepBtn.getToggleState()); };
+        setStepInput (false);
         addAndMakeVisible (status); status.setFont (Theme::font (12.0f)); status.setColour (juce::Label::textColourId, Theme::text().withAlpha (0.8f));
         setWantsKeyboardFocus (true);
-        setSize (500, 520);
+        setSize (560, 560);
         startTimerHz (3);
     }
 
@@ -163,10 +223,37 @@ public:
     }
     void selectRow (int row) { table.selectRow (row); }
 
+    //==========================================================================
+    // step input
+    std::function<void (bool)> listenToMidi;                       // the app wires the MIDI keyboards to stepNoteOn / stepNoteOff while Step input is on
+    static double stepBeatsFor (int id) { static const double v[] = { 4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0 }; return v[juce::jlimit (1, 9, id) - 1]; }
+    void setStepInput (bool on)
+    {
+        stepBtn.setToggleState (on, juce::dontSendNotification);
+        for (auto* c : std::initializer_list<juce::Component*> { &stepLen, &stepBox, &restBtn, &backBtn }) c->setEnabled (on);
+        if (on) { step.begin (playheadBeatInClip ? playheadBeatInClip() : 0.0, stepBeatsFor (stepLen.getSelectedId())); sayStep ({}); }
+        if (listenToMidi) listenToMidi (on);
+    }
+    bool stepInputOn() const { return stepBtn.getToggleState(); }
+    void setStepLength (int id) { stepLen.setSelectedId (id, juce::sendNotificationSync); }
+    double stepCursor() const { return step.cursorBeat; }
+    void stepNoteOn (int pitch, int velocity) { if (auto mc = currentClip ? currentClip() : nullptr; mc != nullptr && stepBtn.getToggleState()) { step.noteOn (*mc, pitch, velocity); refresh(); } }
+    void stepNoteOff() { if (stepBtn.getToggleState()) { step.noteOff(); sayStep ({}); } }
+    juce::String typeStep (const juce::String& text)
+    {
+        auto mc = currentClip ? currentClip() : nullptr;
+        if (mc == nullptr || ! stepBtn.getToggleState()) return "Step input is off";
+        auto bad = step.type (*mc, text); refresh(); sayStep (bad);
+        return bad;
+    }
+
     void resized() override
     {
         auto r = getLocalBounds().reduced (8);
         auto top = r.removeFromTop (28); insertBtn.setBounds (top.removeFromLeft (110)); top.removeFromLeft (8); deleteBtn.setBounds (top.removeFromLeft (130));
+        r.removeFromTop (6);
+        auto st = r.removeFromTop (28); stepBtn.setBounds (st.removeFromLeft (100)); st.removeFromLeft (6); stepLen.setBounds (st.removeFromLeft (80)); st.removeFromLeft (6);
+        backBtn.setBounds (st.removeFromRight (56)); st.removeFromRight (6); restBtn.setBounds (st.removeFromRight (56)); st.removeFromRight (6); stepBox.setBounds (st);
         status.setBounds (r.removeFromBottom (22)); r.removeFromTop (6);
         table.setBounds (r);
     }
@@ -215,6 +302,12 @@ private:
         if (sig != lastSig) { lastSig = sig; complaint = {}; refresh(); }
     }
 
+    void sayStep (const juce::String& problem)
+    {
+        complaint = problem.isNotEmpty() ? problem : "Step input: next note at " + (describeBeat ? describeBeat (step.cursorBeat) : juce::String (step.cursorBeat, 3)) + "  (" + juce::String (step.entered) + " note(s) entered)";
+        status.setText (complaint, juce::dontSendNotification);
+    }
+    StepInput step; juce::TextButton stepBtn, restBtn, backBtn; juce::ComboBox stepLen; juce::TextEditor stepBox;
     juce::TableListBox table; juce::TextButton insertBtn, deleteBtn; juce::Label status;
     std::vector<EventList::Row> list; juce::String complaint; juce::int64 lastSig = -1;
 };
@@ -240,6 +333,23 @@ void attachEventList (EventListContent& c, Sess& session, State& state)
         auto mc = c.currentClip(); if (mc == nullptr || session.edit == nullptr) return 0.0;
         auto& ts = session.edit->tempoSequence;
         return juce::jmax (0.0, (ts.toBeats (session.edit->getTransport().getPosition()) - mc->getStartBeat() + mc->getOffsetInBeats()).inBeats());
+    };
+    // Step input listens to every MIDI keyboard while it is on (the notes arrive on the MIDI thread; they are handed to the window on the message thread)
+    struct Listener : juce::MidiKeyboardState::Listener
+    {
+        juce::Component::SafePointer<EventListContent> target;
+        void handleNoteOn (juce::MidiKeyboardState*, int, int note, float vel) override  { juce::MessageManager::callAsync ([t = target, note, vel] { if (t != nullptr) t->stepNoteOn (note, juce::jlimit (1, 127, juce::roundToInt (vel * 127.0f))); }); }
+        void handleNoteOff (juce::MidiKeyboardState*, int, int, float) override          { juce::MessageManager::callAsync ([t = target] { if (t != nullptr) t->stepNoteOff(); }); }
+    };
+    auto listener = std::make_shared<Listener>(); listener->target = &c;
+    auto attached = std::make_shared<std::vector<te::MidiInputDevice*>>();
+    c.listenToMidi = [listener, attached, &session] (bool on)
+    {
+        for (auto mi : *attached) mi->keyboardState.removeListener (listener.get());
+        attached->clear();
+        if (! on || session.edit == nullptr) return;
+        for (auto in : session.edit->getAllInputDevices())
+            if (auto mi = dynamic_cast<te::MidiInputDevice*> (&in->getInputDevice())) { mi->keyboardState.addListener (listener.get()); attached->push_back (mi); }
     };
     c.refresh();
 }
