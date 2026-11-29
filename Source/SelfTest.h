@@ -712,6 +712,25 @@ inline int runSelfTest()
             call ("set_selection", R"({"clear":true})");
         }
 
+        if (! bounced.isEmpty())   // 1.62: comping - two takes, the middle of the clip plays take 2
+        {
+            const auto wavPath = bounced[0].getFullPathName().replace ("\\", "/");
+            call ("add_track", R"({"kind":"audio","name":"Comp"})");
+            call ("import_audio", R"({"track":"Comp","path":")" + wavPath + R"(","start_bar":1})");
+            auto added = call ("playlists", R"({"track":"Comp","action":"add_take","path":")" + wavPath + R"("})");
+            check (added.contains ("2 takes"), "add_take: the clip's own audio is take 1, the file take 2 (" + added + ")");
+            auto comp = call ("playlists", R"({"track":"Comp","action":"comp","take":2,"start_seconds":0.5,"end_seconds":1.0})");
+            check (comp.contains ("0.000-0.500 s take 1") && comp.contains ("0.500-1.000 s take 2") && comp.contains ("1.000-") && comp.fromLastOccurrenceOf ("s ", false, false).startsWith ("take 1"),
+                   "comp: 0.5 to 1.0 s plays take 2, the rest stays take 1 (" + comp + ")");
+            call ("set_selection", R"({"start_seconds":0.5,"end_seconds":1.0,"tracks":["Comp"]})");
+            auto cyc = EditOps::compCycle (*session, headlessState, 1);
+            auto after = call ("playlists", R"({"track":"Comp","action":"list"})");
+            check (cyc.contains ("take 1") && after.contains ("2 take(s)") && ! after.contains ("take 2") && juce::JSON::parse (call ("list_clips", R"({"track":"Comp"})"))[0]["clips"].size() == 1, "Cmd+Shift+Down over that stretch puts take 1 back and the pieces join up (" + cyc + " | " + after + ")");
+            auto bad = call ("playlists", R"({"track":"Comp","action":"comp","take":9,"start_seconds":0.5,"end_seconds":1.0})", false);
+            check (bad.contains ("does not exist"), "a take that is not there is refused by number");
+            call ("set_selection", R"({"clear":true})");
+        }
+
         {   // 1.61: Thin Automation
             call ("add_track", R"({"kind":"audio","name":"Thin"})");
             juce::String pts; for (int i = 0; i < 200; ++i) pts << (i ? "," : "") << "{\"seconds\":" << juce::String (1.0 + i * 0.01, 3) << ",\"value\":" << juce::String (-12.0 + i * 0.03, 3) << "}";

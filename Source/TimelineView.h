@@ -842,6 +842,9 @@ public:
         // Tab to transient / clip boundary
         if (code == juce::KeyPress::tabKey) { canvas.tabToNext (alt); repaintAll(); return true; }
 
+        // 1.62: Cmd + Shift + Up / Down - the Edit selection plays the next / previous take (comping)
+        if (cmd && shift && ! alt && (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey))
+        { session.log.add ("You", "Comp: " + EditOps::compCycle (session, state, code == juce::KeyPress::upKey ? -1 : 1)); repaintAll(); return true; }
         // 1.60: Shift + A / 2 / 3 / E / C / V / D / W bypass inserts, Shift + 4 / 5 / Q mute sends, on the selected tracks
         if (shift && ! cmd && ! alt && ! mods.isCtrlDown())
             if (auto said = MixKeys::handle (session, state, code); said.isNotEmpty()) { session.log.add ("You", said); repaintAll(); return true; }

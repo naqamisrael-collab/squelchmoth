@@ -635,6 +635,131 @@ namespace EditOps
 
     //==========================================================================
     /** Heal Separation (Cmd+H): rejoins adjacent pieces of the same source file. */
+    //==========================================================================
+    // 1.62 comping. A clip remembers its takes as a list of audio files (take 1 is the audio it was made with; loop
+    // recording's takes are read from the engine when it has them). Comping is done with ordinary clips: the stretch
+    // chosen is cut out of the clip and plays the same moment of another take's file. So a comp can be seen, trimmed
+    // and crossfaded like anything else on the track, and Undo takes each choice back.
+
+    inline juce::StringArray takeFiles (te::WaveAudioClip& wc)
+    {
+        juce::StringArray files;
+        files.addLines (wc.state.getProperty ("sqmTakes").toString());
+        files.removeEmptyStrings();
+        if (files.isEmpty() && wc.hasAnyTakes())
+            for (auto& ref : wc.getTakes())
+            {
+                juce::File f;
+                if (auto item = wc.edit.engine.getProjectManager().getProjectItem (ref)) f = item->getSourceFile();
+                if (! f.existsAsFile()) f = te::SourceFileReference::findFileFromString (wc.edit, ref.toString());
+                if (f.existsAsFile()) files.add (f.getFullPathName());
+            }
+        return files;
+    }
+
+    /** Adds a file as another take of this clip. Returns how many takes it has now. */
+    inline int addTakeFile (te::WaveAudioClip& wc, const juce::File& f)
+    {
+        auto files = takeFiles (wc);
+        if (files.isEmpty()) files.add (wc.getOriginalFile().getFullPathName());
+        files.add (f.getFullPathName());
+        auto* um = &wc.edit.getUndoManager();
+        wc.state.setProperty ("sqmTakes", files.joinIntoString ("\n"), um);
+        if (! wc.state.hasProperty ("sqmTake")) wc.state.setProperty ("sqmTake", 0, um);
+        return files.size();
+    }
+
+    /** Which take a clip is playing (0-based), by its remembered number or by matching its file. -1: unknown. */
+    inline int takeOf (te::WaveAudioClip& wc)
+    {
+        auto files = takeFiles (wc);
+        if (files.isEmpty()) return -1;
+        if (wc.state.hasProperty ("sqmTake")) return juce::jlimit (0, files.size() - 1, (int) wc.state.getProperty ("sqmTake"));
+        return files.indexOf (wc.getOriginalFile().getFullPathName());
+    }
+
+    inline std::vector<te::WaveAudioClip*> takeClipsOn (te::AudioTrack& t)
+    {
+        std::vector<te::WaveAudioClip*> out;
+        for (auto c : t.getClips()) if (auto wc = dynamic_cast<te::WaveAudioClip*> (c)) if (! takeFiles (*wc).isEmpty()) out.push_back (wc);
+        std::sort (out.begin(), out.end(), [] (auto x, auto y) { return x->getPosition().getStart() < y->getPosition().getStart(); });
+        return out;
+    }
+
+    /** The track's take clips as "0.000-0.500 s take 1, 0.500-1.000 s take 2, ...". */
+    inline juce::String compDescribe (te::AudioTrack& t)
+    {
+        juce::StringArray parts;
+        for (auto wc : takeClipsOn (t))
+            parts.add (juce::String (wc->getPosition().getStart().inSeconds(), 3) + "-" + juce::String (wc->getPosition().getEnd().inSeconds(), 3) + " s take " + juce::String (takeOf (*wc) + 1));
+        return parts.joinIntoString (", ");
+    }
+
+    /** A stretch of the timeline plays take (0-based) on this track. Returns an error text, or empty. */
+    inline juce::String compUseTake (te::AudioTrack& t, int take, te::TimeRange range)
+    {
+        auto clips = takeClipsOn (t);
+        if (clips.empty()) return "No clip with takes on this track";
+        if (range.getLength() < 0.001s) return "The selection is empty";
+        int changed = 0; juce::String err;
+        for (auto wc : clips)
+        {
+            if (! wc->getPosition().time.overlaps (range)) continue;
+            auto files = takeFiles (*wc);
+            if (take < 0 || take >= files.size()) { err = "Take " + juce::String (take + 1) + " does not exist (this clip has " + juce::String (files.size()) + ")"; continue; }
+            juce::File f (files[take]);
+            if (! f.existsAsFile()) { err = "Take " + juce::String (take + 1) + "'s file is missing: " + f.getFullPathName(); continue; }
+            te::Clip::Ptr piece (wc);
+            if (range.getStart() > wc->getPosition().getStart() + 0.0005s) piece = t.splitClip (*wc, range.getStart());     // the part from the selection start on
+            if (piece == nullptr) continue;
+            if (range.getEnd() < piece->getPosition().getEnd() - 0.0005s) t.splitClip (*piece, range.getEnd());              // what follows the selection stays as it was
+            if (auto pw = dynamic_cast<te::WaveAudioClip*> (piece.get()))
+            {
+                auto* um = &pw->edit.getUndoManager();
+                if (pw->state.getProperty ("sqmTakes").toString().isEmpty()) pw->state.setProperty ("sqmTakes", files.joinIntoString ("\n"), um);
+                pw->getSourceFileReference().setToFile (f, te::SourceFileReference::PathStyle::chooseBest, true);
+                pw->state.setProperty ("sqmTake", take, um);
+                pw->changed(); ++changed;
+            }
+        }
+        if (changed == 0) return err.isNotEmpty() ? err : juce::String ("No clip with takes under the selection");
+        // neighbours that now play the same take, lined up the same way, become one clip again
+        auto now = takeClipsOn (t);
+        for (size_t i = 0; i + 1 < now.size(); ++i)
+        {
+            auto x = now[i], y = now[i + 1]; const auto px = x->getPosition(), py = y->getPosition();
+            if (takeOf (*x) != takeOf (*y) || std::abs ((py.getStart() - px.getEnd()).inSeconds()) > 0.002) continue;
+            if (std::abs ((px.getStart().inSeconds() - px.getOffset().inSeconds()) - (py.getStart().inSeconds() - py.getOffset().inSeconds())) > 0.002) continue;
+            if (x->getFadeOut() > 0.0005s || y->getFadeIn() > 0.0005s) continue;
+            x->setEnd (py.getEnd(), true); y->removeFromParent(); now.erase (now.begin() + (long) i + 1); --i;
+        }
+        return {};
+    }
+
+    /** The take playing at a timeline time on a track (0-based; -1 none). */
+    inline int compTakeAt (te::AudioTrack& t, double seconds)
+    {
+        for (auto wc : takeClipsOn (t)) if (wc->getPosition().time.contains (te::TimePosition::fromSeconds (seconds))) return takeOf (*wc);
+        return -1;
+    }
+
+    /** Cmd+Shift+Up / Down: the Edit selection plays the previous / next take. Returns what happened. */
+    inline juce::String compCycle (Session& session, TimelineState& st, int direction)
+    {
+        if (! st.timeSelection || st.timeSelection->getLength() < 0.001s) return "Make a time selection over the part to change";
+        juce::StringArray said;
+        for (auto t : targetTracks (session, st))
+        {
+            auto clips = takeClipsOn (*t);
+            if (clips.empty()) continue;
+            const int n = takeFiles (*clips.front()).size(); if (n < 2) continue;
+            const int now = compTakeAt (*t, st.timeSelection->getStart().inSeconds() + 0.001), next = ((juce::jmax (0, now) + direction) % n + n) % n;
+            auto err = compUseTake (*t, next, *st.timeSelection);
+            said.add (err.isNotEmpty() ? err : t->getName() + ": take " + juce::String (next + 1));
+        }
+        return said.isEmpty() ? juce::String ("No clip with takes under the selection") : said.joinIntoString ("; ");
+    }
+
     /** Edit > Fades > Batch Fades (1.61): on the selected clips (or every clip in the time selection) - a fade in at each
         free start, a fade out at each free end, and a crossfade of the same length centred on every join where two of
         them butt. Lengths in milliseconds; each part can be left out. Returns fades + crossfades made. */

@@ -615,10 +615,27 @@ private:
             m.addItem (4, "Expand takes to lanes on this track (comp)");
             m.addItem (5, "Keep current take only");
         }
+        {   // 1.62: comping from the menu - the Edit selection plays a chosen take
+            auto compClips = EditOps::takeClipsOn (*audio);
+            if (! compClips.empty())
+            {
+                const bool sel = state.timeSelection && state.timeSelection->getLength() > 0.001s;
+                const int n = EditOps::takeFiles (*compClips.front()).size();
+                juce::PopupMenu cmenu;
+                for (int i = 0; i < n; ++i) cmenu.addItem (40 + i, "Take " + juce::String (i + 1), sel);
+                m.addSeparator();
+                m.addSubMenu (sel ? "Comp: the Edit selection plays..." : "Comp: make a time selection first", cmenu, sel);
+                m.addItem (6, "Now: " + EditOps::compDescribe (*audio).substring (0, 100), false);
+            }
+        }
         te::Clip::Ptr tc (takeClip);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (playlistBtn), [this, tc] (int r)
         {
-            if (r == 2)
+            if (r >= 40)
+            {
+                if (audio != nullptr && state.timeSelection) { auto e = EditOps::compUseTake (*audio, r - 40, *state.timeSelection); if (e.isNotEmpty()) session.log.add ("You", e); }
+            }
+            else if (r == 2)
             {
                 auto st = track.state.createCopy();
                 te::EditItemID::remapIDs (st, nullptr, track.edit);

@@ -535,8 +535,8 @@ void registerParityTools()
              return ToolResult::ok ("Group " + g->id + " '" + g->name + "' now has " + juce::String ((int) g->tracks.size()) + " track(s)" + (g->active ? "" : " (inactive)"));
          });
 
-    add ("playlists", "Work with takes / playlists on a track's clip: list, select (take index 1-based), expand_to_tracks, expand_to_lanes, or new_playlist (duplicates the track as an alternate).",
-         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["list","select","expand_to_tracks","expand_to_lanes","new_playlist"]},"take":{"type":"integer"},"clip":{"type":["string","integer"]}},"required":["track","action"]})json",
+    add ("playlists", "Work with takes / playlists on a track's clip: list (the takes and which stretch plays which), add_take (path: an audio file of the same performance becomes another take of the track's clip), comp (take + start_seconds / end_seconds, or the Edit selection: that stretch of the timeline plays that take - done with ordinary clips, so Undo, trims and fades work on it), select (engine takes from loop recording: take index 1-based), expand_to_tracks, expand_to_lanes, or new_playlist (duplicates the track as an alternate).",
+         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["list","select","add_take","comp","expand_to_tracks","expand_to_lanes","new_playlist"]},"take":{"type":"integer"},"clip":{"type":["string","integer"]},"path":{"type":"string"},"start_seconds":{"type":"number"},"end_seconds":{"type":"number"}},"required":["track","action"]})json",
          [this, refresh] (const juce::var& a)
          {
              juce::String err; auto t = trackArg (a, err); if (! t) return ToolResult::error (err);
@@ -553,6 +553,31 @@ void registerParityTools()
              te::AudioClipBase* ac = nullptr;
              if (has (a, "clip")) { auto c = clipArg (*t, a, err); if (! c) return ToolResult::error (err); ac = dynamic_cast<te::AudioClipBase*> (c); }
              else for (auto c : t->getClips()) if (auto a2 = dynamic_cast<te::AudioClipBase*> (c)) if (a2->hasAnyTakes()) { ac = a2; break; }
+             if (action == "add_take")
+             {
+                 auto wc = dynamic_cast<te::WaveAudioClip*> (ac);
+                 if (wc == nullptr) for (auto c : t->getClips()) if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) { wc = w; break; }
+                 if (wc == nullptr) return ToolResult::error ("No audio clip on this track to add a take to");
+                 juce::File f (str (a, "path"));
+                 if (! f.existsAsFile()) return ToolResult::error ("No file at " + f.getFullPathName());
+                 const int n = EditOps::addTakeFile (*wc, f); refresh();
+                 return ToolResult::ok ("'" + wc->getName() + "' now has " + juce::String (n) + " takes; take " + juce::String (EditOps::takeOf (*wc) + 1) + " is playing");
+             }
+             if (action == "comp")
+             {
+                 te::TimeRange r (te::TimePosition(), te::TimePosition::fromSeconds (1.0e6));
+                 if (has (a, "start_seconds") || has (a, "end_seconds")) r = te::TimeRange (te::TimePosition::fromSeconds (num (a, "start_seconds", 0.0)), te::TimePosition::fromSeconds (num (a, "end_seconds", 1.0e6)));
+                 else if (ui.state != nullptr && ui.state->timeSelection && ui.state->timeSelection->getLength() > 0.001s) r = *ui.state->timeSelection;
+                 auto e2 = EditOps::compUseTake (*t, (int) num (a, "take", 1) - 1, r);
+                 if (e2.isNotEmpty()) return ToolResult::error (e2);
+                 refresh();
+                 return ToolResult::ok ("Comp: " + EditOps::compDescribe (*t));
+             }
+             if (action == "list" && ! EditOps::takeClipsOn (*t).empty())
+             {
+                 auto clips = EditOps::takeClipsOn (*t);
+                 return ToolResult::ok (juce::String (EditOps::takeFiles (*clips.front()).size()) + " take(s) on '" + t->getName() + "': " + EditOps::compDescribe (*t));
+             }
              if (ac == nullptr || ! ac->hasAnyTakes()) return ToolResult::ok ("No takes on this track yet. Enable Loop Record (set_record_mode) and record over a selection to create takes.");
              auto takes = ac->getTakes();
              if (action == "list") return ToolResult::ok ("'" + ac->getName() + "' has " + juce::String (takes.size()) + " take(s); current take " + juce::String (ac->getCurrentTake() + 1));
