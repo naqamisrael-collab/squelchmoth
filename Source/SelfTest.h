@@ -10,6 +10,7 @@
 #include "HearingWindow.h"
 #include "CaptureWindow.h"
 #include "EventListWindow.h"
+#include "CommandSearch.h"
 #include "MixerView.h"
 #include "SqEngine111.h"
 #include "ScoreWindow.h"
@@ -748,6 +749,30 @@ inline int runSelfTest()
             auto bad = call ("playlists", R"({"track":"Comp","action":"comp","take":9,"start_seconds":0.5,"end_seconds":1.0})", false);
             check (bad.contains ("does not exist"), "a take that is not there is refused by number");
             call ("set_selection", R"({"clear":true})");
+        }
+
+        {   // 1.68: command search - the ranking, and the window's own run path on a made-up menu
+            juce::Array<juce::var> tr;
+            auto addCmd = [&tr] (const char* path, bool enabled) { auto o = new juce::DynamicObject(); o->setProperty ("path", path); o->setProperty ("enabled", enabled); tr.add (juce::var (o)); };
+            addCmd ("Edit > Fades > Remove Fades", true); addCmd ("Edit > Batch Fades...", false); addCmd ("Edit > Fade", true); addCmd ("Event > Tempo Operations...", true); addCmd ("Track > New Track...", true); addCmd ("View > Narrow Mix", true);
+            auto hitsF = CommandSearch::find (juce::var (tr), "fade");
+            check (hitsF.size() == 3 && hitsF[0].path == "Edit > Fade" && hitsF[1].path == "Edit > Fades > Remove Fades" && hitsF[2].path == "Edit > Batch Fades...",
+                   "search 'fade': the command named Fade first, then one with the word in it, the greyed-out one last");
+            check (CommandSearch::find (juce::var (tr), "track new").size() == 1 && CommandSearch::find (juce::var (tr), "TEMPO op").size() == 1 && CommandSearch::find (juce::var (tr), "zzz").empty() && CommandSearch::find (juce::var (tr), "  ").empty(),
+                   "words in any order and case; nothing for nonsense or an empty box");
+            CommandSearchContent cs; juce::String ran; bool closed = false;
+            cs.tree = [&tr] { return juce::var (tr); }; cs.run = [&ran] (const juce::String& p) { ran = p; return juce::String(); }; cs.close = [&closed] { closed = true; };
+            cs.setQuery ("fade"); cs.select (2);
+            check (cs.runSelected() == "greyed" && ran.isEmpty() && ! closed, "Return on a greyed-out command says so and runs nothing");
+            cs.select (0);
+            check (cs.runSelected().isEmpty() && ran == "Edit > Fade" && closed, "Return on the first hit runs it and closes the window");
+            {
+                cs.setSize (560, 260); cs.setQuery ("fade");
+                auto img = cs.createComponentSnapshot (cs.getLocalBounds(), true, 2.0f);
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("main_search.png"); shot.deleteFile();
+                if (auto os = std::unique_ptr<juce::FileOutputStream> (shot.createOutputStream())) { juce::PNGImageFormat png; png.writeImageToStream (img, *os); }
+                check (shot.getSize() > 2000, "the search window draws offscreen");
+            }
         }
 
         {   // 1.67: the MIDI Event List - the window's own model and editing path, on a clip of three notes
