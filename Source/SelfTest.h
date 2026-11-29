@@ -749,6 +749,24 @@ inline int runSelfTest()
             call ("set_selection", R"({"clear":true})");
         }
 
+        {   // 1.64: Tempo Operations (session is 120 BPM, 4/4)
+            const double bar5 = session->barToTime (5).inSeconds();
+            auto ramp = call ("tempo_map", R"({"action":"ramp","start_bar":5,"end_bar":9,"from_bpm":100,"to_bpm":140})");
+            auto& tsq = session->edit->tempoSequence;
+            double expect = 0; for (int i = 0; i < 16; ++i) expect += 60.0 / (100.0 + 40.0 * i / 16.0);
+            const double got = session->barToTime (9).inSeconds() - session->barToTime (5).inSeconds();
+            check (std::abs (session->barToTime (5).inSeconds() - bar5) < 1.0e-6 && std::abs (tsq.getTempoAt (session->barToTime (7)).getBpm() - 120.0) < 0.01
+                   && std::abs (tsq.getTempoAt (session->barToTime (9) + 0.01s).getBpm() - 140.0) < 0.01 && std::abs (got - expect) < 0.002,
+                   "tempo ramp 100 to 140 over bars 5-9: bar 5 stays put, 120 at bar 7, 140 from bar 9, and the four bars last " + juce::String (got, 4) + " s (worked out: " + juce::String (expect, 4) + ")");
+            call ("tempo_map", R"({"action":"scale","start_bar":5,"end_bar":9,"percent":50})");
+            check (std::abs (tsq.getTempoAt (session->barToTime (5) + 0.01s).getBpm() - 50.0) < 0.01 && std::abs (tsq.getTempoAt (session->barToTime (9) + 0.01s).getBpm() - 140.0) < 0.01, "scale to 50 %: 50 BPM at bar 5, still 140 after bar 9");
+            auto con = call ("tempo_map", R"({"action":"constant","start_bar":5,"end_bar":9,"bpm":120})");
+            call ("tempo_map", R"({"action":"constant","start_bar":9,"end_bar":900,"bpm":120})");
+            check (std::abs ((session->barToTime (9).inSeconds() - session->barToTime (5).inSeconds()) - 8.0) < 0.001 && std::abs (tsq.getTempoAt (session->barToTime (20)).getBpm() - 120.0) < 0.01, "constant 120 puts the four bars back to 8 seconds (" + con + ")");
+            auto badT = call ("tempo_map", R"({"action":"ramp","start_bar":9,"end_bar":5,"from_bpm":100,"to_bpm":140})", false);
+            check (badT.contains ("later end bar"), "a backwards range is refused");
+        }
+
         {   // 1.61: Thin Automation
             call ("add_track", R"({"kind":"audio","name":"Thin"})");
             juce::String pts; for (int i = 0; i < 200; ++i) pts << (i ? "," : "") << "{\"seconds\":" << juce::String (1.0 + i * 0.01, 3) << ",\"value\":" << juce::String (-12.0 + i * 0.03, 3) << "}";

@@ -1106,3 +1106,75 @@ namespace MixKeys
         return {};
     }
 }
+
+//==============================================================================
+/** 1.64: Event > Tempo Operations - a constant tempo, a linear ramp or a scaling over a range of bars. Works in beats,
+    so nothing written before the range moves; what follows the range keeps the tempo it had. One undo step each. */
+namespace TempoOps
+{
+    struct Range { te::BeatPosition start, end; double bpmAfter = 120.0; bool ok = false; };
+
+    inline Range prepare (Session& session, double startBar, double endBar)
+    {
+        Range r; if (session.edit == nullptr || endBar <= startBar || startBar < 1.0) return r;
+        auto& ts = session.edit->tempoSequence;
+        r.start = ts.toBeats (session.barToTime (startBar)); r.end = ts.toBeats (session.barToTime (endBar));
+        r.bpmAfter = ts.getTempoAt (r.end).getBpm(); r.ok = (r.end - r.start).inBeats() >= 0.5;
+        return r;
+    }
+
+    inline void clearInside (te::TempoSequence& ts, const Range& r, bool keepStart)
+    {
+        for (int i = ts.getNumTempos(); --i >= 1;)
+        {
+            const auto b = ts.getTempo (i)->getStartBeat();
+            if (b > r.start + te::BeatDuration::fromBeats (keepStart ? 0.01 : -0.01) && b < r.end + te::BeatDuration::fromBeats (0.01)) ts.removeTempo (i, false);
+        }
+    }
+
+    inline void put (te::TempoSequence& ts, te::BeatPosition beat, double bpm)
+    {
+        bpm = juce::jlimit (20.0, 400.0, bpm);
+        for (int i = 0; i < ts.getNumTempos(); ++i) if (std::abs ((ts.getTempo (i)->getStartBeat() - beat).inBeats()) < 0.01) { ts.getTempo (i)->setBpm (bpm); return; }
+        ts.insertTempo (beat, bpm, 1.0f);      // curve 1: the tempo holds until the next event (a step)
+    }
+
+    /** kind: constant (a), ramp (a to b, one event a beat), scale (a = percent of what is there). Returns a sentence. */
+    inline juce::String apply (Session& session, const juce::String& kind, double startBar, double endBar, double a, double b)
+    {
+        auto r = prepare (session, startBar, endBar);
+        if (! r.ok) return "Error: the range needs a start bar (1 or later) and a later end bar";
+        auto& ts = session.edit->tempoSequence;
+        const double beats = (r.end - r.start).inBeats();
+        if (kind == "constant")
+        {
+            if (a < 20 || a > 400) return "Error: the tempo must be between 20 and 400";
+            clearInside (ts, r, false); put (ts, r.start, a); put (ts, r.end, r.bpmAfter);
+            return "Bars " + juce::String (startBar) + " to " + juce::String (endBar) + " at " + juce::String (a, 2) + " BPM; " + juce::String (r.bpmAfter, 2) + " BPM after";
+        }
+        if (kind == "ramp")
+        {
+            if (a < 20 || a > 400 || b < 20 || b > 400) return "Error: both tempos must be between 20 and 400";
+            clearInside (ts, r, false);
+            const int steps = juce::jmax (1, (int) std::floor (beats + 1.0e-6));
+            for (int i = 0; i < steps; ++i) put (ts, r.start + te::BeatDuration::fromBeats ((double) i), a + (b - a) * (double) i / beats);
+            put (ts, r.end, b);
+            return "Ramp from " + juce::String (a, 2) + " to " + juce::String (b, 2) + " BPM over bars " + juce::String (startBar) + " to " + juce::String (endBar) + " (" + juce::String (steps) + " steps, one a beat); " + juce::String (b, 2) + " BPM from there on";
+        }
+        if (kind == "scale")
+        {
+            if (a < 10 || a > 1000) return "Error: the percentage must be between 10 and 1000";
+            const double atStart = ts.getTempoAt (r.start).getBpm();
+            put (ts, r.start, atStart);                                   // an event of its own at the start, then scale every event inside
+            int n = 0;
+            for (int i = 0; i < ts.getNumTempos(); ++i)
+            {
+                const auto bt = ts.getTempo (i)->getStartBeat();
+                if (bt > r.start - te::BeatDuration::fromBeats (0.01) && bt < r.end - te::BeatDuration::fromBeats (0.01)) { ts.getTempo (i)->setBpm (juce::jlimit (20.0, 400.0, ts.getTempo (i)->getBpm() * a / 100.0)); ++n; }
+            }
+            put (ts, r.end, r.bpmAfter);
+            return juce::String (n) + " tempo event(s) in bars " + juce::String (startBar) + " to " + juce::String (endBar) + " scaled to " + juce::String (a, 1) + " %; " + juce::String (r.bpmAfter, 2) + " BPM after";
+        }
+        return "Error: kind is constant, ramp or scale";
+    }
+}

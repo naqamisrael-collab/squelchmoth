@@ -52,6 +52,9 @@ jobs:
           grep -a "FAIL" selftest.log | head -60
           tail -5 selftest.log
           echo "exit code: $code"
+          echo "$code" > exitcode.txt
+          ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5 > crashlist.txt || true
+          f=$(ls -t ~/Library/Logs/DiagnosticReports/Squelchmoth* 2>/dev/null | head -1); [ -n "$f" ] && head -c 60000 "$f" > crash.txt || true
           exit $code
 
       - name: Screenshot of the running app
@@ -76,8 +79,8 @@ jobs:
         if: always()
         run: |
           mkdir -p out
-          for f in selftest.log selftest.err screenshot.png; do [ -f "$f" ] && cp "$f" out/; done
-          echo "run: ${{ github.run_id }}  sha: ${{ github.sha }}  arch: ${{ matrix.arch }} ($(uname -m), macOS $(sw_vers -productVersion))  job status: ${{ job.status }}  when: $(date -u +%FT%TZ)" > out/RESULT.txt
+          for f in selftest.log selftest.err screenshot.png exitcode.txt crashlist.txt crash.txt; do [ -f "$f" ] && cp "$f" out/; done
+          echo "run: ${{ github.run_id }}  sha: ${{ github.sha }}  arch: ${{ matrix.arch }} ($(uname -m), macOS $(sw_vers -productVersion))  job status: ${{ job.status }}  exit code: $(cat exitcode.txt 2>/dev/null)  when: $(date -u +%FT%TZ)" > out/RESULT.txt
           cd out
           git init -q -b mac-results-${{ matrix.arch }}
           git config user.name "mac-test"; git config user.email "actions@github.com"

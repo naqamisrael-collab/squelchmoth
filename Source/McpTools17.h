@@ -81,8 +81,9 @@ void register17Tools()
     //==========================================================================
     add ("tempo_map", "Work with the tempo and meter rulers. action: list | set_tempo (bar, bpm - changes the tempo event at that bar or adds one) | "
          "delete_tempo (index from list, not the first) | set_meter (bar, meter like '7/8') | delete_meter (index, not the first). Bars are 1-based and "
-         "follow the existing meter map.",
-         R"json({"type":"object","properties":{"action":{"type":"string","enum":["list","set_tempo","delete_tempo","set_meter","delete_meter"]},"bar":{"type":"number"},"bpm":{"type":"number"},"meter":{"type":"string"},"index":{"type":"integer"}},"required":["action"]})json",
+         "follow the existing meter map. Tempo Operations over a range of bars: constant (start_bar, end_bar, bpm) | ramp (start_bar, end_bar, from_bpm, to_bpm: "
+         "one tempo event a beat) | scale (start_bar, end_bar, percent of the tempos there). What comes after end_bar keeps its tempo, except after a ramp, which stays at to_bpm.",
+         R"json({"type":"object","properties":{"action":{"type":"string","enum":["list","set_tempo","delete_tempo","set_meter","delete_meter","constant","ramp","scale"]},"bar":{"type":"number"},"bpm":{"type":"number"},"meter":{"type":"string"},"index":{"type":"integer"},"start_bar":{"type":"number"},"end_bar":{"type":"number"},"from_bpm":{"type":"number"},"to_bpm":{"type":"number"},"percent":{"type":"number"}},"required":["action"]})json",
          [this, refresh] (const juce::var& a)
          {
              auto& e = edit();
@@ -123,6 +124,13 @@ void register17Tools()
                  const int i = (int) a["index"];
                  if (i < 1 || i >= ts.getNumTimeSigs()) return ToolResult::error ("index must be 1.." + juce::String (ts.getNumTimeSigs() - 1) + " (the first meter can be changed but not deleted).");
                  ts.removeTimeSig (i);
+             }
+             else if (act == "constant" || act == "ramp" || act == "scale")
+             {
+                 const double v1 = act == "constant" ? (double) a["bpm"] : act == "ramp" ? (double) a["from_bpm"] : (double) a["percent"];
+                 auto said = TempoOps::apply (session, act, has (a, "start_bar") ? (double) a["start_bar"] : 0.0, has (a, "end_bar") ? (double) a["end_bar"] : 0.0, v1, (double) a["to_bpm"]);
+                 refresh();
+                 return said.startsWith ("Error") ? ToolResult::error (said) : ToolResult::ok (said);
              }
              else if (act != "list") return ToolResult::error ("Unknown action.");
              refresh();

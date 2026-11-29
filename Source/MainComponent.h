@@ -429,6 +429,7 @@ public:
         if (cmd && shift && code == 'V') { toggleWindow ("video", ! isWindowVisible ("video")); return true; }
         if (cmd && shift && code == 'C') { toggleChat(); return true; }
         if (k == juce::KeyPress::returnKey && plain)   { transportCtl.returnToZero(); return true; }
+        if (mods.isAltDown() && ! cmd && ! shift && code == juce::KeyPress::numberPad2) { menuItemSelected (514, 5); return true; }   // 1.64: Tempo Operations
         if (plain && code == juce::KeyPress::numberPad1) { transportCtl.skipBars (-1); return true; }
         if (plain && code == juce::KeyPress::numberPad2) { transportCtl.skipBars (1); return true; }
         if (plain && code == juce::KeyPress::numberPad4) { transportCtl.setLoopPlayback (! tr.looping.get()); return true; }
@@ -749,6 +750,7 @@ public:
             m.addSeparator();
             m.addItem (510, "Tempo...");
             m.addItem (511, "Meter...");
+            m.addItem (514, "Tempo Operations...  (" SQ_OPT "+keypad 2)");
             m.addItem (512, "Identify Beat (set tempo from Edit selection = 1 bar)", timeSel);
             m.addItem (513, "Tap Tempo...");
             m.addSeparator();
@@ -2268,6 +2270,27 @@ private:
                 auto v = aw->getTextEditorContents ("v");
                 if (id == 510) { auto bpm = v.getDoubleValue(); if (bpm >= 20 && bpm <= 400) session.edit->tempoSequence.getTempo (0)->setBpm (bpm); }
                 else { auto p = juce::StringArray::fromTokens (v, "/", ""); if (p.size() == 2 && p[0].getIntValue() > 0 && p[1].getIntValue() > 0) { session.edit->tempoSequence.getTimeSig (0)->numerator = p[0].getIntValue(); session.edit->tempoSequence.getTimeSig (0)->denominator = p[1].getIntValue(); } }
+            }));
+        }
+        else if (id == 514)
+        {
+            auto aw = std::make_shared<juce::AlertWindow> ("Tempo Operations", "Kind: constant (one tempo), ramp (from one tempo to another, a step each beat) or scale (a percentage of the tempos there).", juce::MessageBoxIconType::NoIcon);
+            double b1 = 1, b2 = 5;
+            if (auto& sel = timeline.state.timeSelection; sel && sel->getLength() > 0.001s) { b1 = std::round (session.timeToBar (sel->getStart())); b2 = juce::jmax (b1 + 1, std::round (session.timeToBar (sel->getEnd()))); }
+            const double now = session.edit->tempoSequence.getTempoAt (session.barToTime (b1)).getBpm();
+            aw->addTextEditor ("kind", "ramp", "Kind");
+            aw->addTextEditor ("b1", juce::String (b1), "Start bar"); aw->addTextEditor ("b2", juce::String (b2), "End bar");
+            aw->addTextEditor ("a", juce::String (now, 2), "Tempo (or from; or percent for scale)");
+            aw->addTextEditor ("b", juce::String (now, 2), "To (ramp only)");
+            aw->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey)); aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw] (int r)
+            {
+                aw->setVisible (false);
+                if (r != 1 || session.edit == nullptr) return;
+                auto said = TempoOps::apply (session, aw->getTextEditorContents ("kind").trim().toLowerCase(), aw->getTextEditorContents ("b1").getDoubleValue(), aw->getTextEditorContents ("b2").getDoubleValue(),
+                                             aw->getTextEditorContents ("a").getDoubleValue(), aw->getTextEditorContents ("b").getDoubleValue());
+                if (said.startsWith ("Error")) Ui::message (juce::MessageBoxIconType::WarningIcon, "Tempo Operations", said); else session.log.add ("You", said);
+                timeline.repaint(); mixer.repaint();
             }));
         }
         else if (id == 512)
