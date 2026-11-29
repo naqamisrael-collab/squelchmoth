@@ -1178,3 +1178,28 @@ namespace TempoOps
         return "Error: kind is constant, ramp or scale";
     }
 }
+
+//==============================================================================
+/** 1.65: Event > Time Operations - insert empty bars, or cut bars out and close the gap, on every track at once
+    (clips are split where needed; automation, tempo and key changes move with them). One undo step each. */
+namespace TimeOps
+{
+    inline juce::String insertBars (Session& session, double atBar, double bars)
+    {
+        if (session.edit == nullptr) return "Error: no session";
+        if (atBar < 1.0 || bars <= 0.0 || bars > 2000.0) return "Error: needs a bar to insert at (1 or later) and a number of bars above 0";
+        const auto at = session.barToTime (atBar);
+        const auto oneBar = session.barToTime (atBar + 1.0) - at;                 // a bar's length in the tempo and meter there
+        te::insertSpaceIntoEdit (*session.edit, te::TimeRange (at, oneBar * bars));
+        return juce::String (bars) + " empty bar(s) inserted at bar " + juce::String (atBar) + " (" + juce::String ((oneBar * bars).inSeconds(), 3) + " s); everything from there on moved later";
+    }
+
+    inline juce::String cutBars (Session& session, double startBar, double endBar)
+    {
+        if (session.edit == nullptr) return "Error: no session";
+        if (startBar < 1.0 || endBar <= startBar) return "Error: needs a start bar (1 or later) and a later end bar";
+        const te::TimeRange r (session.barToTime (startBar), session.barToTime (endBar));
+        te::deleteRegionOfTracks (*session.edit, r, false, te::CloseGap::yes, nullptr);
+        return "Bars " + juce::String (startBar) + " to " + juce::String (endBar) + " cut out (" + juce::String (r.getLength().inSeconds(), 3) + " s); what followed moved earlier";
+    }
+}

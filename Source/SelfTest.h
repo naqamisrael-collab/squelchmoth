@@ -749,6 +749,27 @@ inline int runSelfTest()
             call ("set_selection", R"({"clear":true})");
         }
 
+        {   // 1.65: Time Operations (120 BPM, 4/4: a bar is 2 s)
+            call ("add_track", R"({"kind":"instrument","name":"TimeOps","instrument":"Mothsynth"})");
+            call ("create_midi_clip", R"({"track":"TimeOps","start_bar":3,"length_bars":4,"name":"Long","notes":[{"pitch":"C3","start_beat":0,"length_beats":1,"velocity":90}]})");
+            call ("add_marker", R"({"name":"TimeOpsMark","bar":6})");
+            auto ins = call ("time_operations", R"({"action":"insert_time","at_bar":5,"bars":2})");
+            auto tc = juce::JSON::parse (call ("list_clips", R"({"track":"TimeOps"})"))[0]["clips"];
+            const bool split = tc.size() == 2 && std::abs ((double) tc[0]["start_bar"] - 3.0) < 0.01 && std::abs ((double) tc[0]["end_bar"] - 5.0) < 0.01 && std::abs ((double) tc[1]["start_bar"] - 7.0) < 0.01 && std::abs ((double) tc[1]["end_bar"] - 9.0) < 0.01;
+            check (split, "insert 2 bars at bar 5: the clip over that point is split, its second half starts at bar 7 (" + ins + ")");
+            auto mk2 = call ("list_markers", "{}");
+            check (mk2.contains ("\"bar\": 8.0"), "the marker at bar 6 moved to bar 8 with the insert");
+            auto cut = call ("time_operations", R"({"action":"cut_time","start_bar":5,"end_bar":7})");
+            auto tc2 = juce::JSON::parse (call ("list_clips", R"({"track":"TimeOps"})"))[0]["clips"];
+            double lastEnd = 0; for (int i = 0; i < tc2.size(); ++i) lastEnd = juce::jmax (lastEnd, (double) tc2[i]["end_bar"]);
+            check (std::abs (lastEnd - 7.0) < 0.01, "cut bars 5-7: what followed is back where it was, ending at bar 7 (" + cut + ")");
+            auto mk3 = call ("list_markers", "{}");
+            check (mk3.contains ("\"bar\": 6.0"), "and back to bar 6 with the cut (" + mk3.fromFirstOccurrenceOf ("position", false, false).substring (0, 40).replace ("\n", " ") + ")");
+            call ("edit_marker", R"({"marker":"TimeOpsMark","delete":true})");
+            auto badO = call ("time_operations", R"({"action":"cut_time","start_bar":7,"end_bar":5})", false);
+            check (badO.contains ("later end bar"), "a backwards cut is refused");
+        }
+
         {   // 1.64: Tempo Operations (session is 120 BPM, 4/4)
             const double bar5 = session->barToTime (5).inSeconds();
             auto ramp = call ("tempo_map", R"({"action":"ramp","start_bar":5,"end_bar":9,"from_bpm":100,"to_bpm":140})");

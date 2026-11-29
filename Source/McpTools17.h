@@ -79,6 +79,17 @@ void register17Tools()
          });
 
     //==========================================================================
+    add ("time_operations", "Insert or remove whole bars across every track at once. action: insert_time (at_bar, bars: that many empty bars appear there and everything after moves later; clips crossing the point are split) | "
+         "cut_time (start_bar, end_bar: those bars are removed and what followed closes the gap). Automation moves with the audio.",
+         R"json({"type":"object","properties":{"action":{"type":"string","enum":["insert_time","cut_time"]},"at_bar":{"type":"number"},"bars":{"type":"number"},"start_bar":{"type":"number"},"end_bar":{"type":"number"}},"required":["action"]})json",
+         [this, refresh] (const juce::var& a)
+         {
+             auto said = str (a, "action") == "cut_time" ? TimeOps::cutBars (session, has (a, "start_bar") ? (double) a["start_bar"] : 0.0, has (a, "end_bar") ? (double) a["end_bar"] : 0.0)
+                                                         : TimeOps::insertBars (session, has (a, "at_bar") ? (double) a["at_bar"] : 0.0, has (a, "bars") ? (double) a["bars"] : 0.0);
+             refresh();
+             return said.startsWith ("Error") ? ToolResult::error (said) : ToolResult::ok (said);
+         });
+
     add ("tempo_map", "Work with the tempo and meter rulers. action: list | set_tempo (bar, bpm - changes the tempo event at that bar or adds one) | "
          "delete_tempo (index from list, not the first) | set_meter (bar, meter like '7/8') | delete_meter (index, not the first). Bars are 1-based and "
          "follow the existing meter map. Tempo Operations over a range of bars: constant (start_bar, end_bar, bpm) | ramp (start_bar, end_bar, from_bpm, to_bpm: "

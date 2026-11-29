@@ -429,6 +429,7 @@ public:
         if (cmd && shift && code == 'V') { toggleWindow ("video", ! isWindowVisible ("video")); return true; }
         if (cmd && shift && code == 'C') { toggleChat(); return true; }
         if (k == juce::KeyPress::returnKey && plain)   { transportCtl.returnToZero(); return true; }
+        if (mods.isAltDown() && ! cmd && ! shift && code == juce::KeyPress::numberPad1) { menuItemSelected (515, 5); return true; }   // 1.65: Time Operations
         if (mods.isAltDown() && ! cmd && ! shift && code == juce::KeyPress::numberPad2) { menuItemSelected (514, 5); return true; }   // 1.64: Tempo Operations
         if (plain && code == juce::KeyPress::numberPad1) { transportCtl.skipBars (-1); return true; }
         if (plain && code == juce::KeyPress::numberPad2) { transportCtl.skipBars (1); return true; }
@@ -750,6 +751,7 @@ public:
             m.addSeparator();
             m.addItem (510, "Tempo...");
             m.addItem (511, "Meter...");
+            m.addItem (515, "Time Operations: Insert or Cut Bars...  (" SQ_OPT "+keypad 1)");
             m.addItem (514, "Tempo Operations...  (" SQ_OPT "+keypad 2)");
             m.addItem (512, "Identify Beat (set tempo from Edit selection = 1 bar)", timeSel);
             m.addItem (513, "Tap Tempo...");
@@ -2270,6 +2272,26 @@ private:
                 auto v = aw->getTextEditorContents ("v");
                 if (id == 510) { auto bpm = v.getDoubleValue(); if (bpm >= 20 && bpm <= 400) session.edit->tempoSequence.getTempo (0)->setBpm (bpm); }
                 else { auto p = juce::StringArray::fromTokens (v, "/", ""); if (p.size() == 2 && p[0].getIntValue() > 0 && p[1].getIntValue() > 0) { session.edit->tempoSequence.getTimeSig (0)->numerator = p[0].getIntValue(); session.edit->tempoSequence.getTimeSig (0)->denominator = p[1].getIntValue(); } }
+            }));
+        }
+        else if (id == 515)
+        {
+            auto aw = std::make_shared<juce::AlertWindow> ("Time Operations", "insert: empty bars appear at the start bar and everything after moves later.\ncut: the bars from start to end are removed and what followed closes the gap.\nEvery track is affected.", juce::MessageBoxIconType::NoIcon);
+            double b1 = 1, b2 = 2;
+            if (auto& sel = timeline.state.timeSelection; sel && sel->getLength() > 0.001s) { b1 = std::round (session.timeToBar (sel->getStart())); b2 = juce::jmax (b1 + 1, std::round (session.timeToBar (sel->getEnd()))); }
+            else b1 = juce::jmax (1.0, std::round (session.timeToBar (session.edit->getTransport().getPosition()))), b2 = b1 + 1;
+            aw->addTextEditor ("kind", "insert", "Kind (insert / cut)");
+            aw->addTextEditor ("b1", juce::String (b1), "Start bar");
+            aw->addTextEditor ("n", juce::String (b2 - b1), "Number of bars");
+            aw->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey)); aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw] (int r)
+            {
+                aw->setVisible (false);
+                if (r != 1 || session.edit == nullptr) return;
+                const double start = aw->getTextEditorContents ("b1").getDoubleValue(), n = aw->getTextEditorContents ("n").getDoubleValue();
+                auto said = aw->getTextEditorContents ("kind").trim().toLowerCase().startsWith ("c") ? TimeOps::cutBars (session, start, start + n) : TimeOps::insertBars (session, start, n);
+                if (said.startsWith ("Error")) Ui::message (juce::MessageBoxIconType::WarningIcon, "Time Operations", said); else session.log.add ("You", said);
+                timeline.repaint(); mixer.repaint();
             }));
         }
         else if (id == 514)
