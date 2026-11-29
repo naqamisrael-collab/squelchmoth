@@ -9,6 +9,7 @@
 #include "VocalRemover.h"
 #include "HearingWindow.h"
 #include "CaptureWindow.h"
+#include "EventListWindow.h"
 #include "MixerView.h"
 #include "SqEngine111.h"
 #include "ScoreWindow.h"
@@ -746,6 +747,33 @@ inline int runSelfTest()
             }
             auto bad = call ("playlists", R"({"track":"Comp","action":"comp","take":9,"start_seconds":0.5,"end_seconds":1.0})", false);
             check (bad.contains ("does not exist"), "a take that is not there is refused by number");
+            call ("set_selection", R"({"clear":true})");
+        }
+
+        {   // 1.67: the MIDI Event List - the window's own model and editing path, on a clip of three notes
+            call ("add_track", R"({"kind":"instrument","name":"EvList","instrument":"Mothsynth"})");
+            call ("create_midi_clip", R"({"track":"EvList","start_bar":3,"length_bars":2,"name":"Three","notes":[{"pitch":"E4","start_beat":2,"length_beats":1,"velocity":80},{"pitch":"C4","start_beat":0,"length_beats":1,"velocity":90},{"pitch":"G4","start_beat":2,"length_beats":0.5,"velocity":70}]})");
+            call ("set_selection", R"({"clips":["Three"],"tracks":["EvList"]})");
+            EventListContent ev; attachEventList (ev, *session, headlessState);
+            check (ev.numRows() == 3 && ev.cellText (0, EventList::colNote) == "C4" && ev.cellText (1, EventList::colNote) == "E4" && ev.cellText (2, EventList::colNote) == "G4" && ev.cellText (0, EventList::colPosition).startsWith ("3|1|"),
+                   "Event List: three notes in time order, then by pitch, the first at bar 3 (" + ev.cellText (0, EventList::colPosition) + ")");
+            ev.typeInto (0, EventList::colNote, "Bb3"); ev.typeInto (0, EventList::colVelocity, "111"); ev.typeInto (0, EventList::colLength, "2.5"); ev.typeInto (2, EventList::colBeat, "1");
+            auto evNotes = call ("get_midi_notes", R"({"track":"EvList","clip":"Three"})");
+            check (ev.cellText (0, EventList::colNote) == "A#3" && ev.cellText (0, EventList::colVelocity) == "111" && ev.cellText (0, EventList::colLength) == "2.500" && ev.cellText (1, EventList::colNote) == "G4" && evNotes.contains ("\"pitch\": 58"),
+                   "typing Bb3 / 111 / 2.5 changes the note, and moving G4 to beat 1 puts it second (" + ev.cellText (1, EventList::colNote) + " at " + ev.cellText (1, EventList::colBeat) + ")");
+            check (ev.typeInto (0, EventList::colVelocity, "200").contains ("1 to 127") && ev.typeInto (0, EventList::colNote, "H9").contains ("name like") && ev.cellText (0, EventList::colVelocity) == "111", "a velocity of 200 and a note H9 are refused and nothing changes");
+            ev.insertNote(); check (ev.numRows() == 4, "Insert adds a note");
+            ev.selectRow (0); ev.deleteSelected(); check (ev.numRows() == 3, "Delete removes the selected row");
+            session->edit->getUndoManager().undo();
+            ev.refresh(); check (ev.numRows() == 4, "and Undo brings it back");
+            check (EventList::parseNote ("C4") == 60 && EventList::parseNote ("f#2") == 42 && EventList::parseNote ("Bb3") == 58 && EventList::parseNote ("B3") == 59 && EventList::parseNote ("127") == 127 && EventList::parseNote ("128") == -1, "note names read as the assistant's tools read them (C4 = 60)");
+            {
+                ev.setSize (500, 300); ev.refresh();
+                auto img = ev.createComponentSnapshot (ev.getLocalBounds(), true, 2.0f);
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("main_eventlist.png"); shot.deleteFile();
+                if (auto os = std::unique_ptr<juce::FileOutputStream> (shot.createOutputStream())) { juce::PNGImageFormat png; png.writeImageToStream (img, *os); }
+                check (shot.getSize() > 2000, "the Event List draws offscreen");
+            }
             call ("set_selection", R"({"clear":true})");
         }
 
