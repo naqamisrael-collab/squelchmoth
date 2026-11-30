@@ -79,6 +79,7 @@ namespace Frame
             }
             else if (! p.isRunning()) break;
             else juce::Thread::sleep (20);
+            if (Tasks::stopAsked()) { p.kill(); out = "Stopped"; return -2; }
         }
         p.waitForProcessToFinish (5000);
         return (int) p.getExitCode();
@@ -107,6 +108,7 @@ namespace Frame
                     juce::HeapBlock<char> buf (1 << 17);
                     while (! in->isExhausted())
                     {
+                        if (Tasks::stopAsked()) { err = "Stopped"; return false; }
                         const int n = in->read (buf, 1 << 17); if (n <= 0) break;
                         if (! out.write (buf, (size_t) n)) { err = "The disk is full or not writable"; return false; }
                         got += n; if (onProgress) onProgress ((double) got, (double) total);
@@ -118,6 +120,7 @@ namespace Frame
             if (total <= 0 && ended && got > before) return true;                           // no length given: the stream ended
             if (status >= 400 && status < 500 && status != 408 && status != 429)            // not there: trying again will not help
             { err = "The download is not available from its source right now (answer " + juce::String (status) + ")."; return false; }
+            if (Tasks::stopAsked()) { err = "Stopped"; return false; }
             if (got > before) stalls = 0; else if (++stalls >= 6) break;
             juce::Thread::sleep (juce::jmin (6000, 700 * (stalls + 1)));
         }
@@ -172,9 +175,10 @@ namespace Frame
         auto& st = installState();
         if (st.running.exchange (true)) return;
         st.finished = false; st.error = {}; st.progress = 0; st.done.reset();
-        const int task = Tasks::List::get().begin ("Download the video tools", [] { return installState().progress.load(); }, [] { return juce::String (installState().megabytes.load()) + " MB"; });
+        const int task = Tasks::List::get().begin ("Download the video tools", [] { return installState().progress.load(); }, [] { return juce::String (installState().megabytes.load()) + " MB"; }, true);
         juce::Thread::launch ([task]
         {
+            Tasks::Current working (task);
             auto& s = installState(); juce::String err; const auto it = packItem();
            #if JUCE_WINDOWS
             const auto dest = folder().getChildFile ("ffmpeg.exe");
@@ -475,9 +479,10 @@ namespace Frame
         {
             auto j = std::make_shared<Job>(); j->options = o; j->deleteAudioAfter = deleteAudioAfter;
             { const juce::ScopedLock sl (lock); j->id = ++lastId; jobs.push_back (j); if (jobs.size() > 16) jobs.erase (jobs.begin()); }
-            const int task = Tasks::List::get().begin ("Export video: " + j->options.out.getFileName(), [j] { return j->progress.load(); });
+            const int task = Tasks::List::get().begin ("Export video: " + j->options.out.getFileName(), [j] { return j->progress.load(); }, {}, true);
             juce::Thread::launch ([j, task]
             {
+                Tasks::Current working (task);
                 const double t0 = juce::Time::getMillisecondCounterHiRes();
                 j->encoder = videoEncoder();
                 j->options.out.getParentDirectory().createDirectory();
@@ -497,7 +502,7 @@ namespace Frame
                 {
                     juce::StringArray errs;
                     for (auto& l : juce::StringArray::fromLines (out)) if (l.trim().isNotEmpty() && ! l.containsChar ('=')) errs.add (l.trim());
-                    j->error = "The video export failed" + (errs.isEmpty() ? juce::String() : ": " + errs.joinIntoString (" ").substring (0, 400));
+                    j->error = code == -2 ? juce::String ("Stopped") : "The video export failed" + (errs.isEmpty() ? juce::String() : ": " + errs.joinIntoString (" ").substring (0, 400));
                     j->options.out.deleteFile();
                 }
                 if (j->deleteAudioAfter) j->options.audio.deleteFile();
@@ -710,10 +715,11 @@ namespace Frame
                 args.addArray ({ "-g", "12", "-bf", "0", "-pix_fmt", "yuv420p", tmp.getFullPathName() });
                 { const juce::ScopedLock sl (procLock); proc = std::make_unique<juce::ChildProcess>(); current = e; }
                 const bool started = proc->start (args, juce::ChildProcess::wantStdErr); juce::String errText;
-                const int task = Tasks::List::get().begin ("Video proxy, part " + juce::String (part + 1) + " of " + juce::String ((int) e->have.size()) + ": " + e->video.getFileName());
+                const int task = Tasks::List::get().begin ("Video proxy, part " + juce::String (part + 1) + " of " + juce::String ((int) e->have.size()) + ": " + e->video.getFileName(), {}, {}, true);
                 bool killed = false;
                 while (started && proc->isRunning())
                 {
+                    if (Tasks::List::get().stopAsked (task)) e->wanted = false;          // Stop in the Task Manager: no more parts of this video are made
                     if (threadShouldExit() || ! e->wanted) { const juce::ScopedLock sl (procLock); proc->kill(); killed = true; break; }
                     wait (40);
                 }

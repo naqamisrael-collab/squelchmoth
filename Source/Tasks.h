@@ -10,6 +10,8 @@
 #include "Theme.h"
 #include <functional>
 #include <mutex>
+#include <thread>
+#include <thread>
 #include <vector>
 
 namespace Tasks
@@ -19,6 +21,7 @@ namespace Tasks
         int id = 0; juce::String name, note, error;
         float progress = 0.0f;             // 0..1; under 0 = cannot be told (shown as "working")
         bool finished = false; double seconds = 0.0;
+        bool canStop = false, stopAsked = false, stopped = false;      // 1.78: jobs that can be stopped part-way
     };
 
     /** Plain words for how long: "8 s", "2 min 05 s", "1 h 03 min". */
@@ -32,6 +35,8 @@ namespace Tasks
     /** One line for a row, as the window and the tool both say it. */
     inline juce::String stateText (const Row& r)
     {
+        if (r.finished && r.stopped) return "Stopped (" + lengthText (r.seconds) + ")";
+        if (! r.finished && r.stopAsked) return "Stopping... " + lengthText (r.seconds) + " so far";
         if (r.finished) return (r.error.isNotEmpty() ? "Failed: " + r.error : juce::String ("Done")) + " (" + lengthText (r.seconds) + ")";
         return (r.progress < 0.0f ? juce::String ("Working") : juce::String (juce::roundToInt (100.0f * juce::jlimit (0.0f, 1.0f, r.progress))) + " %") + ", " + lengthText (r.seconds) + " so far"
                + (r.note.isNotEmpty() ? " - " + r.note : juce::String());
@@ -44,10 +49,10 @@ namespace Tasks
         std::function<double()> clock = [] { return juce::Time::getMillisecondCounterHiRes() * 0.001; };   // the self-test sets its own
 
         /** A job starts. howFar (optional) is asked whenever the list is read; it must be safe to call from any thread. */
-        int begin (const juce::String& name, std::function<float()> howFar = {}, std::function<juce::String()> note = {})
+        int begin (const juce::String& name, std::function<float()> howFar = {}, std::function<juce::String()> note = {}, bool canStop = false)
         {
             std::lock_guard<std::mutex> lk (lock);
-            Item it; it.row.id = ++nextId; it.row.name = name; it.row.progress = howFar ? 0.0f : -1.0f; it.started = clock(); it.howFar = std::move (howFar); it.noteFn = std::move (note);
+            Item it; it.row.id = ++nextId; it.row.name = name; it.row.canStop = canStop; it.row.progress = howFar ? 0.0f : -1.0f; it.started = clock(); it.howFar = std::move (howFar); it.noteFn = std::move (note);
             items.push_back (std::move (it)); trim();
             return nextId;
         }
@@ -63,6 +68,7 @@ namespace Tasks
             if (auto* it = find (id)) if (! it->row.finished)
             {
                 it->row.finished = true; it->row.error = error; it->row.progress = 1.0f; it->row.seconds = clock() - it->started;
+                it->row.stopped = it->row.stopAsked && error.isNotEmpty();           // asked to stop and it did not finish: "Stopped", not "Failed"
                 it->howFar = {}; it->noteFn = {};               // let go of whatever the functions were holding
             }
         }
@@ -85,6 +91,14 @@ namespace Tasks
             running.insert (running.end(), done.begin(), done.end());
             return running;
         }
+        /** Asks a running job to stop (it stops at its next safe point). False when it is not running or cannot be stopped. */
+        bool askStop (int id)
+        {
+            std::lock_guard<std::mutex> lk (lock);
+            if (auto* it = find (id)) if (! it->row.finished && it->row.canStop) { it->row.stopAsked = true; return true; }
+            return false;
+        }
+        bool stopAsked (int id) { std::lock_guard<std::mutex> lk (lock); if (auto* it = find (id)) return it->row.stopAsked && ! it->row.finished; return false; }
         int numRunning() { std::lock_guard<std::mutex> lk (lock); int n = 0; for (auto& it : items) if (! it.row.finished) ++n; return n; }
         /** Forgets the finished jobs; returns how many. */
         int clearFinished()
@@ -106,6 +120,12 @@ namespace Tasks
         std::mutex lock; std::vector<Item> items; int nextId = 0;
     };
 
+    /** The job the calling thread is working for (set by Current on the worker's own thread), so that code deep inside
+        a job - a download loop, a helper program being waited on - can ask "was I told to stop?" without being handed the id. */
+    inline int& currentId() { thread_local int id = 0; return id; }
+    struct Current { Current (int id) : before (currentId()) { currentId() = id; } ~Current() { currentId() = before; } int before; };
+    inline bool stopAsked() { const int id = currentId(); return id != 0 && List::get().stopAsked (id); }
+
     /** The whole list as text (what the tool answers and the window's status line is built from). */
     inline juce::String describe()
     {
@@ -113,7 +133,7 @@ namespace Tasks
         if (rows.empty()) return "No background tasks: nothing is running and nothing has run since the list was last cleared.";
         int running = 0; for (auto& r : rows) if (! r.finished) ++running;
         juce::String s = juce::String (running) + " running, " + juce::String ((int) rows.size() - running) + " finished.\n";
-        for (auto& r : rows) s << (r.finished ? "  - " : "  > ") << r.name << ": " << stateText (r) << "\n";
+        for (auto& r : rows) s << (r.finished ? "  - " : "  > ") << "[" << r.id << "] " << r.name << ": " << stateText (r) << (! r.finished && r.canStop && ! r.stopAsked ? "  (can be stopped)" : "") << "\n";
         return s.trimEnd();
     }
 }
@@ -134,13 +154,22 @@ public:
     {
         rows = Tasks::List::get().rows();
         int running = 0; for (auto& r : rows) if (! r.finished) ++running;
-        status.setText (rows.empty() ? juce::String ("Nothing is running in the background.") : juce::String (running) + " running, " + juce::String ((int) rows.size() - running) + " finished.   Delete clears the finished ones.", juce::dontSendNotification);
+        status.setText (rows.empty() ? juce::String ("Nothing is running in the background.") : juce::String (running) + " running, " + juce::String ((int) rows.size() - running) + " finished.   S stops the oldest running job; Delete clears the finished ones.", juce::dontSendNotification);
         repaint();
     }
     int numRows() const { return (int) rows.size(); }
+    /** Stops the oldest running job that can be stopped (the S key). Returns its id, or 0. */
+    int stopFirst() { for (auto& r : rows) if (! r.finished && r.canStop && ! r.stopAsked && Tasks::List::get().askStop (r.id)) { refresh(); return r.id; } return 0; }
+    juce::Rectangle<int> stopArea (int rowIndex) const { auto area = getLocalBounds().reduced (8).withTrimmedBottom (32); return { area.getRight() - 70, area.getY() + rowIndex * 38 + 6, 60, 22 }; }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        for (int i = 0; i < (int) rows.size(); ++i)
+            if (! rows[(size_t) i].finished && rows[(size_t) i].canStop && stopArea (i).contains (e.getPosition())) { Tasks::List::get().askStop (rows[(size_t) i].id); refresh(); return; }
+    }
     bool keyPressed (const juce::KeyPress& k) override
     {
         if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) { clear.triggerClick(); return true; }
+        if (k.getKeyCode() == 'S' && ! k.getModifiers().isAnyModifierKeyDown()) { stopFirst(); return true; }
         return false;
     }
     void resized() override
@@ -153,9 +182,10 @@ public:
         g.fillAll (Theme::panel());
         auto area = getLocalBounds().reduced (8).withTrimmedBottom (32);
         if (rows.empty()) { g.setColour (Theme::text().withAlpha (0.5f)); g.setFont (Theme::font (13.0f)); g.drawFittedText ("Separations, video exports, proxies, downloads and plate casts show here while they run.", area, juce::Justification::centred, 2); return; }
-        const int rowH = 38; int y = area.getY();
+        const int rowH = 38; int y = area.getY(), index = -1;
         for (auto& r : rows)
         {
+            ++index;
             if (y + rowH > area.getBottom()) break;
             juce::Rectangle<int> row (area.getX(), y, area.getWidth(), rowH - 4);
             g.setColour (Theme::panel2()); g.fillRoundedRectangle (row.toFloat(), 4.0f);
@@ -170,6 +200,12 @@ public:
             g.drawText (r.name, row.reduced (10, 0).removeFromTop (19), juce::Justification::centredLeft, true);
             g.setColour (Theme::text().withAlpha (failed ? 0.95f : 0.65f)); g.setFont (Theme::font (11.5f));
             g.drawText (Tasks::stateText (r), row.reduced (10, 0).removeFromBottom (17), juce::Justification::centredLeft, true);
+            if (! r.finished && r.canStop && ! r.stopAsked)
+            {
+                const auto b = stopArea (index).toFloat();
+                g.setColour (Theme::bg().withAlpha (0.85f)); g.fillRoundedRectangle (b, 4.0f);
+                g.setColour (Theme::text()); g.drawRoundedRectangle (b, 4.0f, 1.0f); g.setFont (Theme::font (12.0f, true)); g.drawText ("Stop", b, juce::Justification::centred);
+            }
             y += rowH;
         }
     }

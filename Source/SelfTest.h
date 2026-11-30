@@ -782,6 +782,19 @@ inline int runSelfTest()
               check (tm.contains ("Test job A: Done") && tm.contains ("Failed: the disk is full") && win.numRows() == (int) rows.size(), "task_manager tool lists them; the window shows " + juce::String (win.numRows()) + " row(s)"); }
             const int running = tl.numRunning(); auto cl = call ("task_manager", R"({"action":"clear"})");
             check (cl.contains ("forgotten") && (int) tl.rows().size() == running && ! cl.contains ("Test job A"), "task_manager clear forgets the finished jobs and keeps the running ones");
+            {   // 1.78: stopping a job - asked through the tool, noticed by the worker on its own thread
+                const int stoppable = tl.begin ("Test job C", {}, {}, true), fixed = tl.begin ("Test job D");
+                bool sawBefore = true, sawAfter = false, otherThread = true;
+                { Tasks::Current working (stoppable); sawBefore = Tasks::stopAsked();
+                  auto st = call ("task_manager", "{\"action\":\"stop\",\"name\":\"job c\"}"); sawAfter = Tasks::stopAsked() && st.contains ("Asked job");
+                  std::thread other ([&otherThread] { otherThread = Tasks::stopAsked(); }); other.join(); }
+                auto no = call ("task_manager", "{\"action\":\"stop\",\"id\":" + juce::String (fixed) + "}", false);
+                TaskManagerContent win; win.refresh(); const int viaKey = win.stopFirst();
+                now += 3.0; tl.end (stoppable, "Stopped"); tl.end (fixed); rows = tl.rows();
+                check (! sawBefore && sawAfter && ! otherThread && ! Tasks::stopAsked() && no.contains ("cannot be stopped") && viaKey == 0 && Tasks::stateText (rowOf (stoppable)) == "Stopped (3 s)" && Tasks::stateText (rowOf (fixed)) == "Done (3 s)",
+                       "task manager: Stop reaches the job's own thread only, a job that cannot be stopped says so, and it ends as '" + Tasks::stateText (rowOf (stoppable)) + "'");
+                tl.clearFinished();
+            }
             tl.clock = realClock;
         }
 

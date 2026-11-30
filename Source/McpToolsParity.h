@@ -143,11 +143,19 @@ void registerParityTools()
              return ToolResult::ok (said.joinIntoString (". "));
          });
 
-    add ("task_manager", "The Task Manager: every background job (stem separation, video export, video proxies, downloads, plate casting, reference listening) with how far it is, how long it has taken and how it ended. action 'list' (default) or 'clear' (forget the finished ones). window true also opens the Task Manager window.",
-         R"json({"type":"object","properties":{"action":{"type":"string","enum":["list","clear"]},"window":{"type":"boolean"}}})json",
+    add ("task_manager", "The Task Manager: every background job (stem separation, video export, video proxies, downloads, plate casting, reference listening) with how far it is, how long it has taken and how it ended. action 'list' (default), 'stop' (id from the list, or name: part of the job's name - separations, exports, proxies and downloads can be stopped; it stops at its next safe point) or 'clear' (forget the finished ones). window true also opens the Task Manager window.",
+         R"json({"type":"object","properties":{"action":{"type":"string","enum":["list","stop","clear"]},"id":{"type":"integer"},"name":{"type":"string"},"window":{"type":"boolean"}}})json",
          [this] (const juce::var& a)
          {
              juce::String said;
+             if (a["action"].toString() == "stop")
+             {
+                 int id = (int) a.getProperty ("id", 0); const auto part = a["name"].toString().trim();
+                 if (id == 0 && part.isNotEmpty()) for (auto& r : Tasks::List::get().rows()) if (! r.finished && r.name.containsIgnoreCase (part)) { id = r.id; break; }
+                 if (id == 0) return ToolResult::error ("Say which job: id (the number in square brackets in the list) or name.\n" + Tasks::describe());
+                 if (! Tasks::List::get().askStop (id)) return ToolResult::error ("Job " + juce::String (id) + " is not running, or is one that cannot be stopped part-way (plate casts and reference listening are short and run to the end).\n" + Tasks::describe());
+                 said = "Asked job " + juce::String (id) + " to stop; it stops at its next safe point.\n";
+             }
              if (a["action"].toString() == "clear") said = juce::String (Tasks::List::get().clearFinished()) + " finished task(s) forgotten.\n";
              if ((bool) a.getProperty ("window", false) && ui.showWindow) ui.showWindow ("tasks", true);
              return ToolResult::ok (said + Tasks::describe());

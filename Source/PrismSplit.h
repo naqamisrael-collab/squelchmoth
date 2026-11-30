@@ -132,9 +132,10 @@ namespace PrismSplit
             auto& st = state();
             if (st.running.exchange (true)) return;
             st.finished = false; st.error = {}; st.progress = 0; st.done.reset();
-            const int task = Tasks::List::get().begin (runtimeOnly ? "Install the separation runtime" : sixStems ? "Install Studio separation (6 stems)" : "Install Studio separation", [] { return state().progress.load(); });
+            const int task = Tasks::List::get().begin (runtimeOnly ? "Install the separation runtime" : sixStems ? "Install Studio separation (6 stems)" : "Install Studio separation", [] { return state().progress.load(); }, {}, true);
             juce::Thread::launch ([runtimeOnly, sixStems, task]
             {
+                Tasks::Current working (task);
                 auto& s = state(); juce::String err;
                 s.stage = "separation runtime";
                 bool ok = fetch (runtimeItem(), 0.0f, runtimeOnly ? 1.0f : 0.15f, err);
@@ -253,6 +254,7 @@ namespace PrismSplit
             }
             j.progress = (float) ((double) (done + m) / (double) nIn) * (neural != nullptr ? 0.999f : 1.0f);
             if (neural != nullptr && neural->error.isNotEmpty()) { j.error = neural->error; return; }
+            if (Tasks::stopAsked()) { j.error = "Stopped"; return; }
         }
         if (neural != nullptr) { neural->finish (sink); if (neural->error.isNotEmpty()) { j.error = neural->error; return; } } else draft->finish (sink);
         for (auto& x : w) x.reset(); wi.reset(); wa.reset();
@@ -269,8 +271,8 @@ namespace PrismSplit
             auto j = std::make_shared<Job>();
             j->source = src; j->startSec = startSec; j->lengthSec = lengthSec; j->folder = folder; j->label = label; j->wantMinus = minus; j->placeAtSeconds = placeAt; j->studio = studio; j->numStems = studio ? numStems : 4; j->stems.resize ((size_t) j->numStems);
             { std::lock_guard<std::mutex> lk (lock); j->id = ++nextId; jobs.push_back (j); while (jobs.size() > 8) jobs.erase (jobs.begin()); }
-            const int task = Tasks::List::get().begin ("Separate " + juce::String (j->numStems) + " stems" + (studio ? " (Studio): " : " (Draft): ") + src.getFileName(), [j] { return j->progress.load(); });
-            pool.addJob ([j, task] { run (*j); j->progress = 1.0f; j->finished = true; Tasks::List::get().end (task, j->error); j->done.signal(); });
+            const int task = Tasks::List::get().begin ("Separate " + juce::String (j->numStems) + " stems" + (studio ? " (Studio): " : " (Draft): ") + src.getFileName(), [j] { return j->progress.load(); }, {}, true);
+            pool.addJob ([j, task] { Tasks::Current working (task); run (*j); j->progress = 1.0f; j->finished = true; Tasks::List::get().end (task, j->error); j->done.signal(); });
             return j;
         }
         std::shared_ptr<Job> find (int id) { std::lock_guard<std::mutex> lk (lock); for (auto& j : jobs) if (j->id == id || id <= 0) { if (id > 0) return j; } return jobs.empty() ? nullptr : jobs.back(); }
