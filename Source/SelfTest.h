@@ -762,6 +762,14 @@ inline int runSelfTest()
             const double still = EditOps::playStartPosition (*session, headlessState).inSeconds();
             check (std::abs (fromSel - session->barToTime (3).inSeconds()) < 1.0e-6 && std::abs (fromMark - session->barToTime (2).inSeconds()) < 1.0e-6 && std::abs (still - fromMark) < 1.0e-9 && dt.contains ("Dynamic Transport on"),
                    "off: Play starts at the selection (bar 3); on with the marker at bar 2: it starts there, and still does after the selection moves (" + dt + ")");
+            {   // the ruler with the play start flag, to look at
+                Ruler rl (*session, headlessState); rl.setSize (headerWidthNow() + 700, Ruler::totalHeight());
+                headlessState.viewStart = 0.0; headlessState.secondsPerPixel = 0.02;
+                auto img = rl.createComponentSnapshot (rl.getLocalBounds(), true, 2.0f);
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("main_ruler_flag.png"); shot.deleteFile();
+                if (auto os = std::unique_ptr<juce::FileOutputStream> (shot.createOutputStream())) { juce::PNGImageFormat png; png.writeImageToStream (img, *os); }
+                check (shot.getSize() > 1500 && std::abs (sqmPlayStart (*session) - session->barToTime (2).inSeconds()) < 1.0e-6, "the ruler draws with the flag, and the marker is kept in the session");
+            }
             auto dtOff = call ("dynamic_transport", R"({"on":false})");
             check (std::abs (EditOps::playStartPosition (*session, headlessState).inSeconds() - session->barToTime (7).inSeconds()) < 1.0e-6 && call ("dynamic_transport", "{}").contains ("is off"), "off again: Play starts at the selection (bar 7)");
             call ("set_selection", R"({"clear":true})");

@@ -129,7 +129,7 @@ void registerParityTools()
              if (has (a, "play_start_bar")) said.add (DynamicTransport::moveMarker (session, *s, session.barToTime (juce::jmax (1.0, (double) a["play_start_bar"])).inSeconds()));
              else if (has (a, "play_start_seconds")) said.add (DynamicTransport::moveMarker (session, *s, (double) a["play_start_seconds"]));
              if (has (a, "on")) said.add (DynamicTransport::set (session, *s, flag (a, "on")));
-             if (said.isEmpty()) said.add (juce::String ("Dynamic Transport is ") + (Prefs::dynamicTransport() ? "on" : "off") + (s->playStartMarker >= 0 ? "; play start marker at " + session.describeTime (te::TimePosition::fromSeconds (s->playStartMarker)) : juce::String ("; no play start marker yet")));
+             if (said.isEmpty()) said.add (juce::String ("Dynamic Transport is ") + (Prefs::dynamicTransport() ? "on" : "off") + (sqmPlayStart (session) >= 0 ? "; play start marker at " + session.describeTime (te::TimePosition::fromSeconds (sqmPlayStart (session))) : juce::String ("; no play start marker yet")));
              refresh();
              return ToolResult::ok (said.joinIntoString (". "));
          });

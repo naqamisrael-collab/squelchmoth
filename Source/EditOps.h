@@ -9,6 +9,10 @@
 #include "Signature.h"
 #include "PluginCatalog.h"
 
+/** 1.74: the play start marker (Dynamic Transport) is kept in the session itself, so it comes back when the session is opened. -1: none yet. */
+inline double sqmPlayStart (Session& s) { return s.edit != nullptr ? (double) s.edit->state.getProperty ("sqmPlayStart", -1.0) : -1.0; }
+inline void sqmSetPlayStart (Session& s, double seconds) { if (s.edit != nullptr) s.edit->state.setProperty ("sqmPlayStart", juce::jmax (0.0, seconds), nullptr); }
+
 namespace EditOps
 {
     using Clips = std::vector<te::Clip::Ptr>;
@@ -1022,7 +1026,7 @@ namespace EditOps
     inline te::TimePosition playStartPosition (Session& session, const TimelineState& st)
     {
         auto& tr = session.edit->getTransport();
-        if (Prefs::dynamicTransport() && st.playStartMarker >= 0.0) return te::TimePosition::fromSeconds (st.playStartMarker);     // 1.73: the play start marker decides
+        if (Prefs::dynamicTransport() && sqmPlayStart (session) >= 0.0) return te::TimePosition::fromSeconds (sqmPlayStart (session));     // 1.73: the play start marker decides
         if (Prefs::playFromSelection() && st.timeSelection && st.timeSelection->getLength() > 0.001s)
             return st.timeSelection->getStart();
         return tr.getPosition();
@@ -1258,13 +1262,13 @@ namespace DynamicTransport
     inline juce::String set (Session& session, TimelineState& st, bool on)
     {
         Prefs::set ("op_dynamicTransport", on);
-        if (on && st.playStartMarker < 0.0 && session.edit != nullptr) st.playStartMarker = session.edit->getTransport().getPosition().inSeconds();
-        return on ? "Dynamic Transport on: Play starts at " + session.describeTime (te::TimePosition::fromSeconds (juce::jmax (0.0, st.playStartMarker))) + " whatever is selected"
+        juce::ignoreUnused (st); if (on && sqmPlayStart (session) < 0.0 && session.edit != nullptr) sqmSetPlayStart (session, session.edit->getTransport().getPosition().inSeconds());
+        return on ? "Dynamic Transport on: Play starts at " + session.describeTime (te::TimePosition::fromSeconds (juce::jmax (0.0, sqmPlayStart (session)))) + " whatever is selected"
                   : juce::String ("Dynamic Transport off: Play starts at the selection again");
     }
     inline juce::String moveMarker (Session& session, TimelineState& st, double seconds)
     {
-        st.playStartMarker = juce::jmax (0.0, seconds);
-        return "Play start marker at " + session.describeTime (te::TimePosition::fromSeconds (st.playStartMarker)) + (Prefs::dynamicTransport() ? "" : " (Dynamic Transport is off, so Play does not use it yet)");
+        juce::ignoreUnused (st); sqmSetPlayStart (session, seconds);
+        return "Play start marker at " + session.describeTime (te::TimePosition::fromSeconds (sqmPlayStart (session))) + (Prefs::dynamicTransport() ? "" : " (Dynamic Transport is off, so Play does not use it yet)");
     }
 }

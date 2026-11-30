@@ -144,9 +144,9 @@ public:
             y += h;
         }
 
-        if (Prefs::dynamicTransport() && state.playStartMarker >= 0.0)        // 1.73: the play start marker - a small flag in the first ruler
+        if (Prefs::dynamicTransport() && sqmPlayStart (session) >= 0.0)        // 1.73: the play start marker - a small flag in the first ruler
         {
-            const float mx = (float) (lanesX + state.timeToX (state.playStartMarker)), top = (float) stripH;
+            const float mx = (float) (lanesX + state.timeToX (sqmPlayStart (session))), top = (float) stripH;
             if (mx >= (float) lanesX)
             {
                 juce::Path flag; flag.addTriangle (mx, top + 1.0f, mx + 9.0f, top + 5.5f, mx, top + 10.0f);
@@ -222,6 +222,8 @@ public:
     {
         if (e.x < headerWidthNow() || session.edit == nullptr) return;
         auto t = juce::jmax (0.0, state.xToTime ((float) (e.x - headerWidthNow())));
+        if (e.mods.isAltDown() && Prefs::dynamicTransport() && draggingMarker == nullptr)      // 1.74: Option-drag carries the play start marker along
+        { DynamicTransport::moveMarker (session, state, state.snapIfNeeded (*session.edit, t)); repaint(); return; }
         if (draggingMarker != nullptr)
         {
             draggingMarker->setStart (te::TimePosition::fromSeconds (state.snapIfNeeded (*session.edit, t)), false, true);

@@ -63,12 +63,18 @@ public:
         auto rows = session.getRows();
         const float band = UniverseMap::bandHeight (rows.size(), area.getHeight() - 2.0f);
         float y = area.getY() + 1.0f;
+        // 1.74: when every track still has the same colour, the strip gives each band its own so they can be told apart
+        bool allSame = true; juce::Colour firstColour; bool haveFirst = false;
+        for (auto row : rows) if (auto at = dynamic_cast<te::AudioTrack*> (row)) { if (! haveFirst) { firstColour = at->getColour(); haveFirst = true; } else if (at->getColour() != firstColour) allSame = false; }
+        int index = -1;
         for (auto row : rows)
         {
+            ++index;
             if (y + band > area.getBottom()) break;                          // more tracks than pixels: the rest do not fit (the frame still does)
             if (auto at = dynamic_cast<te::AudioTrack*> (row))
             {
-                auto colour = at->getColour(); if (colour.isTransparent()) colour = Theme::violet();
+                auto colour = at->getColour();
+                if (allSame || colour.isTransparent()) colour = juce::Colour::fromHSV (std::fmod (0.58f + 0.137f * (float) index, 1.0f), 0.62f, 0.95f, 1.0f);
                 g.setColour (colour.withAlpha (at->isMuted (true) ? 0.35f : 0.95f));
                 for (auto c : at->getClips())
                 {

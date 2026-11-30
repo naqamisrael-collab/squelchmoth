@@ -35,7 +35,7 @@ public:
         if (Prefs::postRollEnabled() && state.timeSelection && state.timeSelection->getLength() > 0.01s && ! tr.looping.get())
             stopAt = state.timeSelection->getEnd() + te::TimeDuration::fromSeconds (Prefs::postRollSeconds());
         else if (state.timeSelection && state.timeSelection->getLength() > 0.01s && ! tr.looping.get() && Prefs::playFromSelection() && stopAtSelectionEnd
-                 && ! (Prefs::dynamicTransport() && state.playStartMarker >= 0.0))                       // 1.73: with Dynamic Transport, Play runs on past the selection
+                 && ! (Prefs::dynamicTransport() && sqmPlayStart (session) >= 0.0))                       // 1.73: with Dynamic Transport, Play runs on past the selection
             stopAt = state.timeSelection->getEnd();
 
         startedFrom = start;
