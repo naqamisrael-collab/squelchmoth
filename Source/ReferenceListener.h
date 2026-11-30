@@ -6,6 +6,7 @@
 // a plain-language read, the measured blueprint (JSON) and a step-by-step rebuild plan in Squelchmoth's own tools.
 // Nothing of the recording is copied or stored: only measurements (super prompt 1.15 section 2).
 
+#include "Tasks.h"
 #include "SqReferenceDsp.h"
 #include <memory>
 #include <mutex>
@@ -71,13 +72,14 @@ namespace RefListen
             while (jobs.size() > 12) jobs.erase (jobs.begin());
             pool.addJob ([j]
             {
+                const int task = Tasks::List::get().begin ("Listen to the reference: " + j->label);
                 std::vector<float> L, R; double fs = 44100;
                 if (readStereo (j->file, j->startSec, j->lengthSec, L, R, fs, j->error))
                 {
                     j->result = SqRef::analyse (L.data(), R.data(), (int) L.size(), fs);
                     if (! j->result.ok && j->error.isEmpty()) j->error = j->result.error;
                 }
-                j->finished = true; j->done.signal();
+                j->finished = true; Tasks::List::get().end (task, j->error); j->done.signal();
             });
             return j;
         }

@@ -7,6 +7,7 @@
 // folder) and run as its own process, streaming, so the length of the video does not change the memory used.
 // Not in this stage: a picture viewer on the timeline, picture editing, upload.
 
+#include "Tasks.h"
 #include <JuceHeader.h>
 #include "SqStrip.h"
 #include "SqProxy.h"
@@ -171,7 +172,8 @@ namespace Frame
         auto& st = installState();
         if (st.running.exchange (true)) return;
         st.finished = false; st.error = {}; st.progress = 0; st.done.reset();
-        juce::Thread::launch ([]
+        const int task = Tasks::List::get().begin ("Download the video tools", [] { return installState().progress.load(); }, [] { return juce::String (installState().megabytes.load()) + " MB"; });
+        juce::Thread::launch ([task]
         {
             auto& s = installState(); juce::String err; const auto it = packItem();
            #if JUCE_WINDOWS
@@ -196,7 +198,7 @@ namespace Frame
                     ); dest.deleteFile(); }
             }
             tmp.deleteFile();
-            s.error = err; s.progress = 1.0f; s.finished = true; s.running = false; s.done.signal();
+            s.error = err; s.progress = 1.0f; s.finished = true; s.running = false; Tasks::List::get().end (task, err); s.done.signal();
         });
     }
 
@@ -473,7 +475,8 @@ namespace Frame
         {
             auto j = std::make_shared<Job>(); j->options = o; j->deleteAudioAfter = deleteAudioAfter;
             { const juce::ScopedLock sl (lock); j->id = ++lastId; jobs.push_back (j); if (jobs.size() > 16) jobs.erase (jobs.begin()); }
-            juce::Thread::launch ([j]
+            const int task = Tasks::List::get().begin ("Export video: " + j->options.out.getFileName(), [j] { return j->progress.load(); });
+            juce::Thread::launch ([j, task]
             {
                 const double t0 = juce::Time::getMillisecondCounterHiRes();
                 j->encoder = videoEncoder();
@@ -499,7 +502,7 @@ namespace Frame
                 }
                 if (j->deleteAudioAfter) j->options.audio.deleteFile();
                 j->tookSeconds = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
-                j->progress = 1.0f; j->finished = true; j->done.signal();
+                j->progress = 1.0f; j->finished = true; Tasks::List::get().end (task, j->error); j->done.signal();
             });
             return j;
         }
@@ -707,6 +710,7 @@ namespace Frame
                 args.addArray ({ "-g", "12", "-bf", "0", "-pix_fmt", "yuv420p", tmp.getFullPathName() });
                 { const juce::ScopedLock sl (procLock); proc = std::make_unique<juce::ChildProcess>(); current = e; }
                 const bool started = proc->start (args, juce::ChildProcess::wantStdErr); juce::String errText;
+                const int task = Tasks::List::get().begin ("Video proxy, part " + juce::String (part + 1) + " of " + juce::String ((int) e->have.size()) + ": " + e->video.getFileName());
                 bool killed = false;
                 while (started && proc->isRunning())
                 {
@@ -715,6 +719,7 @@ namespace Frame
                 }
                 if (started && ! killed) errText = proc->readAllProcessOutput().trim();
                 const bool ok = started && ! killed && proc->getExitCode() == 0 && tmp.getSize() > 200;
+                Tasks::List::get().end (task, ok ? juce::String() : killed ? juce::String ("stopped") : juce::String ("the part could not be made"));
                 { const juce::ScopedLock sl (procLock); proc.reset(); current.reset(); }
                 const juce::ScopedLock sl (lock);
                 if (ok && tmp.moveFileTo (out)) { e->have[(size_t) part] = 1; if (e->urgent == part) e->urgent = -1; e->failures = 0; }

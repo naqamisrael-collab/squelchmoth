@@ -143,6 +143,16 @@ void registerParityTools()
              return ToolResult::ok (said.joinIntoString (". "));
          });
 
+    add ("task_manager", "The Task Manager: every background job (stem separation, video export, video proxies, downloads, plate casting, reference listening) with how far it is, how long it has taken and how it ended. action 'list' (default) or 'clear' (forget the finished ones). window true also opens the Task Manager window.",
+         R"json({"type":"object","properties":{"action":{"type":"string","enum":["list","clear"]},"window":{"type":"boolean"}}})json",
+         [this] (const juce::var& a)
+         {
+             juce::String said;
+             if (a["action"].toString() == "clear") said = juce::String (Tasks::List::get().clearFinished()) + " finished task(s) forgotten.\n";
+             if ((bool) a.getProperty ("window", false) && ui.showWindow) ui.showWindow ("tasks", true);
+             return ToolResult::ok (said + Tasks::describe());
+         });
+
     add ("retrospective_record", "Retrospective MIDI record: what was played on a MIDI keyboard without recording is put on a track as a new clip - where it was played if the song was playing, at the playhead otherwise. track: the instrument / MIDI track (default: the selected one). action 'status' only says how many notes are remembered.",
          R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["commit","status"]}}})json",
          [this, refresh] (const juce::var& a)
@@ -713,10 +723,10 @@ void registerParityTools()
                  { "backup", "backups" }, { "restorefrombackup", "backups" }, { "vocal", "vocalremover" }, { "vocalremove", "vocalremover" }, { "karaoke", "vocalremover" }, { "stems", "vocalremover" },
                  { "hear", "hearing" }, { "notecolours", "hearing" }, { "notecolors", "hearing" }, { "colourwheel", "hearing" }, { "colorwheel", "hearing" }, { "tuner", "hearing" }, { "roommodes", "hearing" }, { "harmonics", "hearing" },
                  { "videowindow", "video" }, { "picture", "video" }, { "viewer", "video" }, { "movie", "video" }, { "capturewindow", "capture" }, { "captures", "capture" }, { "recall", "capture" },
-                 { "searchcommands", "search" }, { "commandsearch", "search" }, { "commands", "search" }, { "palette", "search" }, { "midieventlist", "eventlist" }, { "events", "eventlist" }, { "eventslist", "eventlist" }, { "notelist", "eventlist" } };
+                 { "taskmanager", "tasks" }, { "task", "tasks" }, { "background", "tasks" }, { "jobs", "tasks" }, { "searchcommands", "search" }, { "commandsearch", "search" }, { "commands", "search" }, { "palette", "search" }, { "midieventlist", "eventlist" }, { "events", "eventlist" }, { "eventslist", "eventlist" }, { "notelist", "eventlist" } };
              if (auto it = alias.find (w); it != alias.end()) w = it->second;
              static const juce::StringArray known { "transport", "bigcounter", "memory", "cliplist", "groups", "undo", "colors", "session", "io", "engine",
-                                                    "plugins", "preferences", "welcome", "eqchart", "mastering", "usage", "snapshots", "backups", "vocalremover", "hearing", "video", "capture", "eventlist", "search" };
+                                                    "plugins", "preferences", "welcome", "eqchart", "mastering", "usage", "snapshots", "backups", "vocalremover", "hearing", "video", "capture", "eventlist", "search", "tasks" };
              if (! known.contains (w))
                  return ToolResult::error ("Unknown window '" + str (a, "window") + "'. Use one of: " + known.joinIntoString (", ")
                                            + ". (Mix / Edit / Claude are views: use show_view. MIDI editor and Beat Maker open from their clips.)");

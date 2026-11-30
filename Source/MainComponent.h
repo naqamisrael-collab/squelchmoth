@@ -35,6 +35,7 @@
 #include "CaptureWindow.h"
 #include "EventListWindow.h"
 #include "CommandSearch.h"
+#include "Tasks.h"
 #include "RetroRecord.h"
 #include "Capacity.h"
 #include "BounceExport.h"
@@ -433,6 +434,7 @@ public:
         if (mods.isAltDown() && ! shift && ! cmd && (code == '7' || k.getTextCharacter() == '7')) { Prefs::set ("ed_universe", Universe::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); return true; }   // 1.72: Universe
         if (mods.isAltDown() && shift && ! cmd && code == 'Z') { menuItemSelected (517, 5); return true; }   // 1.71: Retrospective MIDI Record
         if (mods.isCtrlDown() && shift && ! mods.isAltDown() && code == 'S') { toggleWindow ("search", true); return true; }   // 1.68: command search (before Save sees the S)
+        if (mods.isAltDown() && ! cmd && ! shift && (code == '\'' || k.getTextCharacter() == '\'')) { toggleWindow ("tasks", ! isWindowVisible ("tasks")); return true; }   // 1.77: Task Manager (the original's key)
         if (mods.isAltDown() && ! cmd && ! shift && (code == '=' || k.getTextCharacter() == '=')) { toggleWindow ("eventlist", ! isWindowVisible ("eventlist")); return true; }   // 1.67: MIDI Event List
         if (cmd && shift && code == 'P') { toggleWindow ("capture", ! isWindowVisible ("capture")); return true; }
         if (cmd && shift && code == 'T') { toggleConsoleMode(); return true; }
@@ -873,6 +875,7 @@ public:
             m.addItem (931, "Video - the picture on the playhead  (" SQ_CMD "+Shift+V)", true, isWindowVisible ("video"));
             m.addItem (934, "Search Commands...  (Ctrl+Shift+S)", true, isWindowVisible ("search"));
             m.addItem (933, "MIDI Event List  (" SQ_OPT "+=)", true, isWindowVisible ("eventlist"));
+            m.addItem (935, "Task Manager - what is running in the background  (" SQ_OPT "+')", true, isWindowVisible ("tasks"));
             m.addItem (932, "Capture - measure a unit, keep a model  (" SQ_CMD "+Shift+P)", true, isWindowVisible ("capture"));
             m.addItem (924, "Cut Lab - audio editor  (" SQ_CMD "+Shift+E)", true, cutLab != nullptr && cutLab->isVisible());
             m.addItem (926, "Score - notation  (" SQ_CMD "+" SQ_OPT "+N)", hasEdit, isWindowVisible ("score"));
@@ -1229,6 +1232,7 @@ public:
         else if (id == 929) toggleWindow ("vocalremover", true);
         else if (id == 930) toggleWindow ("hearing", ! isWindowVisible ("hearing"));
         else if (id == 934) toggleWindow ("search", true);
+        else if (id == 935) toggleWindow ("tasks", ! isWindowVisible ("tasks"));
         else if (id == 933) toggleWindow ("eventlist", ! isWindowVisible ("eventlist"));
         else if (id == 932) toggleWindow ("capture", ! isWindowVisible ("capture"));
         else if (id == 931) toggleWindow ("video", ! isWindowVisible ("video"));
@@ -1642,6 +1646,7 @@ private:
         }
         else if (name == "video") { auto c = new VideoContent(); attachVideo (*c, tools, session); w = std::make_unique<SqWindow> ("Video", name); w->setContentOwned (c, true); }
         else if (name == "hearing") { auto c = new HearingContent(); attachHearing (*c, tools, session); w = std::make_unique<SqWindow> ("Hearing", name); w->setContentOwned (c, true); }
+        else if (name == "tasks") { w = std::make_unique<SqWindow> ("Task Manager", name); w->setContentOwned (new TaskManagerContent(), true); }
         else if (name == "search")
         {
             auto c = new CommandSearchContent();

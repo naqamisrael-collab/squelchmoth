@@ -8,6 +8,7 @@
 // the background, the old plate sounding meanwhile) and the music is convolved with it - the same thing, for a
 // body that obeys the plate equation. It adds no delay. Every instance has its own plate.
 
+#include "Tasks.h"
 #include <JuceHeader.h>
 #include "SqPlate.h"
 
@@ -166,7 +167,7 @@ private:
         if (! ready || shared->busy.load()) return;
         const auto k = currentKey(); if (k == wantedKey) return;
         wantedKey = k; shared->busy = true; auto sh = shared;
-        pool().addJob ([sh, k] { int n = 0; auto b = cast (k, &n); juce::AudioBuffer<float> keep (b); { const juce::SpinLock::ScopedLockType lock (sh->lock); sh->buffer = std::move (b); sh->fresh = true; sh->kept = std::move (keep); sh->keptKey = k; sh->haveKept = true; } sh->modes = n; sh->busy = false; });
+        pool().addJob ([sh, k] { const int task = Tasks::List::get().begin ("Cast a plate (Voltage Plate)"); int n = 0; auto b = cast (k, &n); Tasks::List::get().end (task); juce::AudioBuffer<float> keep (b); { const juce::SpinLock::ScopedLockType lock (sh->lock); sh->buffer = std::move (b); sh->fresh = true; sh->kept = std::move (keep); sh->keptKey = k; sh->haveKept = true; } sh->modes = n; sh->busy = false; });
     }
 
     juce::dsp::Convolution convolution { juce::dsp::Convolution::NonUniform { 1024 } }; juce::AudioBuffer<float> scratch; std::shared_ptr<Shared> shared;

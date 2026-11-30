@@ -2,6 +2,7 @@
 // Squelchmoth 1.16 "Prism Split" in the app: background separation jobs (file range -> stem WAVs), streamed in chunks so
 // length never matters. Draft quality today (SqSplitDsp.h); the neural Studio / Master stages plug in here.
 
+#include "Tasks.h"
 #include "SqSplitDsp.h"
 #include "SqNeuralSplit.h"
 #include "Frame.h"
@@ -131,7 +132,8 @@ namespace PrismSplit
             auto& st = state();
             if (st.running.exchange (true)) return;
             st.finished = false; st.error = {}; st.progress = 0; st.done.reset();
-            juce::Thread::launch ([runtimeOnly, sixStems]
+            const int task = Tasks::List::get().begin (runtimeOnly ? "Install the separation runtime" : sixStems ? "Install Studio separation (6 stems)" : "Install Studio separation", [] { return state().progress.load(); });
+            juce::Thread::launch ([runtimeOnly, sixStems, task]
             {
                 auto& s = state(); juce::String err;
                 s.stage = "separation runtime";
@@ -139,7 +141,7 @@ namespace PrismSplit
                 if (! ok) { s.stage = "separation runtime (second source)"; err = {}; ok = fetch (runtimeAltItem(), 0.0f, runtimeOnly ? 1.0f : 0.15f, err); }
                 if (ok && ! runtimeOnly && ! sixStems) { s.stage = "separation model (158 MB)"; ok = fetch (modelItem(), 0.15f, 1.0f, err); }
                 if (ok && ! runtimeOnly && sixStems) { s.stage = "6-stem model with guitar and piano (130 MB)"; ok = fetch (model6Item(), 0.15f, 1.0f, err); }
-                s.error = ok ? juce::String() : err; s.progress = 1.0f; s.finished = true; s.running = false; s.done.signal();
+                s.error = ok ? juce::String() : err; s.progress = 1.0f; s.finished = true; s.running = false; Tasks::List::get().end (task, ok ? juce::String() : err); s.done.signal();
             });
         }
 
@@ -267,7 +269,8 @@ namespace PrismSplit
             auto j = std::make_shared<Job>();
             j->source = src; j->startSec = startSec; j->lengthSec = lengthSec; j->folder = folder; j->label = label; j->wantMinus = minus; j->placeAtSeconds = placeAt; j->studio = studio; j->numStems = studio ? numStems : 4; j->stems.resize ((size_t) j->numStems);
             { std::lock_guard<std::mutex> lk (lock); j->id = ++nextId; jobs.push_back (j); while (jobs.size() > 8) jobs.erase (jobs.begin()); }
-            pool.addJob ([j] { run (*j); j->progress = 1.0f; j->finished = true; j->done.signal(); });
+            const int task = Tasks::List::get().begin ("Separate " + juce::String (j->numStems) + " stems" + (studio ? " (Studio): " : " (Draft): ") + src.getFileName(), [j] { return j->progress.load(); });
+            pool.addJob ([j, task] { run (*j); j->progress = 1.0f; j->finished = true; Tasks::List::get().end (task, j->error); j->done.signal(); });
             return j;
         }
         std::shared_ptr<Job> find (int id) { std::lock_guard<std::mutex> lk (lock); for (auto& j : jobs) if (j->id == id || id <= 0) { if (id > 0) return j; } return jobs.empty() ? nullptr : jobs.back(); }

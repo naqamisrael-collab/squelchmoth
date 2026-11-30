@@ -764,6 +764,27 @@ inline int runSelfTest()
                    "capacity test: a standard channel measures " + juce::String (cap.stripPct, 2) + " % of a core here -> about " + juce::String (cap.tracks) + " channels on " + juce::String (cap.cores) + " core(s); the session's " + juce::String (cap.builtIn) + " built-in plug-ins add up to " + juce::String (cap.sessionPct, 1) + " %; the open session is untouched");
         }
 
+        {   // 1.77: the Task Manager - one list of every background job
+            auto& tl = Tasks::List::get(); const auto realClock = tl.clock; double now = 100.0; tl.clock = [&now] { return now; };
+            tl.clearFinished(); const int before = (int) tl.rows().size();
+            float reached = 0.25f;
+            const int a = tl.begin ("Test job A", [&reached] { return reached; }), b = tl.begin ("Test job B");
+            now = 108.0; auto rows = tl.rows();
+            auto rowOf = [&rows] (int id) { for (auto& r : rows) if (r.id == id) return r; return Tasks::Row(); };
+            check ((int) rows.size() == before + 2 && Tasks::stateText (rowOf (a)) == "25 %, 8 s so far" && Tasks::stateText (rowOf (b)) == "Working, 8 s so far" && tl.numRunning() >= 2,
+                   "task manager: a running job says how far and how long ('" + Tasks::stateText (rowOf (a)) + "'); one that cannot tell says 'Working'");
+            tl.set (b, 0.5f, "part 2 of 4"); now = 225.0; tl.end (a); tl.end (b, "the disk is full"); tl.end (b, "second end ignored"); reached = 0.9f; now = 999.0; rows = tl.rows();
+            check (Tasks::stateText (rowOf (a)) == "Done (2 min 05 s)" && Tasks::stateText (rowOf (b)) == "Failed: the disk is full (2 min 05 s)" && rows.front().finished == (tl.numRunning() == 0) && Tasks::lengthText (3780.0) == "1 h 03 min",
+                   "task manager: finished jobs keep their time and how they ended ('" + Tasks::stateText (rowOf (a)) + "', '" + Tasks::stateText (rowOf (b)) + "')");
+            auto tm = call ("task_manager", "{}");
+            { TaskManagerContent win; win.refresh(); juce::Image shot (juce::Image::ARGB, win.getWidth(), win.getHeight(), true); { juce::Graphics g (shot); win.paintEntireComponent (g, true); }
+              juce::PNGImageFormat png; juce::File ("/tmp/main_tasks.png").deleteFile(); if (auto os = juce::File ("/tmp/main_tasks.png").createOutputStream()) png.writeImageToStream (shot, *os);
+              check (tm.contains ("Test job A: Done") && tm.contains ("Failed: the disk is full") && win.numRows() == (int) rows.size(), "task_manager tool lists them; the window shows " + juce::String (win.numRows()) + " row(s)"); }
+            const int running = tl.numRunning(); auto cl = call ("task_manager", R"({"action":"clear"})");
+            check (cl.contains ("forgotten") && (int) tl.rows().size() == running && ! cl.contains ("Test job A"), "task_manager clear forgets the finished jobs and keeps the running ones");
+            tl.clock = realClock;
+        }
+
         {   // 1.73: Dynamic Transport - Play starts at the marker, not at the selection
             call ("dynamic_transport", R"({"on":false})");
             call ("set_selection", R"({"start_bar":3,"end_bar":5})");
