@@ -427,6 +427,7 @@ public:
         if (code == juce::KeyPress::F12Key || code == juce::KeyPress::numberPad3 || (cmd && shift && code == 'R')) { transportCtl.toggleRecord(); return true; }
         if (cmd && shift && code == 'M') { toggleWindow ("mastering", true); return true; }
         if (cmd && shift && code == 'H') { toggleWindow ("hearing", ! isWindowVisible ("hearing")); return true; }
+        if (mods.isAltDown() && ! shift && ! cmd && (code == '7' || k.getTextCharacter() == '7')) { Prefs::set ("ed_universe", Universe::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); return true; }   // 1.72: Universe
         if (mods.isAltDown() && shift && ! cmd && code == 'Z') { menuItemSelected (517, 5); return true; }   // 1.71: Retrospective MIDI Record
         if (mods.isCtrlDown() && shift && ! mods.isAltDown() && code == 'S') { toggleWindow ("search", true); return true; }   // 1.68: command search (before Save sees the S)
         if (mods.isAltDown() && ! cmd && ! shift && (code == '=' || k.getTextCharacter() == '=')) { toggleWindow ("eventlist", ! isWindowVisible ("eventlist")); return true; }   // 1.67: MIDI Event List
@@ -632,6 +633,7 @@ public:
             wave.addItem (8841, "Rectified (louder parts easier to see)", true, wv == 1);
             wave.addItem (8842, "Power (log scale - quiet detail visible)", true, wv == 2);
             m.addSubMenu ("Waveform View", wave);
+            m.addItem (8846, "Universe (the whole session in one strip)  (" SQ_OPT "+7)", true, Universe::enabled());
             m.addItem (8845, "Video Lane (the session's video under the rulers)", true, VideoLane::enabled());
             juce::PopupMenu ev;
             ev.addItem (250, "I/O", true, EditViews::io());
@@ -1065,6 +1067,7 @@ public:
         else if (id >= 8820 && id < 8820 + (int) TimelineState::heightPresets().size()) timeline.setTrackHeightsAll (TimelineState::heightPresets()[(size_t) (id - 8820)].px);
         else if (id == 8830) timeline.fitHeights (session.getRows (&st.collapsedFolders));
         else if (id >= 8840 && id <= 8842) { Prefs::set ("ed_waveView", id - 8840); timeline.repaint(); }
+        else if (id == 8846) { Prefs::set ("ed_universe", Universe::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); }
         else if (id == 8845) { Prefs::set ("ed_videoLane", VideoLane::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); }
         else if (id == 8896) toggleConsoleMode();
         else if (id == 8897) runVinylCheck();

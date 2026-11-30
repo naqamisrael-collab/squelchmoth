@@ -752,6 +752,26 @@ inline int runSelfTest()
             call ("set_selection", R"({"clear":true})");
         }
 
+        {   // 1.72: the Universe strip - its arithmetic, a click, and a picture of it on this session
+            check (std::abs (UniverseMap::span (100.0, 20.0) - 103.0) < 1.0e-9 && UniverseMap::span (2.0, 3.0) == 10.0 && std::abs (UniverseMap::timeToX (50.0, 100.0, 800.0f) - 400.0f) < 1.0e-4f
+                   && std::abs (UniverseMap::xToTime (200.0f, 100.0, 800.0f) - 25.0) < 1.0e-9 && UniverseMap::viewStartFor (3.0, 10.0) == 0.0 && std::abs (UniverseMap::viewStartFor (50.0, 10.0) - 45.0) < 1.0e-9
+                   && UniverseMap::bandHeight (4, 40.0f) == 6.0f && UniverseMap::bandHeight (100, 40.0f) == 1.0f,
+                   "Universe arithmetic: the span, time to pixel and back, a click centres the view, band heights stay between 1 and 6 px");
+            Universe un (*session, headlessState); un.lanesWidth = [] { return 800; }; bool moved = false; un.onMoved = [&moved] { moved = true; };
+            un.setSize (headerWidthNow() + 800, Universe::stripH);
+            headlessState.secondsPerPixel = 0.005; headlessState.viewStart = 0.0;            // 4 s on screen
+            const double tot = un.total();
+            un.goToX ((float) headerWidthNow() + 400.0f);                                    // the middle of the strip
+            check (moved && std::abs (headlessState.viewStart - (0.5 * tot - 2.0)) < 0.05 * tot, "a click in the middle of the strip puts the middle of the session on screen (view starts at " + juce::String (headlessState.viewStart, 2) + " s of " + juce::String (tot, 2) + ")");
+            {
+                auto img = un.createComponentSnapshot (un.getLocalBounds(), true, 2.0f);
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("main_universe.png"); shot.deleteFile();
+                if (auto os = std::unique_ptr<juce::FileOutputStream> (shot.createOutputStream())) { juce::PNGImageFormat png; png.writeImageToStream (img, *os); }
+                check (shot.getSize() > 1500, "the Universe draws offscreen");
+            }
+            headlessState.viewStart = 0.0; headlessState.secondsPerPixel = 0.02;
+        }
+
         {   // 1.71: retrospective MIDI record - the model is played into with made-up clock times (120 BPM: a beat is 0.5 s)
             call ("add_track", R"({"kind":"instrument","name":"Retro","instrument":"Mothsynth"})");
             auto rt = session->findTrack (juce::var ("Retro"));

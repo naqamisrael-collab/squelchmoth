@@ -6,6 +6,7 @@
 #include "TrackHeader.h"
 #include "LaneCanvas.h"
 #include "VideoLane.h"
+#include "Universe.h"
 
 //==============================================================================
 class PlayheadOverlay : public juce::Component
@@ -554,6 +555,9 @@ public:
     {
         addAndMakeVisible (ruler);
         addChildComponent (videoLane);
+        addChildComponent (universe);
+        universe.lanesWidth = [this] { return canvas.getWidth(); };
+        universe.onMoved = [this] { repaintAll(); };
         addAndMakeVisible (viewport);
         viewport.setViewedComponent (&body, false);
         viewport.setScrollBarsShown (true, false);
@@ -598,6 +602,7 @@ public:
     TimelineState state;
     LaneCanvas& getCanvas()     { return canvas; }
     VideoLane& getVideoLane()   { return videoLane; }
+    Universe& getUniverse()     { return universe; }
 
     //==========================================================================
     /** Pro Tools edit-mode switching: plain = that mode alone; Shift-click Grid while in Shuffle or Slip (or Shift-click
@@ -913,6 +918,8 @@ public:
         layoutToolbar (r.removeFromTop (toolbarHeight));
         ruler.setBounds (r.removeFromTop (Ruler::totalHeight()));
         lastRulerHeight = Ruler::totalHeight();
+        universe.setVisible (Universe::enabled());                                   // 1.72: the whole session in one strip
+        if (universe.isVisible()) universe.setBounds (r.removeFromTop (Universe::stripH));
         // the video lane sits under the rulers, only when the session has a video
         videoLane.setVisible (videoLane.wanted());
         if (videoLane.isVisible()) videoLane.setBounds (r.removeFromTop (VideoLane::laneH));
@@ -962,6 +969,7 @@ private:
     Session& session;
     Ruler ruler { session, state };
     VideoLane videoLane { session, state };
+    Universe universe { session, state };
     juce::Viewport viewport;
     juce::Component body;
     LaneCanvas canvas { session, state };
@@ -1539,6 +1547,7 @@ private:
     {
         if (session.edit == nullptr) return;
         videoLane.refresh();
+        if (universe.isVisible()) universe.repaint();
         if (videoLane.wanted() != videoLane.isVisible()) { resized(); repaintAll(); }
         auto& tr = session.edit->getTransport();
         auto pos = tr.getPosition();
