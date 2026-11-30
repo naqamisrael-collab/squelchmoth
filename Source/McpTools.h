@@ -74,6 +74,7 @@ struct UiHooks
     TransportController* transport = nullptr;
     std::function<MasteringProject*()> mastering;
     std::function<juce::var()> menuTree;                                  // every menu command: path, enabled, checked
+    std::function<juce::String (const juce::String& track)> retroCommit;  // retrospective MIDI record onto a track (empty: the selected one); the answer sentence
     std::function<juce::String (const juce::String& path)> menuCommand;   // run one by path; returns error text or {}
     std::function<void (double hz, double secondHz, double roomL, double roomW, double roomH)> openHearing;   // the Hearing window; zeros leave a value as it is
     std::function<void()> openVideo;                                        // the Video window

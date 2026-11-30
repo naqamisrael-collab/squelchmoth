@@ -120,6 +120,16 @@ void registerParityTools()
          });
 
     //==========================================================================
+    add ("retrospective_record", "Retrospective MIDI record: what was played on a MIDI keyboard without recording is put on a track as a new clip - where it was played if the song was playing, at the playhead otherwise. track: the instrument / MIDI track (default: the selected one). action 'status' only says how many notes are remembered.",
+         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["commit","status"]}}})json",
+         [this, refresh] (const juce::var& a)
+         {
+             if (! ui.retroCommit) return ToolResult::error ("Not available without the app's window");
+             auto said = ui.retroCommit (str (a, "action") == "status" ? juce::String ("?") : str (a, "track"));
+             refresh();
+             return said.startsWith ("Error") ? ToolResult::error (said.fromFirstOccurrenceOf ("Error: ", false, false)) : ToolResult::ok (said);
+         });
+
     add ("mix_keys", "The mixer's Shift-key shortcuts on the selected tracks (select with set_selection tracks): bypass_inserts what = all | a-e | f-j | eq | dynamics | reverb | delay | modulation; mute_sends what = a-e | f-j | all. One call switches the matching ones off if any is on, back on if all are off.",
          R"json({"type":"object","properties":{"action":{"type":"string","enum":["bypass_inserts","mute_sends"]},"what":{"type":"string"}},"required":["action","what"]})json",
          [this, st, needUi, refresh] (const juce::var& a)

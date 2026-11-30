@@ -11,6 +11,7 @@
 #include "CaptureWindow.h"
 #include "EventListWindow.h"
 #include "CommandSearch.h"
+#include "RetroRecord.h"
 #include "MixerView.h"
 #include "SqEngine111.h"
 #include "ScoreWindow.h"
@@ -749,6 +750,34 @@ inline int runSelfTest()
             auto bad = call ("playlists", R"({"track":"Comp","action":"comp","take":9,"start_seconds":0.5,"end_seconds":1.0})", false);
             check (bad.contains ("does not exist"), "a take that is not there is refused by number");
             call ("set_selection", R"({"clear":true})");
+        }
+
+        {   // 1.71: retrospective MIDI record - the model is played into with made-up clock times (120 BPM: a beat is 0.5 s)
+            call ("add_track", R"({"kind":"instrument","name":"Retro","instrument":"Mothsynth"})");
+            auto rt = session->findTrack (juce::var ("Retro"));
+            RetroBuffer rb;
+            // along with the song: playback starts at wall 100 with the playhead at 4.0 s; C4 at wall 101.0 for 0.5 s, E4 at 101.5 held to the end
+            rb.note (99.0, 72, 100, true); rb.note (99.2, 72, 0, false);                         // noodling before the pass: must be let go
+            rb.anchor (99.9, 4.0, false); rb.anchor (100.0, 4.0, true); rb.anchor (100.5, 4.5, true); rb.anchor (101.0, 5.0, true);
+            rb.note (101.0, 60, 90, true); rb.anchor (101.25, 5.25, true); rb.note (101.5, 60, 0, false); rb.note (101.5, 64, 70, true);
+            rb.anchor (102.0, 6.0, true); rb.anchor (102.1, 6.1, false);
+            auto tk = rb.take();
+            check (tk.alongWithPlayback && tk.notes.size() == 2 && std::abs (tk.notes[0].start - 5.0) < 1.0e-9 && std::abs (tk.notes[0].length - 0.5) < 1.0e-9 && std::abs (tk.notes[1].start - 5.5) < 1.0e-9 && tk.notes[1].length > 0.05,
+                   "played along with the song: C4 at 5.0 s for half a second, E4 at 5.5 s, the noodling before the pass forgotten");
+            auto said1 = rt != nullptr ? RetroRecord::commit (rb, *session->edit, rt, 0.0) : juce::String ("Error: no track");
+            auto rn = juce::JSON::parse (call ("get_midi_notes", R"({"track":"Retro","clip":"Retrospective"})"));
+            auto rclips = juce::JSON::parse (call ("list_clips", R"({"track":"Retro"})"))[0]["clips"];
+            check (said1.contains ("2 note(s)") && rclips.size() == 1 && std::abs ((double) rclips[0]["start_bar"] - 3.5) < 0.01 && rb.numNotes() == 0,
+                   "committed: one clip starting at bar 3.5 (5.0 s), and the memory is emptied (" + said1 + ")");
+            // with the transport stopped: three notes a beat apart go in at the playhead (10 s) with their own timing
+            rb.anchor (200.0, 10.0, false);
+            rb.note (200.0, 60, 100, true); rb.note (200.4, 60, 0, false); rb.note (200.5, 62, 100, true); rb.note (200.9, 62, 0, false); rb.note (201.0, 64, 100, true); rb.note (201.4, 64, 0, false);
+            auto said2 = rt != nullptr ? RetroRecord::commit (rb, *session->edit, rt, 10.0) : juce::String ("Error: no track");
+            auto rclips2 = juce::JSON::parse (call ("list_clips", R"({"track":"Retro"})"))[0]["clips"];
+            bool atSix = false; for (int i = 0; i < rclips2.size(); ++i) if (std::abs ((double) rclips2[i]["start_bar"] - 6.0) < 0.01 && std::abs ((double) rclips2[i]["length_seconds"] - 1.4) < 0.01) atSix = true;
+            check (said2.contains ("3 note(s)") && said2.contains ("at the playhead") && rclips2.size() == 2 && atSix, "played with the transport stopped: three notes land at the playhead, bar 6, 1.4 s long (" + said2 + ")");
+            auto none = rt != nullptr ? RetroRecord::commit (rb, *session->edit, rt, 0.0) : juce::String();
+            check (none.startsWith ("Error: nothing has been played") && RetroRecord::commit (rb, *session->edit, nullptr, 0.0).contains ("select the instrument"), "nothing remembered, or no track chosen, is said plainly");
         }
 
         {   // 1.70: step input in the Event List - typed and "played" notes go in a step at a time

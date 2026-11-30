@@ -35,6 +35,7 @@
 #include "CaptureWindow.h"
 #include "EventListWindow.h"
 #include "CommandSearch.h"
+#include "RetroRecord.h"
 #include "BounceExport.h"
 
 class MainComponent : public juce::Component,
@@ -113,6 +114,8 @@ public:
         FactoryLoops::install();   // Mandible's genre loops render from the kits on first use
         tools.ui.mastering = [this] { return &mastering; };
         tools.ui.refresh = [this] { timeline.repaint(); mixer.repaint(); };
+        retro.edit = [this] { return session.edit.get(); };
+        tools.ui.retroCommit = [this] (const juce::String& track) { return retrospectiveRecord (track); };
         tools.ui.menuTree = [this] { return menuTree(); };
         tools.ui.menuCommand = [this] (const juce::String& path) { return runMenuPath (path); };
         tools.ui.openClipEditor = [this] (te::Clip& c)
@@ -424,6 +427,7 @@ public:
         if (code == juce::KeyPress::F12Key || code == juce::KeyPress::numberPad3 || (cmd && shift && code == 'R')) { transportCtl.toggleRecord(); return true; }
         if (cmd && shift && code == 'M') { toggleWindow ("mastering", true); return true; }
         if (cmd && shift && code == 'H') { toggleWindow ("hearing", ! isWindowVisible ("hearing")); return true; }
+        if (mods.isAltDown() && shift && ! cmd && code == 'Z') { menuItemSelected (517, 5); return true; }   // 1.71: Retrospective MIDI Record
         if (mods.isCtrlDown() && shift && ! mods.isAltDown() && code == 'S') { toggleWindow ("search", true); return true; }   // 1.68: command search (before Save sees the S)
         if (mods.isAltDown() && ! cmd && ! shift && (code == '=' || k.getTextCharacter() == '=')) { toggleWindow ("eventlist", ! isWindowVisible ("eventlist")); return true; }   // 1.67: MIDI Event List
         if (cmd && shift && code == 'P') { toggleWindow ("capture", ! isWindowVisible ("capture")); return true; }
@@ -758,6 +762,7 @@ public:
             m.addItem (510, "Tempo...");
             m.addItem (511, "Meter...");
             m.addItem (515, "Time Operations: Insert or Cut Bars...  (" SQ_OPT "+keypad 1)");
+            m.addItem (517, "Retrospective MIDI Record  (" SQ_OPT "+Shift+Z)");
             m.addItem (516, "Beat Detective: cut at hits and conform to the grid  (" SQ_CMD "+keypad 8)", audioSel);
             m.addItem (514, "Tempo Operations...  (" SQ_OPT "+keypad 2)");
             m.addItem (512, "Identify Beat (set tempo from Edit selection = 1 bar)", timeSel);
@@ -1451,6 +1456,18 @@ public:
         }
     }
 
+    /** 1.71: Event > Retrospective MIDI Record. track: a name, "" for the selected (or first armed) track, "?" to ask how much is remembered. */
+    juce::String retrospectiveRecord (const juce::String& track)
+    {
+        if (session.edit == nullptr) return "Error: no session";
+        if (track == "?") return juce::String (retro.buffer.numNotes()) + " note(s) remembered from the MIDI keyboards";
+        te::AudioTrack* t = track.isNotEmpty() ? session.findTrack (juce::var (track)) : timeline.state.selectedTrack;
+        if (t == nullptr && track.isEmpty()) for (auto at : session.getTracks()) if (session.isArmed (*at)) { t = at; break; }
+        auto said = RetroRecord::commit (retro.buffer, *session.edit, t, session.edit->getTransport().getPosition().inSeconds());
+        timeline.repaint();
+        return said;
+    }
+
     juce::var menuTree()
     {
         juce::Array<juce::var> items;
@@ -1557,6 +1574,7 @@ private:
     SquelchmothLookAndFeel lnf;
 
     TimelineView timeline;
+    RetroRecorder retro;        // 1.71: remembers what the MIDI keyboards play, record on or off
     TransportController transportCtl;
     TransportBar transport;
     MixerView mixer;
@@ -2298,6 +2316,11 @@ private:
                 if (id == 510) { auto bpm = v.getDoubleValue(); if (bpm >= 20 && bpm <= 400) session.edit->tempoSequence.getTempo (0)->setBpm (bpm); }
                 else { auto p = juce::StringArray::fromTokens (v, "/", ""); if (p.size() == 2 && p[0].getIntValue() > 0 && p[1].getIntValue() > 0) { session.edit->tempoSequence.getTimeSig (0)->numerator = p[0].getIntValue(); session.edit->tempoSequence.getTimeSig (0)->denominator = p[1].getIntValue(); } }
             }));
+        }
+        else if (id == 517)
+        {
+            auto said = retrospectiveRecord ({});
+            if (said.startsWith ("Error")) Ui::message (juce::MessageBoxIconType::InfoIcon, "Retrospective MIDI Record", said.fromFirstOccurrenceOf ("Error: ", false, false)); else session.log.add ("You", said);
         }
         else if (id == 516)
         {
