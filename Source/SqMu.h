@@ -34,10 +34,13 @@ namespace SqMu
         {
             double v = vp[i];
             if (std::abs (vg - vgLast[i]) < 2.0) v = std::min (c.bplus, std::max (0.0, vp[i] + slope[i] * (vg - vgLast[i])));   // 1.56: start where the last slope points
+            double last = 1.0e9;
             for (int k = 0; k < 40; ++k)
             {
                 double ip, dp, dg; plate (t[i], v, vg, ip, dp, dg); const double f = v - c.bplus + c.ra * ip, step = f / (1.0 + c.ra * dp);
                 v = std::min (c.bplus, std::max (0.0, v - step)); slope[i] = -c.ra * dg / (1.0 + c.ra * dp); if (std::abs (step) < 1.0e-10) break;
+                if (k > 0 && std::abs (step) < last && std::abs (step) * (std::abs (step) / last) < 1.0e-10) break;      // 1.76: the next step would be under the tolerance - the pass that only confirms it is not run
+                last = std::abs (step);
             }
             vgLast[i] = vg; return vp[i] = v;
         }

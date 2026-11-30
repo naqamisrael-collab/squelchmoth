@@ -145,7 +145,7 @@ namespace SqTube
                 if (apart < 2.0) for (size_t i = 0; i < 5; ++i) v[i] = 2.0 * x[i] - xPrev[i];
             }
             double capV[6] = {}, capI[6] = {};
-            iterations = 0;
+            iterations = 0; double lastMoved = 1.0e9;
             for (int it = 0; it < 50; ++it)
             {
                 ++iterations;
@@ -170,6 +170,10 @@ namespace SqTube
                 double scale = 1.0; const double big = std::max ({ std::abs (d[1] - d[2]) / 0.5, std::abs (d[3]) / 60.0, 1.0 }); scale = 1.0 / big;
                 double moved = 0.0; for (int i = 0; i < 5; ++i) { v[(size_t) i] -= scale * d[i]; moved = std::max (moved, std::abs (scale * d[i])); }
                 if (moved < 1.0e-10) break;
+                // 1.76: Newton's steps shrink as the square of the one before once it has caught on. When the step just taken, times the
+                // ratio to the one before, is already under the tolerance, the pass that would only confirm it is not run.
+                if (it > 0 && scale == 1.0 && moved < lastMoved && moved * (moved / lastMoved) < 1.0e-10) break;
+                lastMoved = moved;
             }
             // accept: update the capacitors' memories from the answer
             capV[0] = v[0] - vin; capV[1] = v[1] - v[2]; capV[2] = v[1] - v[3]; capV[3] = v[3] - v[2]; capV[4] = v[2]; capV[5] = v[3] - v[4];
@@ -406,7 +410,7 @@ namespace SqTube
                 double apart = 0.0; for (size_t i = 0; i < 6; ++i) apart = std::max (apart, std::abs (x[i] - xPrev[i]));
                 if (apart < 3.0) for (size_t i = 0; i < 6; ++i) v[i] = 2.0 * x[i] - xPrev[i];
             }
-            double hNew = hC, rateNew = rateC, iwLast = iL;
+            double hNew = hC, rateNew = rateC, iwLast = iL, lastMoved = 1.0e9;
             for (int it = 0; it < maxIt; ++it)
             {
                 ++iterations;
@@ -437,6 +441,8 @@ namespace SqTube
                 const double big = std::max ({ std::abs (d[1] - d[2]) / 2.0, std::abs (d[3]) / 60.0, std::abs (d[4]) / 60.0, std::abs (d[5]) / 60.0, 1.0 }), scale = 1.0 / big;
                 double moved = 0.0; for (int i = 0; i < 6; ++i) { v[(size_t) i] -= scale * d[i]; moved = std::max (moved, std::abs (scale * d[i])); }
                 if (moved < (dc ? 1.0e-10 : 1.0e-8)) break;
+                if (! dc && it > 0 && scale == 1.0 && moved < lastMoved && moved * (moved / lastMoved) < 1.0e-8) break;      // 1.76: as in the triode stage
+                lastMoved = moved;
             }
             xPrev = dc ? v : x; x = v; if (dc) return 0.0;
             capV[0] = v[0] - vin; capV[1] = v[1] - v[2]; capV[2] = v[1] - v[3]; capV[3] = v[3] - v[2]; capV[4] = v[2];
