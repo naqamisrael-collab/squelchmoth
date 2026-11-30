@@ -427,6 +427,7 @@ public:
         if (code == juce::KeyPress::F12Key || code == juce::KeyPress::numberPad3 || (cmd && shift && code == 'R')) { transportCtl.toggleRecord(); return true; }
         if (cmd && shift && code == 'M') { toggleWindow ("mastering", true); return true; }
         if (cmd && shift && code == 'H') { toggleWindow ("hearing", ! isWindowVisible ("hearing")); return true; }
+        if (mods.isCtrlDown() && cmd && ! shift && code == 'P') { menuItemSelected (729, 7); return true; }   // 1.73: Dynamic Transport (Mac: Ctrl+Cmd+P; on Windows Ctrl is Cmd, so the menu is the way there)
         if (mods.isAltDown() && ! shift && ! cmd && (code == '7' || k.getTextCharacter() == '7')) { Prefs::set ("ed_universe", Universe::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); return true; }   // 1.72: Universe
         if (mods.isAltDown() && shift && ! cmd && code == 'Z') { menuItemSelected (517, 5); return true; }   // 1.71: Retrospective MIDI Record
         if (mods.isCtrlDown() && shift && ! mods.isAltDown() && code == 'S') { toggleWindow ("search", true); return true; }   // 1.68: command search (before Save sees the S)
@@ -801,6 +802,7 @@ public:
             m.addItem (708, "Wait for Note", true, Prefs::waitForNote());
             m.addItem (709, "MIDI Thru", true, Prefs::midiThru());
             m.addSeparator();
+            m.addItem (729, "Dynamic Transport - Play starts at its own marker  (Ctrl+" SQ_CMD "+P)", true, Prefs::dynamicTransport());
             m.addItem (710, "Link Timeline and Edit Selection  (" SQ_CMD "+Shift+J)", true, Prefs::linkTimelineAndEdit());
             m.addSeparator();
             m.addItem (8896, "Console Mode: a transformer on every track, a summing stage on the master  (" SQ_CMD "+Shift+T)", hasEdit, hasEdit && ConsoleMode::status (session).on());
@@ -1067,6 +1069,7 @@ public:
         else if (id >= 8820 && id < 8820 + (int) TimelineState::heightPresets().size()) timeline.setTrackHeightsAll (TimelineState::heightPresets()[(size_t) (id - 8820)].px);
         else if (id == 8830) timeline.fitHeights (session.getRows (&st.collapsedFolders));
         else if (id >= 8840 && id <= 8842) { Prefs::set ("ed_waveView", id - 8840); timeline.repaint(); }
+        else if (id == 729) { session.log.add ("You", DynamicTransport::set (session, timeline.state, ! Prefs::dynamicTransport())); timeline.repaint(); }
         else if (id == 8846) { Prefs::set ("ed_universe", Universe::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); }
         else if (id == 8845) { Prefs::set ("ed_videoLane", VideoLane::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); }
         else if (id == 8896) toggleConsoleMode();

@@ -752,6 +752,21 @@ inline int runSelfTest()
             call ("set_selection", R"({"clear":true})");
         }
 
+        {   // 1.73: Dynamic Transport - Play starts at the marker, not at the selection
+            call ("dynamic_transport", R"({"on":false})");
+            call ("set_selection", R"({"start_bar":3,"end_bar":5})");
+            const double fromSel = EditOps::playStartPosition (*session, headlessState).inSeconds();
+            auto dt = call ("dynamic_transport", R"({"play_start_bar":2,"on":true})");
+            const double fromMark = EditOps::playStartPosition (*session, headlessState).inSeconds();
+            call ("set_selection", R"({"start_bar":7,"end_bar":8})");
+            const double still = EditOps::playStartPosition (*session, headlessState).inSeconds();
+            check (std::abs (fromSel - session->barToTime (3).inSeconds()) < 1.0e-6 && std::abs (fromMark - session->barToTime (2).inSeconds()) < 1.0e-6 && std::abs (still - fromMark) < 1.0e-9 && dt.contains ("Dynamic Transport on"),
+                   "off: Play starts at the selection (bar 3); on with the marker at bar 2: it starts there, and still does after the selection moves (" + dt + ")");
+            auto dtOff = call ("dynamic_transport", R"({"on":false})");
+            check (std::abs (EditOps::playStartPosition (*session, headlessState).inSeconds() - session->barToTime (7).inSeconds()) < 1.0e-6 && call ("dynamic_transport", "{}").contains ("is off"), "off again: Play starts at the selection (bar 7)");
+            call ("set_selection", R"({"clear":true})");
+        }
+
         {   // 1.72: the Universe strip - its arithmetic, a click, and a picture of it on this session
             check (std::abs (UniverseMap::span (100.0, 20.0) - 103.0) < 1.0e-9 && UniverseMap::span (2.0, 3.0) == 10.0 && std::abs (UniverseMap::timeToX (50.0, 100.0, 800.0f) - 400.0f) < 1.0e-4f
                    && std::abs (UniverseMap::xToTime (200.0f, 100.0, 800.0f) - 25.0) < 1.0e-9 && UniverseMap::viewStartFor (3.0, 10.0) == 0.0 && std::abs (UniverseMap::viewStartFor (50.0, 10.0) - 45.0) < 1.0e-9

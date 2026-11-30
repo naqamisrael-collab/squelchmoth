@@ -61,6 +61,7 @@ struct TimelineState
     std::vector<te::EditItemID> selectedTrackIDs;        // tracks covered by the Edit selection / clicked headers
     te::Clip::Ptr selectedClip;                          // primary selected clip
     std::vector<te::Clip::Ptr> selectedClips;            // all selected clips (includes selectedClip)
+    double playStartMarker = -1.0;                       // 1.73 Dynamic Transport: where Play starts from, apart from the selection (-1: none)
     te::AudioTrack* selectedTrack = nullptr;             // primary selected track (header click)
     te::Track* selectedRow = nullptr;                    // any row kind (folder tracks too)
 

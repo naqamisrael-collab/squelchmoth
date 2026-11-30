@@ -44,6 +44,7 @@ namespace Prefs
 
     //==========================================================================
     // Operation
+    inline bool   dynamicTransport()        { return getBool ("op_dynamicTransport", false); }   // 1.73: Play starts at the play start marker, not at the selection
     inline bool   playFromSelection()       { return getBool ("op_playFromSelection", true); }      // play starts at the Edit selection start
     // Pro Tools "Timeline Insertion / Play Start Marker Follows Playback" is OFF by default: Stop returns to where play started
     inline bool   returnToStartOnStop()     { return getBool ("op_returnToStart", true); }

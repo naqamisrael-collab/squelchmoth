@@ -144,6 +144,15 @@ public:
             y += h;
         }
 
+        if (Prefs::dynamicTransport() && state.playStartMarker >= 0.0)        // 1.73: the play start marker - a small flag in the first ruler
+        {
+            const float mx = (float) (lanesX + state.timeToX (state.playStartMarker)), top = (float) stripH;
+            if (mx >= (float) lanesX)
+            {
+                juce::Path flag; flag.addTriangle (mx, top + 1.0f, mx + 9.0f, top + 5.5f, mx, top + 10.0f);
+                g.setColour (Theme::mint()); g.fillPath (flag); g.fillRect (mx - 0.5f, top, 1.5f, (float) rowHeight (layout.front()));
+            }
+        }
         // playhead: triangle in the first ruler, line through the rest
         auto px = lanesX + state.timeToX (tr.getPosition().inSeconds());
         juce::Path tri;
@@ -203,6 +212,8 @@ public:
         if (row == Row::tempo) { tempoClick (e, t); return; }
         if (row == Row::meter) { meterClick (e, t); return; }
 
+        if (e.mods.isAltDown() && Prefs::dynamicTransport())               // 1.73: Option-click in the ruler moves the play start marker
+        { session.log.add ("You", DynamicTransport::moveMarker (session, state, state.snapIfNeeded (edit, t))); repaint(); return; }
         if (! e.mods.isShiftDown())
             edit.getTransport().setPosition (te::TimePosition::fromSeconds (state.snapIfNeeded (edit, t)));
     }

@@ -1022,6 +1022,7 @@ namespace EditOps
     inline te::TimePosition playStartPosition (Session& session, const TimelineState& st)
     {
         auto& tr = session.edit->getTransport();
+        if (Prefs::dynamicTransport() && st.playStartMarker >= 0.0) return te::TimePosition::fromSeconds (st.playStartMarker);     // 1.73: the play start marker decides
         if (Prefs::playFromSelection() && st.timeSelection && st.timeSelection->getLength() > 0.001s)
             return st.timeSelection->getStart();
         return tr.getPosition();
@@ -1245,5 +1246,25 @@ namespace AutoOps
         if (tracksSeen == 0) return "Error: select the tracks whose volume automation should go to their sends";
         if (sendsDone == 0) return send >= 0 ? "Error: the selected tracks have no send " + juce::String::charToString ((juce::juce_wchar) ('A' + juce::jlimit (0, 25, send))) : juce::String ("Error: the selected tracks have no sends");
         return "Volume automation copied to " + juce::String (sendsDone) + " send(s): " + juce::String (points) + " point(s) written" + (whole ? "" : " inside the selection");
+    }
+}
+
+//==============================================================================
+/** 1.73 Dynamic Transport: Play starts from its own marker in the ruler, wherever the selection is - so a selection can
+    be made, moved and edited while playback keeps starting from the same place. On: the marker appears at the playhead.
+    Option-click in the ruler moves it. Play then runs on past the selection's end. */
+namespace DynamicTransport
+{
+    inline juce::String set (Session& session, TimelineState& st, bool on)
+    {
+        Prefs::set ("op_dynamicTransport", on);
+        if (on && st.playStartMarker < 0.0 && session.edit != nullptr) st.playStartMarker = session.edit->getTransport().getPosition().inSeconds();
+        return on ? "Dynamic Transport on: Play starts at " + session.describeTime (te::TimePosition::fromSeconds (juce::jmax (0.0, st.playStartMarker))) + " whatever is selected"
+                  : juce::String ("Dynamic Transport off: Play starts at the selection again");
+    }
+    inline juce::String moveMarker (Session& session, TimelineState& st, double seconds)
+    {
+        st.playStartMarker = juce::jmax (0.0, seconds);
+        return "Play start marker at " + session.describeTime (te::TimePosition::fromSeconds (st.playStartMarker)) + (Prefs::dynamicTransport() ? "" : " (Dynamic Transport is off, so Play does not use it yet)");
     }
 }

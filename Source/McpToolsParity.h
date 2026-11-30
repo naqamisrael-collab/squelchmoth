@@ -120,6 +120,20 @@ void registerParityTools()
          });
 
     //==========================================================================
+    add ("dynamic_transport", "Dynamic Transport: Play starts from its own marker in the ruler, wherever the selection is, and runs on past the selection's end. on true/false; play_start_seconds or play_start_bar moves the marker (it first appears at the playhead). No arguments: says how it stands.",
+         R"json({"type":"object","properties":{"on":{"type":"boolean"},"play_start_seconds":{"type":"number"},"play_start_bar":{"type":"number"}}})json",
+         [this, st, needUi, refresh] (const juce::var& a)
+         {
+             auto s = st(); if (s == nullptr) return needUi();
+             juce::StringArray said;
+             if (has (a, "play_start_bar")) said.add (DynamicTransport::moveMarker (session, *s, session.barToTime (juce::jmax (1.0, (double) a["play_start_bar"])).inSeconds()));
+             else if (has (a, "play_start_seconds")) said.add (DynamicTransport::moveMarker (session, *s, (double) a["play_start_seconds"]));
+             if (has (a, "on")) said.add (DynamicTransport::set (session, *s, flag (a, "on")));
+             if (said.isEmpty()) said.add (juce::String ("Dynamic Transport is ") + (Prefs::dynamicTransport() ? "on" : "off") + (s->playStartMarker >= 0 ? "; play start marker at " + session.describeTime (te::TimePosition::fromSeconds (s->playStartMarker)) : juce::String ("; no play start marker yet")));
+             refresh();
+             return ToolResult::ok (said.joinIntoString (". "));
+         });
+
     add ("retrospective_record", "Retrospective MIDI record: what was played on a MIDI keyboard without recording is put on a track as a new clip - where it was played if the song was playing, at the playhead otherwise. track: the instrument / MIDI track (default: the selected one). action 'status' only says how many notes are remembered.",
          R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["commit","status"]}}})json",
          [this, refresh] (const juce::var& a)
