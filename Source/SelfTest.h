@@ -12,6 +12,7 @@
 #include "EventListWindow.h"
 #include "CommandSearch.h"
 #include "RetroRecord.h"
+#include "Capacity.h"
 #include "MixerView.h"
 #include "SqEngine111.h"
 #include "ScoreWindow.h"
@@ -750,6 +751,17 @@ inline int runSelfTest()
             auto bad = call ("playlists", R"({"track":"Comp","action":"comp","take":9,"start_seconds":0.5,"end_seconds":1.0})", false);
             check (bad.contains ("does not exist"), "a take that is not there is refused by number");
             call ("set_selection", R"({"clear":true})");
+        }
+
+        {   // 1.75: track capacity test - the arithmetic exactly, the measurement for sense
+            check (Capacity::tracksFor (1.0, 4) == 280 && Capacity::tracksFor (2.5, 8) == 224 && Capacity::tracksFor (35.0, 4) == 8 && Capacity::tracksFor (0.0, 4) == 0 && Capacity::tracksFor (1.0, 4, 0.0) == 400,
+                   "capacity arithmetic: 1 % a channel on 4 cores with 30 % kept free is 280 channels; a 35 % plug-in fits 8 times");
+            call ("add_track", R"({"kind":"audio","name":"CapA"})"); call ("insert_plugin", R"({"track":"CapA","plugin":"Prism EQ"})"); call ("insert_plugin", R"({"track":"CapA","plugin":"Apex Dynamics"})");
+            const int tracksBefore = session->getTracks().size();
+            auto cap = Capacity::run (*engine, session->edit.get(), 0.5);
+            check (cap.stripPct > 0.0 && cap.stripPct < 60.0 && cap.tracks == Capacity::tracksFor (cap.stripPct, cap.cores) && cap.builtIn >= 2 && cap.sessionPct >= cap.stripPct * 0.5 && session->getTracks().size() == tracksBefore
+                   && cap.text.contains ("Worked out, not measured") && cap.text.contains ("This session:"),
+                   "capacity test: a standard channel measures " + juce::String (cap.stripPct, 2) + " % of a core here -> about " + juce::String (cap.tracks) + " channels on " + juce::String (cap.cores) + " core(s); the session's " + juce::String (cap.builtIn) + " built-in plug-ins add up to " + juce::String (cap.sessionPct, 1) + " %; the open session is untouched");
         }
 
         {   // 1.73: Dynamic Transport - Play starts at the marker, not at the selection

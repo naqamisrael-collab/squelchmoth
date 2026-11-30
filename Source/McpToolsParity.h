@@ -120,6 +120,15 @@ void registerParityTools()
          });
 
     //==========================================================================
+    add ("capacity_test", "Track capacity test: measures, on this computer, what a standard channel (one equaliser + one compressor) costs, works out how many such channels fit, and adds up the open session's built-in plug-ins. Takes a few seconds. The channel count is arithmetic from the measurements, and the answer says which figures are measured.",
+         R"json({"type":"object","properties":{}})json",
+         [this] (const juce::var&)
+         {
+             if (! ui.capacityTest) return ToolResult::error ("Not available without the app's window");
+             auto said = ui.capacityTest();
+             return said.startsWith ("Error") ? ToolResult::error (said) : ToolResult::ok (said);
+         });
+
     add ("dynamic_transport", "Dynamic Transport: Play starts from its own marker in the ruler, wherever the selection is, and runs on past the selection's end. on true/false; play_start_seconds or play_start_bar moves the marker (it first appears at the playhead). No arguments: says how it stands.",
          R"json({"type":"object","properties":{"on":{"type":"boolean"},"play_start_seconds":{"type":"number"},"play_start_bar":{"type":"number"}}})json",
          [this, st, needUi, refresh] (const juce::var& a)

@@ -36,6 +36,7 @@
 #include "EventListWindow.h"
 #include "CommandSearch.h"
 #include "RetroRecord.h"
+#include "Capacity.h"
 #include "BounceExport.h"
 
 class MainComponent : public juce::Component,
@@ -114,6 +115,7 @@ public:
         FactoryLoops::install();   // Mandible's genre loops render from the kits on first use
         tools.ui.mastering = [this] { return &mastering; };
         tools.ui.refresh = [this] { timeline.repaint(); mixer.repaint(); };
+        tools.ui.capacityTest = [this] { return Capacity::run (session.getEngine(), session.edit.get()).text; };
         retro.edit = [this] { return session.edit.get(); };
         tools.ui.retroCommit = [this] (const juce::String& track) { return retrospectiveRecord (track); };
         tools.ui.menuTree = [this] { return menuTree(); };
@@ -840,6 +842,7 @@ public:
             if (CrashGuard::state().safeMode) m.addItem (838, "Leave Safe Mode (load third-party plug-ins)");
             m.addItem (837, "Show Last Crash Report", CrashGuard::reportFile().existsAsFile());
             m.addSeparator();
+            m.addItem (807, "Track Capacity Test...  (measures this computer; a few seconds)");
             m.addItem (806, "Preferences...  (" SQ_CMD "+,)");
         }
         else if (index == 9)   // Window
@@ -1069,6 +1072,7 @@ public:
         else if (id >= 8820 && id < 8820 + (int) TimelineState::heightPresets().size()) timeline.setTrackHeightsAll (TimelineState::heightPresets()[(size_t) (id - 8820)].px);
         else if (id == 8830) timeline.fitHeights (session.getRows (&st.collapsedFolders));
         else if (id >= 8840 && id <= 8842) { Prefs::set ("ed_waveView", id - 8840); timeline.repaint(); }
+        else if (id == 807) { auto r = Capacity::run (session.getEngine(), session.edit.get()); Ui::message (juce::MessageBoxIconType::InfoIcon, "Track Capacity Test", r.text); session.log.add ("You", "Track capacity test: " + r.text.upToFirstOccurrenceOf ("\n\n", false, false).replace ("\n", " ")); }
         else if (id == 729) { session.log.add ("You", DynamicTransport::set (session, timeline.state, ! Prefs::dynamicTransport())); timeline.repaint(); }
         else if (id == 8846) { Prefs::set ("ed_universe", Universe::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); }
         else if (id == 8845) { Prefs::set ("ed_videoLane", VideoLane::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); }
