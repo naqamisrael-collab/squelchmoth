@@ -764,6 +764,35 @@ inline int runSelfTest()
                    "capacity test: a standard channel measures " + juce::String (cap.stripPct, 2) + " % of a core here -> about " + juce::String (cap.tracks) + " channels on " + juce::String (cap.cores) + " core(s); the session's " + juce::String (cap.builtIn) + " built-in plug-ins add up to " + juce::String (cap.sessionPct, 1) + " %; the open session is untouched");
         }
 
+        {   // 1.80: marker lanes
+            const int lanesBefore = MarkerLanes::shown(); const bool rulerBefore = Ruler::isShown (Ruler::Row::markers); Ruler::setShown (Ruler::Row::markers, true); MarkerLanes::setShown (1);
+            check (MarkerLanes::rowOf (1, 3) == 0 && MarkerLanes::rowOf (3, 3) == 2 && MarkerLanes::rowOf (5, 2) == 1 && MarkerLanes::laneAtY (0, 3) == 1 && MarkerLanes::laneAtY (40, 3) == 3 && MarkerLanes::laneAtY (500, 3) == 3 && MarkerLanes::laneAtY (-9, 3) == 1,
+                   "marker lanes arithmetic: a lane that is not shown appears in the last one that is; a height picks its lane");
+            const int h1 = Ruler::totalHeight();
+            auto mA = call ("add_marker", R"({"name":"LaneA","bar":3})"), mB = call ("add_marker", R"({"name":"LaneB","bar":3,"lane":3})"), bad = call ("add_marker", R"({"name":"LaneBad","bar":3,"lane":9})", false);
+            const int h3 = Ruler::totalHeight(); te::MarkerClip* a = nullptr; te::MarkerClip* b = nullptr; int badMade = 0;
+            for (auto m : session->getMarkers()) { if (m->getName() == "LaneA") a = m; if (m->getName() == "LaneB") b = m; if (m->getName() == "LaneBad") ++badMade; }
+            check (a != nullptr && b != nullptr && badMade == 0 && bad.contains ("1 to 5") && MarkerLanes::laneOf (*a) == 1 && MarkerLanes::laneOf (*b) == 3 && MarkerLanes::shown() == 3 && h3 == h1 + 2 * MarkerLanes::laneH && mB.contains ("lane 3"),
+                   "add_marker lane 3: the marker is in lane 3 and the Markers ruler grew to three lanes (" + juce::String (h3 - h1) + " px taller); lane 9 is refused and makes nothing");
+            if (a != nullptr && b != nullptr)
+            {
+                Ruler rl (*session, headlessState); rl.setSize (headerWidthNow() + 700, Ruler::totalHeight()); headlessState.viewStart = 0.0; headlessState.secondsPerPixel = 0.02;
+                const int x = headerWidthNow() + (int) headlessState.timeToX (a->getPosition().getStart().inSeconds()) + 2, top = Ruler::rowTop (Ruler::Row::markers);
+                auto* hit1 = rl.markerAt (x, top + 4); auto* hit2 = rl.markerAt (x, top + MarkerLanes::laneH + 4); auto* hit3 = rl.markerAt (x, top + 2 * MarkerLanes::laneH + 4);
+                check (hit1 == a && hit2 == nullptr && hit3 == b, "two markers on the same bar are picked apart by their lanes (lane 1: LaneA, lane 2: none, lane 3: LaneB)");
+                auto ed = call ("edit_marker", R"({"marker":"LaneA","lane":2})"); const bool moved = MarkerLanes::laneOf (*a) == 2 && rl.markerAt (x, top + MarkerLanes::laneH + 4) == a;
+                session->edit->getUndoManager().undo(); const bool back = MarkerLanes::laneOf (*a) == 1;
+                auto ls = call ("list_markers", "{}"); auto two = call ("edit_marker", R"({"marker":0,"lanes_shown":2})");
+                check (moved && back && ed.contains ("lane 2") && ls.removeCharacters (" \n\r\t").contains ("\"lane\":3") && MarkerLanes::shown() == 2 && rl.markerAt (x, Ruler::rowTop (Ruler::Row::markers) + MarkerLanes::laneH + 4) == b,
+                       "edit_marker moves a marker to lane 2 (one undo takes it back); list_markers gives lanes; with two lanes shown the lane-3 marker appears in lane 2");
+                MarkerLanes::setShown (3); rl.setSize (headerWidthNow() + 700, Ruler::totalHeight());
+                auto img = rl.createComponentSnapshot (rl.getLocalBounds(), true, 2.0f);
+                juce::File shot ("/tmp/main_marker_lanes.png"); shot.deleteFile(); if (auto os = std::unique_ptr<juce::FileOutputStream> (shot.createOutputStream())) { juce::PNGImageFormat png; png.writeImageToStream (img, *os); }
+            }
+            call ("edit_marker", R"({"marker":"LaneA","delete":true})"); call ("edit_marker", R"({"marker":"LaneB","delete":true})");
+            MarkerLanes::setShown (lanesBefore); Ruler::setShown (Ruler::Row::markers, rulerBefore);
+        }
+
         {   // 1.77: the Task Manager - one list of every background job
             auto& tl = Tasks::List::get(); const auto realClock = tl.clock; double now = 100.0; tl.clock = [&now] { return now; };
             tl.clearFinished(); const int before = (int) tl.rows().size();

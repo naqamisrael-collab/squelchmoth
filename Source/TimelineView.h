@@ -42,6 +42,27 @@ private:
 };
 
 //==============================================================================
+// Squelchmoth 1.80 - marker lanes: the Markers ruler can show up to five lanes; each marker lives in one of them
+// (kept on the marker itself, so it is saved and undoable). Markers of a lane that is not shown appear in the last
+// lane that is, so none is ever hidden.
+namespace MarkerLanes
+{
+    constexpr int most = 5, laneH = 18;
+    inline int shown()                 { return juce::jlimit (1, most, Prefs::getInt ("ed_markerLanes", 1)); }
+    inline void setShown (int n)       { Prefs::set ("ed_markerLanes", juce::jlimit (1, most, n)); }
+    inline int laneOf (const te::MarkerClip& m)   { return juce::jlimit (1, most, (int) m.state.getProperty ("sqmLane", 1)); }
+    inline void setLane (te::MarkerClip& m, int lane) { m.state.setProperty ("sqmLane", juce::jlimit (1, most, lane), &m.edit.getUndoManager()); }
+    /** Which drawn row (0-based) a lane's markers appear in when 'lanes' are shown. */
+    inline int rowOf (int lane, int lanes)        { return juce::jlimit (1, juce::jmax (1, lanes), lane) - 1; }
+    /** Which lane a height inside the Markers ruler belongs to. */
+    inline int laneAtY (int yInRuler, int lanes)  { return juce::jlimit (1, juce::jmax (1, lanes), yInRuler / laneH + 1); }
+    inline juce::Colour colour (int lane)
+    {
+        switch (juce::jlimit (1, most, lane)) { case 2: return Theme::mint(); case 3: return Theme::violet(); case 4: return Theme::acid(); case 5: return juce::Colour (0xffff7a9a); default: return Theme::amber(); }
+    }
+}
+
+//==============================================================================
 /** Pro Tools rulers, each shown or hidden from View > Rulers: Bars|Beats, Min:Secs, Timecode, Samples, Tempo, Meter
     and Markers. Bar numbering follows meter changes; the Tempo and Meter rulers show (and edit) the tempo map.
     The strip along the top shows the timeline selection and loop range; the playhead triangle rides the first ruler. */
@@ -73,7 +94,8 @@ public:
         juce::StringArray t; for (auto x : v) t.add (juce::String ((int) x));
         Prefs::set ("ed_rulers", t.joinIntoString (","));
     }
-    static int rowHeight (Row r)   { return r == Row::barsBeats ? 22 : r == Row::markers ? 18 : 16; }
+    static int rowHeight (Row r)   { return r == Row::barsBeats ? 22 : r == Row::markers ? MarkerLanes::laneH * MarkerLanes::shown() : 16; }
+    static int rowTop (Row want)   { int y = stripH; for (auto r : rows()) { if (r == want) return y; y += rowHeight (r); } return -1; }
     static int totalHeight()       { int h = stripH; for (auto r : rows()) h += rowHeight (r); return h; }
 
     std::function<void()> onChanged;
@@ -183,15 +205,22 @@ public:
 
         if (row == Row::markers)
         {
-            if (auto m = markerAt (e.x))
+            if (auto m = markerAt (e.x, e.y))
             {
                 if (e.mods.isPopupMenu())
                 {
                     juce::PopupMenu menu;
                     menu.addItem (1, "Edit memory location...");
                     menu.addItem (2, "Delete");
+                    juce::PopupMenu lanes; for (int l = 1; l <= MarkerLanes::most; ++l) lanes.addItem (10 + l, "Lane " + juce::String (l), true, MarkerLanes::laneOf (*m) == l);
+                    menu.addSubMenu ("Move to lane", lanes);
                     juce::ReferenceCountedObjectPtr<te::MarkerClip> mp (m);
-                    menu.showMenuAsync ({}, [this, mp] (int r) { if (r == 1 && onEditMarker) onEditMarker (*mp); else if (r == 2) mp->removeFromParent(); repaint(); });
+                    menu.showMenuAsync ({}, [this, mp] (int r)
+                    {
+                        if (r == 1 && onEditMarker) onEditMarker (*mp); else if (r == 2) mp->removeFromParent();
+                        else if (r > 10 && r <= 10 + MarkerLanes::most) { session.edit->getUndoManager().beginNewTransaction ("Move marker to lane"); MarkerLanes::setLane (*mp, r - 10); if (r - 10 > MarkerLanes::shown()) MarkerLanes::setShown (r - 10); }
+                        repaint();
+                    });
                 }
                 else
                 {
@@ -204,6 +233,7 @@ public:
             if (e.mods.isPopupMenu() || e.getNumberOfClicks() >= 2)
             {
                 auto m = session.addMarker (te::TimePosition::fromSeconds (state.snapIfNeeded (edit, t)), "Marker " + juce::String (session.getMarkers().size() + 1));
+                if (m != nullptr) MarkerLanes::setLane (*m, MarkerLanes::laneAtY (e.y - rowTop (Row::markers), MarkerLanes::shown()));     // it goes in the lane that was clicked
                 if (m != nullptr && onEditMarker) onEditMarker (*m);
                 repaint();
             }
@@ -227,6 +257,11 @@ public:
         if (draggingMarker != nullptr)
         {
             draggingMarker->setStart (te::TimePosition::fromSeconds (state.snapIfNeeded (*session.edit, t)), false, true);
+            if (const int top = rowTop (Row::markers); top >= 0 && MarkerLanes::shown() > 1)                // dragged up or down: into that lane
+            {
+                const int lane = MarkerLanes::laneAtY (e.y - top, MarkerLanes::shown());
+                if (lane != MarkerLanes::rowOf (MarkerLanes::laneOf (*draggingMarker), MarkerLanes::shown()) + 1) MarkerLanes::setLane (*draggingMarker, lane);
+            }
             repaint();
             return;
         }
@@ -260,11 +295,14 @@ public:
 
     void mouseUp (const juce::MouseEvent&) override    { draggingMarker = nullptr; draggingTempo = -1; }
 
-    te::MarkerClip* markerAt (int x)
+    /** y < 0: any lane. */
+    te::MarkerClip* markerAt (int x, int y = -1)
     {
+        const int lanes = MarkerLanes::shown(), top = rowTop (Row::markers);
         for (auto m : session.getMarkers())
         {
             auto mx = headerWidthNow() + state.timeToX (m->getPosition().getStart().inSeconds());
+            if (y >= 0 && top >= 0 && MarkerLanes::rowOf (MarkerLanes::laneOf (*m), lanes) != MarkerLanes::laneAtY (y - top, lanes) - 1) continue;
             if (x >= mx - 6 && x <= mx + 7 + 60) return m;
         }
         return nullptr;
@@ -289,7 +327,9 @@ private:
         juce::PopupMenu m;
         m.addSectionHeader ("Rulers (View > Rulers)");
         for (int i = 0; i < 7; ++i) m.addItem (i + 1, rowNames()[i], true, isShown ((Row) i));
-        m.showMenuAsync ({}, [] (int r) { if (r > 0) setShown ((Row) (r - 1), ! isShown ((Row) (r - 1))); });
+        juce::PopupMenu lanes; for (int l = 1; l <= MarkerLanes::most; ++l) lanes.addItem (20 + l, juce::String (l) + (l == 1 ? " lane" : " lanes"), true, MarkerLanes::shown() == l);
+        m.addSubMenu ("Marker lanes", lanes);
+        m.showMenuAsync ({}, [] (int r) { if (r > 20) MarkerLanes::setShown (r - 20); else if (r > 0) setShown ((Row) (r - 1), ! isShown ((Row) (r - 1))); });
     }
 
     void drawViewsTitles (juce::Graphics& g)
@@ -422,20 +462,25 @@ private:
     void drawMarkers (juce::Graphics& g, juce::Rectangle<int> area)
     {
         g.setFont (Theme::font (10.5f, true));
+        const int lanes = MarkerLanes::shown(), lh = MarkerLanes::laneH;
+        for (int l = 1; l < lanes; ++l) { g.setColour (Theme::line().withAlpha (0.5f)); g.drawHorizontalLine (area.getY() + l * lh - 1, (float) area.getX(), (float) area.getRight()); }
+        if (lanes > 1) for (int l = 1; l <= lanes; ++l) { g.setColour (MarkerLanes::colour (l).withAlpha (0.55f)); g.setFont (Theme::font (9.0f, true)); g.drawText (juce::String (l), area.getX() + 2, area.getY() + (l - 1) * lh, 12, lh, juce::Justification::centredLeft); }
+        g.setFont (Theme::font (10.5f, true));
         for (auto m : session.getMarkers())
         {
             auto x = xOf (m->getPosition().getStart().inSeconds());
             if (x < headerWidthNow() - 200 || x > getWidth()) continue;
             auto w = m->getPosition().getLength().inSeconds() > 0.05 ? juce::jmax (12.0f, (float) (m->getPosition().getLength().inSeconds() / state.secondsPerPixel)) : 0.0f;
-            auto y = (float) area.getY();
+            const int lane = MarkerLanes::laneOf (*m), top = area.getY() + MarkerLanes::rowOf (lane, lanes) * lh; const auto colour = MarkerLanes::colour (lane);
+            auto y = (float) top;
             juce::Path p;
             p.addTriangle (x - 5, y + 2, x + 5, y + 2, x, y + 9);
-            g.setColour (Theme::amber());
+            g.setColour (colour);
             g.fillPath (p);
-            if (w > 0) { g.setColour (Theme::amber().withAlpha (0.25f)); g.fillRect (x, y + 2, w, (float) area.getHeight() - 4); }
+            if (w > 0) { g.setColour (colour.withAlpha (0.25f)); g.fillRect (x, y + 2, w, (float) lh - 4); }
             g.setColour (Theme::text());
-            g.drawText (juce::String (m->getMarkerID()) + "  " + m->getName(), juce::roundToInt (x) + 7, area.getY() + 1, 200, area.getHeight() - 2, juce::Justification::centredLeft);
-            g.setColour (Theme::amber().withAlpha (0.35f));
+            g.drawText (juce::String (m->getMarkerID()) + "  " + m->getName(), juce::roundToInt (x) + 7, top + 1, 200, lh - 2, juce::Justification::centredLeft);
+            g.setColour (colour.withAlpha (0.35f));
             g.drawVerticalLine (juce::roundToInt (x), (float) stripH, y);
         }
     }

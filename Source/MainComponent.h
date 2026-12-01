@@ -639,6 +639,7 @@ public:
             wave.addItem (8842, "Power (log scale - quiet detail visible)", true, wv == 2);
             m.addSubMenu ("Waveform View", wave);
             m.addItem (8846, "Universe (the whole session in one strip)  (" SQ_OPT "+7)", true, Universe::enabled());
+            { juce::PopupMenu ml; for (int l = 1; l <= MarkerLanes::most; ++l) ml.addItem (7760 + l, juce::String (l) + (l == 1 ? " lane" : " lanes"), true, MarkerLanes::shown() == l); m.addSubMenu ("Marker Lanes", ml); }
             m.addItem (8845, "Video Lane (the session's video under the rulers)", true, VideoLane::enabled());
             juce::PopupMenu ev;
             ev.addItem (250, "I/O", true, EditViews::io());
@@ -1077,6 +1078,7 @@ public:
         else if (id >= 8840 && id <= 8842) { Prefs::set ("ed_waveView", id - 8840); timeline.repaint(); }
         else if (id == 807) { auto r = Capacity::run (session.getEngine(), session.edit.get()); Ui::message (juce::MessageBoxIconType::InfoIcon, "Track Capacity Test", r.text); session.log.add ("You", "Track capacity test: " + r.text.upToFirstOccurrenceOf ("\n\n", false, false).replace ("\n", " ")); }
         else if (id == 729) { session.log.add ("You", DynamicTransport::set (session, timeline.state, ! Prefs::dynamicTransport())); timeline.repaint(); }
+        else if (id > 7760 && id <= 7760 + MarkerLanes::most) { MarkerLanes::setShown (id - 7760); Ruler::setShown (Ruler::Row::markers, true); timeline.resized(); timeline.repaint(); }
         else if (id == 8846) { Prefs::set ("ed_universe", Universe::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); }
         else if (id == 8845) { Prefs::set ("ed_videoLane", VideoLane::enabled() ? 0 : 1); timeline.resized(); timeline.repaint(); }
         else if (id == 8896) toggleConsoleMode();

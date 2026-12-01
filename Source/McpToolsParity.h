@@ -473,8 +473,8 @@ void registerParityTools()
          });
 
     //==========================================================================
-    add ("add_marker", "Add a memory location (marker) at a bar/time, or a selection memory location with a length. Returns its number.",
-         R"json({"type":"object","properties":{"name":{"type":"string"},"bar":{"type":"number"},"seconds":{"type":"number"},"length_bars":{"type":"number"},"length_seconds":{"type":"number"}},"required":["name"]})json",
+    add ("add_marker", "Add a memory location (marker) at a bar/time, or a selection memory location with a length. lane 1-5 puts it in that marker lane (the Markers ruler shows that many lanes if it showed fewer). Returns its number.",
+         R"json({"type":"object","properties":{"lane":{"type":"integer"},"name":{"type":"string"},"bar":{"type":"number"},"seconds":{"type":"number"},"length_bars":{"type":"number"},"length_seconds":{"type":"number"}},"required":["name"]})json",
          [this, refresh] (const juce::var& a)
          {
              auto at = has (a, "bar") ? session.barToTime (num (a, "bar")) : has (a, "seconds") ? te::TimePosition::fromSeconds (num (a, "seconds")) : edit().getTransport().getPosition();
@@ -482,8 +482,9 @@ void registerParityTools()
              if (auto d = durationArg (a, "length", at)) len = *d;
              auto m = session.addMarker (at, str (a, "name"), len);
              if (m == nullptr) return ToolResult::error ("Could not create marker");
+             if (has (a, "lane")) { const int lane = (int) num (a, "lane"); if (lane < 1 || lane > MarkerLanes::most) { m->removeFromParent(); return ToolResult::error ("lane is 1 to 5"); } MarkerLanes::setLane (*m, lane); if (lane > MarkerLanes::shown()) MarkerLanes::setShown (lane); }
              refresh();
-             return ToolResult::ok ("Marker " + juce::String (m->getMarkerID()) + " '" + m->getName() + "' at " + session.describeTime (at) + (len.inSeconds() > 0.05 ? " (selection, " + juce::String (len.inSeconds(), 2) + " s)" : ""));
+             return ToolResult::ok ("Marker " + juce::String (m->getMarkerID()) + " '" + m->getName() + "' at " + session.describeTime (at) + (MarkerLanes::laneOf (*m) > 1 ? ", lane " + juce::String (MarkerLanes::laneOf (*m)) : juce::String()) + (len.inSeconds() > 0.05 ? " (selection, " + juce::String (len.inSeconds(), 2) + " s)" : ""));
          });
 
     add ("list_markers", "List all memory locations / markers with number, name and position.",
@@ -494,7 +495,7 @@ void registerParityTools()
              for (auto m : session.getMarkers())
              {
                  auto o = obj();
-                 set (o, "number", m->getMarkerID()); set (o, "name", m->getName());
+                 set (o, "number", m->getMarkerID()); set (o, "name", m->getName()); set (o, "lane", MarkerLanes::laneOf (*m));
                  set (o, "position", session.describeTime (m->getPosition().getStart()));
                  set (o, "bar", session.timeToBar (m->getPosition().getStart()));
                  if (m->getPosition().getLength().inSeconds() > 0.05) set (o, "length_seconds", m->getPosition().getLength().inSeconds());
@@ -503,10 +504,12 @@ void registerParityTools()
              return ToolResult::ok (juce::var (out));
          });
 
-    add ("edit_marker", "Rename, move or delete a memory location by number (or name); go_to=true locates the playhead there.",
-         R"json({"type":"object","properties":{"marker":{"type":["integer","string"]},"name":{"type":"string"},"bar":{"type":"number"},"seconds":{"type":"number"},"delete":{"type":"boolean"},"go_to":{"type":"boolean"}},"required":["marker"]})json",
+    add ("edit_marker", "Rename, move or delete a memory location by number (or name); go_to=true locates the playhead there; lane 1-5 moves it to that marker lane. lanes_shown 1-5 sets how many lanes the Markers ruler shows (marker may be 0 for that alone).",
+         R"json({"type":"object","properties":{"lane":{"type":"integer"},"lanes_shown":{"type":"integer"},"marker":{"type":["integer","string"]},"name":{"type":"string"},"bar":{"type":"number"},"seconds":{"type":"number"},"delete":{"type":"boolean"},"go_to":{"type":"boolean"}},"required":["marker"]})json",
          [this, refresh] (const juce::var& a)
          {
+             juce::String lanesSaid;
+             if (has (a, "lanes_shown")) { const int n = (int) num (a, "lanes_shown"); if (n < 1 || n > MarkerLanes::most) return ToolResult::error ("lanes_shown is 1 to 5"); MarkerLanes::setShown (n); refresh(); lanesSaid = "The Markers ruler shows " + juce::String (n) + (n == 1 ? " lane" : " lanes") + ". "; if (a["marker"].toString() == "0") return ToolResult::ok (lanesSaid.trim()); }
              te::MarkerClip* found = nullptr;
              for (auto m : session.getMarkers())
                  if ((a["marker"].isInt() && m->getMarkerID() == (int) a["marker"]) || m->getName().equalsIgnoreCase (a["marker"].toString()) || juce::String (m->getMarkerID()) == a["marker"].toString())
@@ -514,11 +517,12 @@ void registerParityTools()
              if (found == nullptr) return ToolResult::error ("No such marker. Call list_markers.");
              if (flag (a, "delete")) { auto n = found->getName(); found->removeFromParent(); refresh(); return ToolResult::ok ("Deleted marker " + n); }
              if (has (a, "name")) found->setName (str (a, "name"));
+             if (has (a, "lane")) { const int lane = (int) num (a, "lane"); if (lane < 1 || lane > MarkerLanes::most) return ToolResult::error ("lane is 1 to 5"); edit().getUndoManager().beginNewTransaction ("Move marker to lane"); MarkerLanes::setLane (*found, lane); if (lane > MarkerLanes::shown()) MarkerLanes::setShown (lane); }
              if (has (a, "bar")) found->setStart (session.barToTime (num (a, "bar")), false, true);
              else if (has (a, "seconds")) found->setStart (te::TimePosition::fromSeconds (num (a, "seconds")), false, true);
              if (flag (a, "go_to")) edit().getTransport().setPosition (found->getPosition().getStart());
              refresh();
-             return ToolResult::ok ("Marker " + juce::String (found->getMarkerID()) + " '" + found->getName() + "' at " + session.describeTime (found->getPosition().getStart()));
+             return ToolResult::ok (lanesSaid + "Marker " + juce::String (found->getMarkerID()) + " '" + found->getName() + "' at " + session.describeTime (found->getPosition().getStart()) + (MarkerLanes::shown() > 1 || MarkerLanes::laneOf (*found) > 1 ? ", lane " + juce::String (MarkerLanes::laneOf (*found)) : juce::String()));
          });
 
     //==========================================================================
