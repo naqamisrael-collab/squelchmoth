@@ -782,6 +782,30 @@ inline int runSelfTest()
               check (tm.contains ("Test job A: Done") && tm.contains ("Failed: the disk is full") && win.numRows() == (int) rows.size(), "task_manager tool lists them; the window shows " + juce::String (win.numRows()) + " row(s)"); }
             const int running = tl.numRunning(); auto cl = call ("task_manager", R"({"action":"clear"})");
             check (cl.contains ("forgotten") && (int) tl.rows().size() == running && ! cl.contains ("Test job A"), "task_manager clear forgets the finished jobs and keeps the running ones");
+            {   // 1.79: a REAL separation stopped part-way (six minutes of sound, Draft quality)
+                const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_stoptest"); dir.deleteRecursively(); dir.createDirectory();
+                const auto src = dir.getChildFile ("long.wav");
+                {
+                    juce::WavAudioFormat wavf; auto os = src.createOutputStream();
+                    if (os != nullptr) if (auto* wr = wavf.createWriterFor (os.get(), 44100.0, 2, 16, {}, 0))
+                    {
+                        os.release(); std::unique_ptr<juce::AudioFormatWriter> writer (wr); juce::AudioBuffer<float> blk (2, 44100);
+                        for (int s = 0; s < 44100; ++s) { const float v = 0.3f * std::sin (s * 0.0313f) + 0.2f * std::sin (s * 0.31f) * ((s / 5512) % 2 ? 1.0f : 0.0f); blk.setSample (0, s, v); blk.setSample (1, s, 0.8f * v); }
+                        for (int sec = 0; sec < 360; ++sec) writer->writeFromAudioSampleBuffer (blk, 0, 44100);
+                    }
+                }
+                tl.clock = realClock;
+                auto job = PrismSplit::Store::get().start (src, 0.0, 360.0, dir.getChildFile ("stems"), "long", true, 0.0, false);
+                for (int i = 0; i < 400 && job->progress.load() < 0.03f && ! job->finished.load(); ++i) juce::Thread::sleep (25);
+                const float at = job->progress.load(); int id = 0; for (auto& r : tl.rows()) if (! r.finished && r.name.contains ("long.wav")) id = r.id;
+                bool filesWhileRunning = false; for (auto& f : job->stems) filesWhileRunning = filesWhileRunning || f.existsAsFile();
+                const bool asked = id != 0 && tl.askStop (id); const bool ended = job->done.wait (60000);
+                bool left = job->instrumental.existsAsFile() || job->acapella.existsAsFile(); for (auto& f : job->stems) left = left || f.existsAsFile();
+                Tasks::Row row; for (auto& r : tl.rows()) if (r.id == id) row = r;
+                check (asked && ended && at < 0.9f && filesWhileRunning && job->error == "Stopped" && ! left && row.finished && row.stopped && Tasks::stateText (row).startsWith ("Stopped ("),
+                       "a real separation of six minutes, stopped at " + juce::String (juce::roundToInt (100.0f * at)) + " %: it ends as '" + Tasks::stateText (row) + "' (error '" + job->error + "') and leaves no half-written stems");
+                dir.deleteRecursively(); tl.clearFinished(); tl.clock = [&now] { return now; };
+            }
             {   // 1.78: stopping a job - asked through the tool, noticed by the worker on its own thread
                 const int stoppable = tl.begin ("Test job C", {}, {}, true), fixed = tl.begin ("Test job D");
                 bool sawBefore = true, sawAfter = false, otherThread = true;

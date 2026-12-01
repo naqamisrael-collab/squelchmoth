@@ -254,7 +254,12 @@ namespace PrismSplit
             }
             j.progress = (float) ((double) (done + m) / (double) nIn) * (neural != nullptr ? 0.999f : 1.0f);
             if (neural != nullptr && neural->error.isNotEmpty()) { j.error = neural->error; return; }
-            if (Tasks::stopAsked()) { j.error = "Stopped"; return; }
+            if (Tasks::stopAsked())                                  // 1.79: a stopped separation leaves no half-written stems behind
+            {
+                for (auto& x : w) x.reset(); wi.reset(); wa.reset();
+                for (auto& f : j.stems) f.deleteFile(); if (j.wantMinus) { j.instrumental.deleteFile(); j.acapella.deleteFile(); }
+                j.error = "Stopped"; return;
+            }
         }
         if (neural != nullptr) { neural->finish (sink); if (neural->error.isNotEmpty()) { j.error = neural->error; return; } } else draft->finish (sink);
         for (auto& x : w) x.reset(); wi.reset(); wa.reset();
