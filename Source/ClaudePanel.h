@@ -269,12 +269,15 @@ public:
         lights[2] = url.isNotEmpty() ? 2 : (stage == Tunnel::Stage::starting || stage == Tunnel::Stage::preparing ? 1 : 0);
         lights[3] = stage == Tunnel::Stage::reachable ? 2 : (stage == Tunnel::Stage::registered || stage == Tunnel::Stage::linkCreated ? 1 : 0);
         lights[4] = server.getRequestCount() > 0 ? 2 : (stage == Tunnel::Stage::reachable ? 1 : 0);
+        const bool carrying = url.isNotEmpty() && server.getRequestCount() > 0 && (stage == Tunnel::Stage::linkCreated || stage == Tunnel::Stage::registered);   // 1.84: requests are arriving, so stop saying "waiting"
+        if (carrying) lights[3] = 2;
 
         stepLabels[0].setText (srv ? "Control server running on this Mac (port " + juce::String (server.getPort()) + ")" : "Control server NOT running: " + server.getLastError(), juce::dontSendNotification);
         stepLabels[1].setText (bundled ? "Link tool ready (" + juce::String (Prefs::tunnelProvider()) + ")" : "Link tool: downloading cloudflared on first connect", juce::dontSendNotification);
         stepLabels[2].setText (url.isNotEmpty() ? "Public link created" : (tunnel.isActive() ? "Creating the public link..." : "Public link: press CONNECT CLAUDE"), juce::dontSendNotification);
         stepLabels[3].setText (stage == Tunnel::Stage::reachable ? "Verified: the internet can reach Squelchmoth through the link"
-                             : stage == Tunnel::Stage::registered ? "Link is up - verifying reachability..."
+                             : stage == Tunnel::Stage::registered && ! carrying ? "Link is up - verifying reachability..."
+                             : carrying ? "The link is in use: requests are arriving"
                              : stage == Tunnel::Stage::linkCreated ? "Waiting for the link network to confirm..."
                              : stage == Tunnel::Stage::failed ? tunnel.getState() : "Reachability: not yet", juce::dontSendNotification);
         stepLabels[4].setText (server.getRequestCount() > 0 ? "claude.ai is talking to Squelchmoth (" + juce::String (server.getRequestCount()) + " requests)"

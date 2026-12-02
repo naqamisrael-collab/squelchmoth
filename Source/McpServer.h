@@ -272,7 +272,7 @@ private:
             auto args = msg["params"]["arguments"];
             juce::String who = "Claude";
             { const std::lock_guard<std::mutex> lk (callerLock); auto it = callerBySession.find (sessionId); if (it != callerBySession.end()) who = it->second; }
-            auto result = callOnMessageThread (name, args, who);
+            auto result = name == "last_result" ? lastResult() : callOnMessageThread (name, args, who);
 
             juce::Array<juce::var> content;
             if (result.text.isNotEmpty() || result.imageBase64.isEmpty())
@@ -319,9 +319,38 @@ private:
             promise->set_value (tools.call (name, args));
         });
 
-        if (future.wait_for (std::chrono::seconds (280)) != std::future_status::ready)
-            return ToolResult::error ("Timed out waiting for the DAW (it may be busy, e.g. showing a dialog).");
-
-        return future.get();
+        // 1.84: a link drops a call that takes much over a minute, and the assistant is then told only "Bad Gateway" although
+        // the work finishes (seen on the owner's Mac: a large third-party plug-in took longer than that to load). So after
+        // longWaitSeconds the call is answered with "still working"; the work carries on and its result is kept for last_result.
+        if (future.wait_for (std::chrono::milliseconds ((int) (longWaitSeconds * 1000.0))) == std::future_status::ready)
+            return future.get();
+        {
+            const std::lock_guard<std::mutex> lk (pendingLock);
+            pending = std::make_shared<std::shared_future<ToolResult>> (future.share()); pendingName = name; pendingSince = juce::Time::getMillisecondCounterHiRes();
+        }
+        return ToolResult::ok ("STILL WORKING: '" + name + "' has run for " + juce::String (juce::roundToInt (longWaitSeconds)) + " s and is carrying on inside Squelchmoth (a large plug-in loading, a long render, or a box open on screen). "
+                               "Do NOT repeat the call. Call last_result in a little while for its answer; other calls will wait behind it until it is done.");
     }
+
+public:
+    double longWaitSeconds = 45.0;       // the self-test shortens it
+
+    /** The answer of the last call that outran longWaitSeconds, or how long it has been running. */
+    ToolResult lastResult()
+    {
+        std::shared_ptr<std::shared_future<ToolResult>> p; juce::String name; double since = 0;
+        { const std::lock_guard<std::mutex> lk (pendingLock); p = pending; name = pendingName; since = pendingSince; }
+        if (p == nullptr) return ToolResult::ok ("No long call is waiting: every call so far was answered directly.");
+        const int secs = juce::roundToInt ((juce::Time::getMillisecondCounterHiRes() - since) / 1000.0 + longWaitSeconds);
+        if (p->wait_for (std::chrono::seconds (20)) != std::future_status::ready)
+            return ToolResult::ok ("STILL WORKING: '" + name + "' has now run for about " + juce::String (secs + 20) + " s. Call last_result again shortly. If it never ends, a box may be open on the user's screen waiting for a click.");
+        auto r = p->get();
+        r.text = "Answer of '" + name + "' (it took longer than the link waits):\n" + r.text;
+        return r;
+    }
+    /** For tests: runs a call the way a link request does (off the message thread), with the long-wait rule. */
+    ToolResult callLikeTheLink (const juce::String& name, const juce::var& args) { return name == "last_result" ? lastResult() : callOnMessageThread (name, args, "Claude"); }
+
+private:
+    std::mutex pendingLock; std::shared_ptr<std::shared_future<ToolResult>> pending; juce::String pendingName; double pendingSince = 0;
 };

@@ -852,6 +852,33 @@ inline int runSelfTest()
             tl.clock = realClock;
         }
 
+        {   // 1.84: a call that outruns the link's patience is answered "still working", carries on, and its answer is kept
+            const double before = server.longWaitSeconds; server.longWaitSeconds = 0.3;
+            juce::String first; std::atomic<bool> answered { false };
+            std::thread linkCall ([&] { first = server.callLikeTheLink ("list_markers", juce::var (new juce::DynamicObject())).text; answered = true; });
+            for (int i = 0; i < 300 && ! answered.load(); ++i) juce::Thread::sleep (10);        // the message thread is busy here (not answering), as it is while a big plug-in loads
+            const bool saidStillWorking = answered.load() && first.startsWith ("STILL WORKING: 'list_markers'");
+            linkCall.join();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (300);                   // now the app gets to it
+            const auto kept = server.lastResult();
+            juce::String quick; std::atomic<bool> quickDone { false };
+            std::thread quickCall ([&] { quick = server.callLikeTheLink ("list_markers", juce::var (new juce::DynamicObject())).text; quickDone = true; });
+            for (int i = 0; i < 100 && ! quickDone.load(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            quickCall.join(); server.longWaitSeconds = before;
+            check (saidStillWorking && kept.text.startsWith ("Answer of 'list_markers'") && ! kept.isError && quickDone.load() && ! quick.startsWith ("STILL WORKING") && call ("last_result", "{}").contains ("Answer of 'list_markers'"),
+                   "a slow call is answered 'still working' instead of being dropped by the link, its answer is kept for last_result (asked twice, given twice), and a quick call is answered directly ["
+                   + juce::String ((int) saidStillWorking) + juce::String ((int) kept.text.startsWith ("Answer of")) + juce::String ((int) ! kept.isError) + juce::String ((int) quickDone.load()) + juce::String ((int) ! quick.startsWith ("STILL WORKING")) + "]");
+
+            juce::KnownPluginList kl; juce::PluginDescription gone, here, au;
+            gone.name = "Gone"; gone.pluginFormatName = "VST3"; gone.fileOrIdentifier = "/no/such/folder/Gone.vst3"; gone.uniqueId = 11;
+            here.name = "Here"; here.pluginFormatName = "VST3"; here.fileOrIdentifier = juce::File::getSpecialLocation (juce::File::tempDirectory).getFullPathName(); here.uniqueId = 12;
+            au.name = "Unit"; au.pluginFormatName = "AudioUnit"; au.fileOrIdentifier = "AudioUnit:Effects/aufx,abcd,efgh"; au.uniqueId = 13;
+            kl.addType (gone); kl.addType (here); kl.addType (au);
+            const int dropped = PluginScanner::pruneMissing (kl);
+            check (dropped == 1 && kl.getNumTypes() == 2 && PluginScanner::isStale (gone) && ! PluginScanner::isStale (here) && ! PluginScanner::isStale (au),
+                   "plug-in list: an entry whose file is gone is dropped at the end of a scan; one whose file is there, and an AudioUnit, are kept");
+        }
+
         {   // 1.83: the link program refused by the system (the owner's own log lines from macOS 11) is told apart from the program talking
             const char* refused[] = { "dyld: Symbol not found: _SecTrustCopyCertificateChain", "Referenced from: /Users/user/Library/Squelchmoth/bin/cloudflared (which was built for Mac OS X 15.0)", "Expected in: /System/Library/Frameworks/Security.framework/Versions/A/Security" };
             const char* talking[] = { "2026-12-01T05:54:01Z INF Requesting new quick Tunnel on trycloudflare.com...", "2026-12-01T05:54:02Z ERR failed to dial to edge with quic", "INF |  https://example-words.trycloudflare.com  |" };

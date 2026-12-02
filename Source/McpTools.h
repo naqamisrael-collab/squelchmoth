@@ -1200,6 +1200,16 @@ private:
                  if (p->isSynth() && t != nullptr) index = 0;   // instruments go first
                  list->insertPlugin (p, index, nullptr);
 
+                 if (auto ext = dynamic_cast<te::ExternalPlugin*> (p.get()))          // 1.84: a third-party plug-in that did not load is not left on the track as an empty shell
+                     if (ext->getAudioPluginInstance() == nullptr)
+                     {
+                         const auto why = ext->getLoadError(); const bool missing = ext->isMissing(); const auto nm = ext->getName(), fmt = ext->desc.pluginFormatName, file = ext->desc.fileOrIdentifier;
+                         p->deleteFromParent();
+                         return ToolResult::error ("'" + nm + "' (" + fmt + ") did not load, so it was not inserted. " + (why.isNotEmpty() ? "Reason given: " + why + ". " : juce::String())
+                                                   + (fmt.startsWith ("VST") && juce::File::isAbsolutePath (file) && ! juce::File (file).exists() ? "Its file is no longer on this computer; the next plug-in scan drops it from the list. " : missing ? "It was not found on this computer. " : juce::String())
+                                                   + "If the same plug-in is listed in another format (AudioUnit / VST3), insert that one.");
+                     }
+
                  if (flag (a, "open_window")) p->showWindowExplicitly();
 
                  auto newInserts = Session::getInserts (*list, t);

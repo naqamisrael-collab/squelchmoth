@@ -88,6 +88,17 @@ public:
     std::function<void()> onFinished;
 
     /** Writes the list to the engine settings and the backup file now. */
+    /** 1.84: a VST / VST3 entry whose file is gone (an uninstalled or moved plug-in) can only fail to load - seen on the owner's
+        Mac as "No compatible plug-in format exists". Such entries are dropped. AudioUnits are named by an identifier, not a file, and are left alone. */
+    static bool isStale (const juce::PluginDescription& d)
+    { return d.pluginFormatName.startsWith ("VST") && juce::File::isAbsolutePath (d.fileOrIdentifier) && ! juce::File (d.fileOrIdentifier).exists(); }
+    static int pruneMissing (juce::KnownPluginList& list)
+    {
+        int gone = 0;
+        for (auto& d : list.getTypes()) if (isStale (d)) { list.removeType (d); ++gone; }
+        return gone;
+    }
+
     void saveList()
     {
         auto& list = engine.getPluginManager().knownPluginList;
@@ -218,7 +229,7 @@ private:
             juce::MessageManager::callAsync ([records] { Prefs::set ("pl_scanCrashed", records.joinIntoString ("\n")); });
         }
 
-        juce::MessageManager::callAsync ([this] { saveList(); });
+        juce::MessageManager::callAsync ([this] { const int gone = pruneMissing (engine.getPluginManager().knownPluginList); if (gone > 0) setStatus ("scan finished - " + juce::String (gone) + " plug-in(s) dropped from the list (their files are no longer on this computer)", 1.0f); saveList(); });
         Prefs::set ("pl_lastScan", (double) juce::Time::getCurrentTime().toMilliseconds());
         setStatus (threadShouldExit() ? "scan stopped - it continues next time" : "scan finished - " + juce::String (foundThisScan.load()) + " new plugin(s) found", 1.0f);
         juce::MessageManager::callAsync ([this]

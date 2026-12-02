@@ -143,6 +143,10 @@ void registerParityTools()
              return ToolResult::ok (said.joinIntoString (". "));
          });
 
+    add ("last_result", "The answer of a call that was replied to with 'STILL WORKING' (it ran longer than the link waits - a large third-party plug-in loading, a long render). Waits up to 20 s for it; says how long it has run when it is not done yet.",
+         R"json({"type":"object","properties":{}})json",
+         [this] (const juce::var&) { return ToolResult::ok ("No long call is waiting: every call so far was answered directly."); });     // the link server answers this one itself; this is what a direct caller gets
+
     add ("support_report", "The diagnostic report: the computer, the audio device and buffer, engine load and overload counts, every track with every plug-in on it (built-in or third-party, format, maker, whether it LOADED, whether it has its own window, how many controls it offers and how many you can reach, its load right now) and every scanned plug-in with the ones the scan refused. Use it first for any 'plug-in does not show / cannot be controlled / CPU overload' question. capacity true adds the track capacity test (2 s). save true also writes it to the user's Desktop (the same file as Help > Save Diagnostic Report).",
          R"json({"type":"object","properties":{"capacity":{"type":"boolean"},"save":{"type":"boolean"}}})json",
          [this] (const juce::var& a)
