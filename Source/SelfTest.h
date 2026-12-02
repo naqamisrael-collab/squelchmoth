@@ -852,6 +852,29 @@ inline int runSelfTest()
             tl.clock = realClock;
         }
 
+        {   // 1.85: the worst single block, and spikes
+            std::atomic<double> avg { 0 }, worst { 0 }, recent { 0 };
+            { te::ScopedCpuMeter m (avg, 0.2, &worst, &recent, 1.0 / 10.0); juce::Thread::sleep (20); }          // a "block" of 10 ms that took 20
+            { te::ScopedCpuMeter m (avg, 0.2, &worst, &recent, 1.0 / 10.0); }                                     // and one that took nothing
+            const bool timed = worst.load() > 1.6 && worst.load() < 6.0 && recent.load() == worst.load() && avg.load() < 0.5 * 20.0;
+            call ("add_track", R"({"kind":"audio","name":"SpikeTrack"})"); call ("insert_plugin", R"({"track":"SpikeTrack","plugin":"Prism EQ"})");
+            te::Plugin* eq = nullptr; Perf::forEachPlugin (*session, [&] (te::Plugin& p, const juce::String& track) { if (track == "SpikeTrack" && Signature::displayName (p) == "Prism EQ") eq = &p; });
+            Perf::Monitor mon (*session); mon.reset();
+            bool ok = eq != nullptr;
+            if (eq != nullptr)
+            {
+                eq->cpuWorstShare = 1.7; eq->cpuRecentWorstShare = 1.7; mon.noteSpike (2.0f, true, 12.3);
+                ok = ok && mon.spikes.size() == 1 && mon.spikes[0].plugin == eq->getName() && mon.spikes[0].track == "SpikeTrack" && Perf::describe (mon.spikes[0]).contains ("200 %") && ! Perf::describe (mon.spikes[0]).contains ("NOT the plug-ins") && eq->getWorstBlockShare() == 1.7;
+                mon.noteSpike (0.3f, true, 13.0); ok = ok && mon.spikes.size() == 1;                                   // an ordinary block is not a spike
+                eq->cpuRecentWorstShare = 0.05; mon.noteSpike (1.5f, true, 14.0);
+                ok = ok && mon.spikes.size() == 2 && Perf::describe (mon.spikes[1]).contains ("NOT the plug-ins");     // the callback was slow, the plug-ins were not
+                const auto worstList = Perf::heaviestPlugins (*session, 3, true); ok = ok && ! worstList.empty() && worstList.front().worst == 1.7;
+                mon.reset(); ok = ok && mon.spikes.empty() && eq->getWorstBlockShare() == 0.0;
+            }
+            check (timed && ok, "worst single block: a block that took twice its slot reads " + juce::String (juce::roundToInt (100.0 * worst.load())) + " % while the average hides it; a spike names the plug-in behind it, or says the plug-ins are not the cause; reset clears both");
+            call ("delete_track", R"({"track":"SpikeTrack"})");
+        }
+
         {   // 1.84: a call that outruns the link's patience is answered "still working", carries on, and its answer is kept
             const double before = server.longWaitSeconds; server.longWaitSeconds = 0.3;
             juce::String first; std::atomic<bool> answered { false };
@@ -859,8 +882,11 @@ inline int runSelfTest()
             for (int i = 0; i < 300 && ! answered.load(); ++i) juce::Thread::sleep (10);        // the message thread is busy here (not answering), as it is while a big plug-in loads
             const bool saidStillWorking = answered.load() && first.startsWith ("STILL WORKING: 'list_markers'");
             linkCall.join();
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (300);                   // now the app gets to it
-            const auto kept = server.lastResult();
+            // now the app gets to it; the answer is asked for the way the link asks (from another thread), while this thread keeps the app running
+            ToolResult kept; std::atomic<bool> keptDone { false };
+            std::thread keptCall ([&] { kept = server.callLikeTheLink ("last_result", juce::var (new juce::DynamicObject())); keptDone = true; });
+            for (int i = 0; i < 1500 && ! keptDone.load(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            keptCall.join();
             juce::String quick; std::atomic<bool> quickDone { false };
             std::thread quickCall ([&] { quick = server.callLikeTheLink ("list_markers", juce::var (new juce::DynamicObject())).text; quickDone = true; });
             for (int i = 0; i < 100 && ! quickDone.load(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
@@ -870,7 +896,7 @@ inline int runSelfTest()
                    + juce::String ((int) saidStillWorking) + juce::String ((int) kept.text.startsWith ("Answer of")) + juce::String ((int) ! kept.isError) + juce::String ((int) quickDone.load()) + juce::String ((int) ! quick.startsWith ("STILL WORKING")) + "]");
 
             juce::KnownPluginList kl; juce::PluginDescription gone, here, au;
-            gone.name = "Gone"; gone.pluginFormatName = "VST3"; gone.fileOrIdentifier = "/no/such/folder/Gone.vst3"; gone.uniqueId = 11;
+            gone.name = "Gone"; gone.pluginFormatName = "VST3"; gone.fileOrIdentifier = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_no_such_folder").getChildFile ("Gone.vst3").getFullPathName();     // a full path on every system (a bare "/no/such" is not one on Windows) gone.uniqueId = 11;
             here.name = "Here"; here.pluginFormatName = "VST3"; here.fileOrIdentifier = juce::File::getSpecialLocation (juce::File::tempDirectory).getFullPathName(); here.uniqueId = 12;
             au.name = "Unit"; au.pluginFormatName = "AudioUnit"; au.fileOrIdentifier = "AudioUnit:Effects/aufx,abcd,efgh"; au.uniqueId = 13;
             kl.addType (gone); kl.addType (here); kl.addType (au);

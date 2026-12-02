@@ -35,7 +35,7 @@ namespace SupportReport
                   << "; delay " << inst->getLatencySamples() << " samples";
         }
         else s << "  [built-in]  controls: " << p.getAutomatableParameters().size();
-        s << (p.isEnabled() ? "" : "  (bypassed)") << "  load now: " << juce::String (100.0 * p.getCpuUsage(), 1) << " %";
+        s << (p.isEnabled() ? "" : "  (bypassed)") << "  load now: " << juce::String (100.0 * p.getCpuUsage(), 1) << " %" << (p.getWorstBlockShare() > 0.0 ? ", worst single block " + juce::String (100.0 * p.getWorstBlockShare(), 0) + " %" : juce::String());
         return s;
     }
 
@@ -59,7 +59,11 @@ namespace SupportReport
         s << "  Cores given to audio: " << Prefs::hostProcessors() << " of " << Prefs::numCpus() << "; CPU limit " << Prefs::cpuUsageLimitPercent() << " %; dynamic plug-in processing " << (Prefs::dynamicPluginProcessing() ? "on" : "off") << "\n\n";
 
         s << "ENGINE LOAD (System Usage)\n";
-        if (auto* o = perf.getDynamicObject()) for (auto& kv : o->getProperties()) s << "  " << kv.name.toString().replaceCharacter ('_', ' ') << ": " << kv.value.toString() << "\n";
+        if (auto* o = perf.getDynamicObject()) for (auto& kv : o->getProperties())
+        {
+            if (auto* arr = kv.value.getArray()) { s << "  " << kv.name.toString().replaceCharacter ('_', ' ') << " (" << arr->size() << "):\n"; for (auto& v : *arr) s << "    " << v.toString() << "\n"; }
+            else s << "  " << kv.name.toString().replaceCharacter ('_', ' ') << ": " << kv.value.toString() << "\n";
+        }
         else s << "  (counters not available)\n";
         s << "\n";
 

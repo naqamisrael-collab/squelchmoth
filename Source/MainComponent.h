@@ -188,6 +188,8 @@ public:
             o->setProperty ("interface_dropouts", perfMonitor.dropouts);
             o->setProperty ("automatic_buffer_raises", perfMonitor.bufferRaises);
             o->setProperty ("last_overload", perfMonitor.lastEvent);
+            o->setProperty ("playback_last_stopped", perfMonitor.lastStop);
+            { juce::Array<juce::var> sp; for (auto& k : perfMonitor.spikes) sp.add (Perf::describe (k)); o->setProperty ("spikes", sp); }
             return juce::var (o);
         };
         session.showNewTracksHook = [this] { newTracksDialog(); };

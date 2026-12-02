@@ -90,9 +90,9 @@ namespace Perf
 
     //==========================================================================
     // weak references only: a window must never keep a plug-in or track alive after its session has closed
-    struct HeavyPlugin { juce::String track, plugin; double cpu = 0; bool enabled = true; te::SafeSelectable<te::Plugin> ptr; te::SafeSelectable<te::Track> owner; };
+    struct HeavyPlugin { juce::String track, plugin; double cpu = 0, worst = 0; bool enabled = true; te::SafeSelectable<te::Plugin> ptr; te::SafeSelectable<te::Track> owner; };
 
-    inline std::vector<HeavyPlugin> heaviestPlugins (Session& s, int maxCount = 8)
+    inline std::vector<HeavyPlugin> heaviestPlugins (Session& s, int maxCount = 8, bool sortByWorst = false)
     {
         std::vector<HeavyPlugin> out;
         if (s.edit == nullptr) return out;
@@ -103,16 +103,37 @@ namespace Perf
                 if (dynamic_cast<te::VolumeAndPanPlugin*> (p) != nullptr || dynamic_cast<te::LevelMeterPlugin*> (p) != nullptr
                     || dynamic_cast<SqMonoSumPlugin*> (p) != nullptr || dynamic_cast<SqMuteAutoPlugin*> (p) != nullptr || dynamic_cast<SqStereoPanPlugin*> (p) != nullptr || dynamic_cast<SqAnalyzerPlugin*> (p) != nullptr)
                     continue;
-                out.push_back ({ ownerName, Signature::displayName (*p), p->getCpuUsage(), p->isEnabled(), te::SafeSelectable<te::Plugin> (p), te::SafeSelectable<te::Track> (owner) });
+                out.push_back ({ ownerName, Signature::displayName (*p), p->getCpuUsage(), p->getWorstBlockShare(), p->isEnabled(), te::SafeSelectable<te::Plugin> (p), te::SafeSelectable<te::Track> (owner) });
             }
         };
         for (auto t : te::getAllTracks (*s.edit))
             if (! t->isMasterTrack() && t->isProcessing (true))
                 add (t->pluginList, t, t->getName());
         add (s.edit->getMasterPluginList(), s.edit->getMasterTrack(), TrackOps::masterName (s));
-        std::sort (out.begin(), out.end(), [] (auto& a, auto& b) { return a.cpu > b.cpu; });
+        std::sort (out.begin(), out.end(), [sortByWorst] (auto& a, auto& b) { return sortByWorst ? a.worst > b.worst : a.cpu > b.cpu; });
         if ((int) out.size() > maxCount) out.resize ((size_t) maxCount);
         return out;
+    }
+
+    /** Every plug-in of the session (inserts on tracks and the master), for the worst-block bookkeeping. */
+    template <typename Fn> inline void forEachPlugin (Session& s, Fn&& fn)
+    {
+        if (s.edit == nullptr) return;
+        for (auto t : te::getAllTracks (*s.edit)) for (auto p : t->pluginList.getPlugins()) fn (*p, t->isMasterTrack() ? juce::String ("Master") : t->getName());
+        for (auto p : s.edit->getMasterPluginList().getPlugins()) fn (*p, juce::String ("Master"));
+    }
+    inline void resetWorstBlocks (Session& s) { forEachPlugin (s, [] (te::Plugin& p, const juce::String&) { p.resetWorstBlock(); }); }
+
+    /** 1.85: one moment when a single audio callback took most of its time slot (or more): when, where in the song, how long the
+        callback took, and the plug-in whose own worst block in that quarter second was the longest - which may be a small part of it,
+        and then the plug-ins are NOT what took the time. */
+    struct Spike { juce::String clock; double songSeconds = 0, callbackShare = 0, pluginShare = 0, allPluginsShare = 0; juce::String plugin, track; bool playing = false; };
+    inline juce::String describe (const Spike& k)
+    {
+        return k.clock + (k.playing ? "  at " + juce::String (k.songSeconds, 1) + " s of the song" : juce::String ("  (stopped)")) + ": one audio block took " + juce::String (juce::roundToInt (100.0 * k.callbackShare)) + " % of its time slot; "
+             + (k.plugin.isNotEmpty() ? "the longest plug-in block then was " + k.plugin + " on " + k.track + " at " + juce::String (juce::roundToInt (100.0 * k.pluginShare)) + " %, all plug-ins' worst blocks together " + juce::String (juce::roundToInt (100.0 * k.allPluginsShare)) + " %"
+                                      : juce::String ("no plug-in block was timed then"))
+             + (k.callbackShare > 0.5 && k.allPluginsShare < 0.5 * k.callbackShare ? "  -> NOT the plug-ins: most of that time went elsewhere (the engine, another program, memory or the disk)" : "");
     }
 
     //==========================================================================
@@ -126,9 +147,22 @@ namespace Perf
         float load = 0, peakLoad = 0, sessionPeak = 0;
         int dropouts = 0, overloads = 0, bufferRaises = 0;
         juce::String lastEvent;
+        std::vector<Spike> spikes;                             // 1.85: the last 24 blocks that took 80 % of their slot or more
+        juce::String lastStop;                                 // when playback last went from playing to stopped, and where
+        static constexpr float spikeAt = 0.8f;
         std::function<void (const juce::String&)> onStatus;   // short status-bar text
 
-        void reset()  { dropouts = overloads = bufferRaises = 0; sessionPeak = 0; lastEvent = {}; recentEvents.clear(); }
+        void reset()  { dropouts = overloads = bufferRaises = 0; sessionPeak = 0; lastEvent = {}; recentEvents.clear(); spikes.clear(); lastStop = {}; resetWorstBlocks (session); }
+
+        /** One look (the timer calls it 4 times a second; the self-test calls it by hand): takes every plug-in's worst block since the last look and notes a spike. */
+        void noteSpike (float callbackShare, bool playing, double songSeconds)
+        {
+            Spike k; double sum = 0;
+            forEachPlugin (session, [&] (te::Plugin& p, const juce::String& track) { const double w = p.takeRecentWorstBlockShare(); sum += w; if (w > k.pluginShare) { k.pluginShare = w; k.plugin = p.getName(); k.track = track; } });
+            if (callbackShare < spikeAt) return;
+            k.clock = juce::Time::getCurrentTime().toString (false, true); k.songSeconds = songSeconds; k.callbackShare = callbackShare; k.allPluginsShare = sum; k.playing = playing;
+            spikes.push_back (k); if (spikes.size() > 24) spikes.erase (spikes.begin());
+        }
 
     private:
         Session& session;
@@ -160,6 +194,8 @@ namespace Perf
 
             if (session.edit == nullptr) return;
             auto& tc = session.edit->getTransport();
+            noteSpike (peakLoad, tc.isPlaying(), tc.getPosition().inSeconds());
+            if (wasPlaying && ! tc.isPlaying()) lastStop = juce::Time::getCurrentTime().toString (false, true) + " at " + juce::String (tc.getPosition().inSeconds(), 1) + " s of the song";
             if (stoppingForOverload && tc.isPlaying()) return;
             if (! tc.isPlaying())
             {

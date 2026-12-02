@@ -429,10 +429,10 @@ index 6859f6d83ea..5804b811391 100644
      double currentLevel = 0.0;
      float lastSamp = 0.0f;
 diff --git a/modules/tracktion_engine/plugins/tracktion_Plugin.cpp b/modules/tracktion_engine/plugins/tracktion_Plugin.cpp
-index 78b5ce99270..9533faebb7f 100644
+index 78b5ce99270..197e89ce9b3 100644
 --- a/modules/tracktion_engine/plugins/tracktion_Plugin.cpp
 +++ b/modules/tracktion_engine/plugins/tracktion_Plugin.cpp
-@@ -722,6 +722,7 @@ void Plugin::setQuickControlParameter (AutomatableParameter* param)
+@@ -722,12 +722,13 @@ void Plugin::setQuickControlParameter (AutomatableParameter* param)
  void Plugin::applyToBufferWithAutomation (const PluginRenderContext& pc)
  {
      SCOPED_REALTIME_CHECK
@@ -440,6 +440,31 @@ index 78b5ce99270..9533faebb7f 100644
  
     #if TRACKTION_ENABLE_PLUGIN_CPU_MEASUREMENT
      std::optional<ScopedCpuMeter> cpuMeter;
+ 
+     if (shouldMeasureCpuUsage())
+-        cpuMeter.emplace (cpuUsageMs, 0.2);
++        cpuMeter.emplace (cpuUsageMs, 0.2, &cpuWorstShare, &cpuRecentWorstShare, timeToCpuScale);
+    #endif
+ 
+     auto& arm = edit.getAutomationRecordManager();
+diff --git a/modules/tracktion_engine/plugins/tracktion_Plugin.h b/modules/tracktion_engine/plugins/tracktion_Plugin.h
+index 3712e3e6e85..8e769410d71 100644
+--- a/modules/tracktion_engine/plugins/tracktion_Plugin.h
++++ b/modules/tracktion_engine/plugins/tracktion_Plugin.h
+@@ -277,6 +277,13 @@ public:
+     /** Returns the proportion of the current buffer size spent processing this plugin. */
+     double getCpuUsage() const noexcept     { return juce::jlimit (0.0, 1.0, timeToCpuScale * cpuUsageMs.load()); }
+ 
++    /** Squelchmoth 1.85: the worst single block since resetWorstBlock(), as a share of the block (1.0 = it took the whole block; may exceed 1). */
++    double getWorstBlockShare() const noexcept      { return cpuWorstShare.load (std::memory_order_relaxed); }
++    void resetWorstBlock() noexcept                 { cpuWorstShare.store (0.0, std::memory_order_relaxed); cpuRecentWorstShare.store (0.0, std::memory_order_relaxed); }
++    /** The worst single block since the last call of this (for a watcher that looks a few times a second). */
++    double takeRecentWorstBlockShare() noexcept     { return cpuRecentWorstShare.exchange (0.0, std::memory_order_relaxed); }
++    std::atomic<double> cpuWorstShare { 0 }, cpuRecentWorstShare { 0 };
++
+     //==============================================================================
+     // Channel configuration & audio characteristics
+ 
 diff --git a/modules/tracktion_engine/plugins/tracktion_PluginManager.cpp b/modules/tracktion_engine/plugins/tracktion_PluginManager.cpp
 index 8b10702a9e5..c3cb5fac122 100644
 --- a/modules/tracktion_engine/plugins/tracktion_PluginManager.cpp
@@ -473,6 +498,41 @@ index 0247e72fbeb..1881d7bf622 100644
          return succeeded;
      }
  
+diff --git a/modules/tracktion_engine/utilities/tracktion_CpuMeasurement.h b/modules/tracktion_engine/utilities/tracktion_CpuMeasurement.h
+index f9d773c8c5d..bd97df32914 100644
+--- a/modules/tracktion_engine/utilities/tracktion_CpuMeasurement.h
++++ b/modules/tracktion_engine/utilities/tracktion_CpuMeasurement.h
+@@ -17,16 +17,30 @@ struct ScopedCpuMeter
+     {
+     }
+ 
++    /** Squelchmoth 1.85: also keeps the WORST single block, as a share of the block's own length (scale = 1 / ms per block),
++        in two places: one kept until it is reset, one that whoever watches may take and zero as often as it likes. */
++    ScopedCpuMeter (std::atomic<double>& valueToUpdate_, double filterAmount_, std::atomic<double>* worstShare_, std::atomic<double>* recentWorstShare_, double scale_) noexcept
++        : valueToUpdate (valueToUpdate_), filterAmount (filterAmount_), worstShare (worstShare_), recentWorstShare (recentWorstShare_), scale (scale_)
++    {
++    }
++
+     ~ScopedCpuMeter() noexcept
+     {
+         const double msTaken = juce::Time::getMillisecondCounterHiRes() - callbackStartTime;
+         const auto lastValue = valueToUpdate.load (std::memory_order_acquire);
+         valueToUpdate.store (lastValue + filterAmount * (msTaken - lastValue),
+                              std::memory_order_release);
++        if (worstShare != nullptr)
++        {
++            const double share = msTaken * scale;
++            if (share > worstShare->load (std::memory_order_relaxed)) worstShare->store (share, std::memory_order_relaxed);
++            if (recentWorstShare != nullptr && share > recentWorstShare->load (std::memory_order_relaxed)) recentWorstShare->store (share, std::memory_order_relaxed);
++        }
+     }
+ 
+ private:
+     std::atomic<double>& valueToUpdate;
++    std::atomic<double>* worstShare = nullptr; std::atomic<double>* recentWorstShare = nullptr; double scale = 0.0;
+     const double filterAmount, callbackStartTime { juce::Time::getMillisecondCounterHiRes() };
+     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopedCpuMeter)
+ };
 diff --git a/modules/tracktion_engine/utilities/tracktion_EngineBehaviour.h b/modules/tracktion_engine/utilities/tracktion_EngineBehaviour.h
 index a21ea9c0d8d..e22fc4d5cfb 100644
 --- a/modules/tracktion_engine/utilities/tracktion_EngineBehaviour.h

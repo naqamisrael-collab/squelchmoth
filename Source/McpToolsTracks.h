@@ -455,7 +455,7 @@ void registerEngineTools()
              return ToolResult::ok (o);
          });
 
-    add ("system_usage", "Window > System Usage as data: audio engine load (now / peak), overloads and interface dropouts, automatic buffer raises, memory, disk cache and the heaviest plug-ins (share of each audio buffer, with their tracks). Use it to find what to freeze or bypass when a session gets heavy.",
+    add ("system_usage", "Window > System Usage as data: audio engine load (now / peak), overloads and interface dropouts, automatic buffer raises, memory, disk cache and the heaviest plug-ins (share of each audio buffer, with their tracks). Also: playing / song_seconds; worst_single_blocks_since_reset (each plug-in's WORST single block - an average hides a plug-in that now and then takes a whole buffer); spikes (the last moments one audio block took 80 % or more of its time slot, where in the song, and whether the plug-ins account for it); playback_last_stopped. To find the cause of dropouts: reset_counters true, play, then read this again. Use it to find what to freeze or bypass when a session gets heavy.",
          R"json({"type":"object","properties":{"reset_counters":{"type":"boolean"}}})json",
          [this] (const juce::var& a)
          {
@@ -472,6 +472,12 @@ void registerEngineTools()
              set (o, "dynamic_processing_blocks_skipped", (juce::int64) ::dynamicPluginBlocksSkipped().load());
              set (o, "disk_cache_mb", juce::roundToInt (e.getAudioFileManager().cache.getBytesInUse() / (1024.0 * 1024.0)));
              juce::Array<juce::var> heavy;
+             set (o, "playing", session.edit != nullptr && session.edit->getTransport().isPlaying());
+             if (session.edit != nullptr) set (o, "song_seconds", juce::roundToInt (session.edit->getTransport().getPosition().inSeconds() * 10.0) / 10.0);
+             juce::Array<juce::var> worst;
+             for (auto& h : Perf::heaviestPlugins (session, 6, true))
+                 if (h.worst > 0.0) { auto p = obj(); set (p, "plugin", h.plugin); set (p, "track", h.track); set (p, "worst_block_percent", juce::roundToInt (h.worst * 1000.0) / 10.0); set (p, "average_percent", juce::roundToInt (h.cpu * 1000.0) / 10.0); worst.add (p); }
+             set (o, "worst_single_blocks_since_reset", worst);
              for (auto& h : Perf::heaviestPlugins (session, 10))
              {
                  auto p = obj();
