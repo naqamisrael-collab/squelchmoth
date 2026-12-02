@@ -30,8 +30,35 @@ namespace Chat
     inline juce::String vendorName (Provider p)     { return p == Provider::chatgpt ? "OpenAI" : "Anthropic"; }
     inline const char* modelPref (Provider p)      { return p == Provider::chatgpt ? "chat_model_openai" : "chat_model"; }
     inline juce::String defaultModelFor (Provider p) { return p == Provider::chatgpt ? defaultOpenAIModel : defaultModel; }
-    constexpr int maxToolRounds = 40;
+    // 1.86 (owner: "the length limits for Claude and ChatGPT replies are far too short, they should be long enough to complete
+    // full projects"): one reply is still asked for in pieces of maxOutputTokens (a size every model the app offers accepts,
+    // and short enough to arrive inside the request's time limit), but a reply that reaches that size is now CONTINUED BY
+    // ITSELF, up to maxAutoContinues times, and a job may take maxToolRounds steps before the app stops to ask.
+    constexpr int maxToolRounds = 400;
     constexpr int maxOutputTokens = 8192;
+    constexpr int maxAutoContinues = 24;
+    inline const char* continuePrompt() { return "Your last message reached the length of one reply and was cut off. Carry straight on from the exact point where it stopped: do not repeat anything already written, do not apologise or recap. If you were about to use a tool, use it now."; }
+
+    /** What the conversation becomes after a reply that was cut off at the length limit: the cut-off message keeps only its
+        text (a half-written tool call cannot be sent back, and would make the next request fail), and - when addRequest - a
+        request to carry on follows. Pure, so it can be tested. */
+    inline juce::Array<juce::var> afterCutOff (juce::Array<juce::var> msgs, bool addRequest)
+    {
+        if (! msgs.isEmpty() && msgs.getLast()["role"].toString() == "assistant")
+        {
+            juce::Array<juce::var> kept;
+            if (auto arr = msgs.getLast()["content"].getArray()) for (auto& b : *arr) if (b["type"].toString() == "text" && b["text"].toString().trim().isNotEmpty()) kept.add (b);
+            if (kept.isEmpty()) msgs.removeLast();
+            else { auto m = new juce::DynamicObject(); m->setProperty ("role", "assistant"); m->setProperty ("content", kept); msgs.set (msgs.size() - 1, juce::var (m)); }
+        }
+        if (addRequest)
+        {
+            auto t = new juce::DynamicObject(); t->setProperty ("type", "text"); t->setProperty ("text", juce::String (continuePrompt()));
+            auto m = new juce::DynamicObject(); m->setProperty ("role", "user"); m->setProperty ("content", juce::Array<juce::var> { juce::var (t) });
+            msgs.add (juce::var (m));
+        }
+        return msgs;
+    }
 
     //==========================================================================
     /** The API key, obfuscated with a per-machine pad (keeps it out of plain sight in the settings file). */
@@ -484,9 +511,10 @@ namespace Chat
                     else if (type == "tool_use") toolUses.add (b);
                 }
             const auto stopReason = res.json["stop_reason"].toString();
+            if (stopReason == "max_tokens" && carryOnAfterCutOff ("Claude")) { toolUses.clear(); return true; }      // 1.86: continued by itself
             if (stopReason != "tool_use" || toolUses.isEmpty())
             {
-                if (stopReason == "max_tokens") post ({ Event::notice, "Claude's reply reached the length limit. Say \"continue\" for the rest." });
+                if (stopReason == "max_tokens") post ({ Event::notice, "Claude's reply was continued " + juce::String (maxAutoContinues) + " times and is still not finished. Say \"continue\" for the rest." });
                 else if (stopReason == "refusal") post ({ Event::notice, "Claude declined this request." });
                 toolUses.clear();
                 finished = true;
@@ -555,14 +583,27 @@ namespace Chat
                 const juce::ScopedLock sl (lock);
                 messages.add (juce::var (m));
             }
+            if (res.json["status"].toString() == "incomplete" && res.json["incomplete_details"]["reason"].toString() == "max_output_tokens" && carryOnAfterCutOff ("ChatGPT")) { toolUses.clear(); return true; }
             if (toolUses.isEmpty())
             {
                 if (res.json["status"].toString() == "incomplete")
                     post ({ Event::notice, res.json["incomplete_details"]["reason"].toString() == "max_output_tokens"
-                                              ? juce::String ("ChatGPT's reply reached the length limit. Say \"continue\" for the rest.")
+                                              ? juce::String ("ChatGPT's reply was continued " + juce::String (maxAutoContinues) + " times and is still not finished. Say \"continue\" for the rest.")
                                               : juce::String ("ChatGPT stopped early (") + res.json["incomplete_details"]["reason"].toString() + ")." });
                 finished = true;
             }
+            return true;
+        }
+
+        int autoContinues = 0;
+        /** A reply was cut off at the length limit: tidy the conversation and ask for the rest. False when it has been done maxAutoContinues times already. */
+        bool carryOnAfterCutOff (const juce::String& who)
+        {
+            const bool more = autoContinues < maxAutoContinues;
+            { const juce::ScopedLock sl (lock); messages = afterCutOff (messages, more); }
+            if (! more) return false;
+            ++autoContinues;
+            post ({ Event::notice, who + "'s reply reached the length of one message - carrying on by itself (" + juce::String (autoContinues) + ")." });
             return true;
         }
 
@@ -576,6 +617,7 @@ namespace Chat
                 juce::Array<juce::var> toolUses;
                 const bool ok = provider == Provider::chatgpt ? openAIRound (toolUses, finishedNormally) : claudeRound (toolUses, finishedNormally);
                 if (! ok || finishedNormally) break;
+                if (toolUses.isEmpty()) continue;                 // a cut-off reply being carried on: nothing to run, ask again
                 auto results = runToolUses (toolUses);
                 const juce::ScopedLock sl (lock);
                 messages.add (results);

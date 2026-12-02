@@ -76,6 +76,21 @@ namespace SqSynth
             const double p = (phase - std::floor (phase)) * size; const int i = (int) p; const float fr = (float) (p - i);
             return tb[i] + (tb[(i + 1) & (size - 1)] - tb[i]) * fr;
         }
+        /** 1.86: the same two reads with the mip level worked out once (it depends only on the increment), for a caller that keeps it. Same numbers as read(). */
+        static inline int mipFor (double inc)   { int m = 0; double f = inc * 256.0; while (f > 1.0 && m < mips - 1) { f *= 0.5; ++m; } return m; }
+        inline float readAt (int table, int m, double phase) const
+        {
+            const float* tb = &data[(size_t) ((juce::jlimit (0, numTables - 1, table) * mips + m) * size)];
+            if (phase < 0.0 || phase >= 1.0) phase -= std::floor (phase);
+            const double p = phase * size; const int i = (int) p; const float fr = (float) (p - i);
+            return tb[i] + (tb[(i + 1) & (size - 1)] - tb[i]) * fr;
+        }
+        inline float readMorphAt (float morph, int m, double phase) const
+        {
+            const float pos = juce::jlimit (0.0f, 1.0f, morph) * (numTables - 1); const int a = (int) pos; const float fr = pos - (float) a;
+            const float va = readAt (a, m, phase);
+            return fr < 0.001f ? va : va + (readAt (a + 1, m, phase) - va) * fr;
+        }
         /** Morphs between neighbouring tables: morph 0..1 spans all eight. */
         inline float readMorph (float morph, double phase, double inc) const
         {
@@ -91,6 +106,7 @@ namespace SqSynth
         float lastTri = 0.0f;        // for the integrated-square triangle
         juce::uint32 rng = 0x9e3779b9u;
         float morph = 0.0f;          // wavetable position when the wave is Wave::table
+        double mipInc = -1.0; int mip = 0; const WaveTableBank* tables = nullptr;     // 1.86: the table's mip level, kept while the increment stays the same
 
         void reset (double ph = 0.0)   { phase = ph; lastTri = 0.0f; }
         void setFrequency (double hz, double sr)   { inc = juce::jlimit (0.0, 0.49, hz / sr); }
@@ -144,7 +160,11 @@ namespace SqSynth
                     lastTri = lastTri * 0.9995f + (float) (4.0 * inc) * sq;
                     return juce::jlimit (-1.0f, 1.0f, lastTri);
                 }
-                case Wave::table:    return WaveTableBank::get().readMorph (morph, t, dt);
+                case Wave::table:
+                {
+                    if (dt != mipInc) { mipInc = dt; mip = WaveTableBank::mipFor (dt); if (tables == nullptr) tables = &WaveTableBank::get(); }
+                    return tables->readMorphAt (morph, mip, t);
+                }
                 case Wave::noise: default: return whiteNoise();
             }
         }
@@ -484,11 +504,36 @@ namespace SqSynth
         int getActiveVoiceCount() const                  { int n = 0; for (auto& v : voices) n += v.active ? 1 : 0; return n; }
 
         /** Modulation of a parameter id by the matrix: returns the summed bipolar offset (depth units) for this voice. */
-        float modFor (const juce::String& paramID, const ModValues& mv) const
+        /** 1.86: asked for every voice many times a block, and it used to build a text object for each name it was asked about
+            (memory taken and given back on the audio thread, and text compared slot by slot). The slots in use are now read ONCE
+            per block (refreshModRoutes) and compared without taking any memory; with no slot in use it costs nothing. */
+        struct ModRoute { int src = 0; float depth = 0.0f; juce::String dest; int destIndex = -1; };
+        std::array<ModRoute, numModSlots> modRoutes; int numModRoutes = 0;
+        juce::StringArray modDestNames;                 // modDestinations(), kept from initialise so a destination can be asked for by its place in that list
+        void refreshModRoutes()
+        {
+            int n = 0;
+            for (int i = 0; i < numModSlots; ++i)
+            {
+                const int s = modSrc[i].get(); if (s == 0) continue;
+                auto& r = modRoutes[(size_t) n++]; r.src = s; r.depth = modDepth[i].get(); r.dest = modDest[i].get();
+                r.destIndex = -1; for (int d = 0; d < modDestNames.size(); ++d) if (modDestNames.getReference (d) == r.dest) { r.destIndex = d; break; }
+            }
+            numModRoutes = n;
+        }
+        /** The same sum, asked for by the destination's place in modDestinations() - no text is compared. */
+        float modForIndex (int destIndex, const ModValues& mv) const
         {
             float sum = 0.0f;
-            for (int i = 0; i < numModSlots; ++i)
-                if (modSrc[i].get() != 0 && modDest[i].get() == paramID) sum += mv.get (modSrc[i].get()) * modDepth[i].get();
+            for (int i = 0; i < numModRoutes; ++i)
+                if (modRoutes[(size_t) i].destIndex == destIndex) sum += mv.get (modRoutes[(size_t) i].src) * modRoutes[(size_t) i].depth;
+            return sum;
+        }
+        float modFor (juce::StringRef paramID, const ModValues& mv) const
+        {
+            float sum = 0.0f;
+            for (int i = 0; i < numModRoutes; ++i)
+                if (modRoutes[(size_t) i].dest == paramID) sum += mv.get (modRoutes[(size_t) i].src) * modRoutes[(size_t) i].depth;
             return sum;
         }
 
@@ -501,6 +546,8 @@ namespace SqSynth
             auto& out = *fc.destBuffer;
             const int start = fc.bufferStartSample, num = fc.bufferNumSamples;
             for (int c = 0; c < out.getNumChannels(); ++c) out.clear (c, start, num);
+            if (modDestNames.isEmpty()) modDestNames = modDestinations();          // once (initialise does it; this is for a host that renders without it)
+            refreshModRoutes();
 
             midiEvents.clearQuick();
             // an event whose time rounds to the very end of the block belongs to the first sample of the next one (rounding

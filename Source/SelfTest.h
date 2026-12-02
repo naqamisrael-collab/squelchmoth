@@ -196,11 +196,15 @@ inline int runSelfTest()
             if (! SelfTestMode::only.isEmpty() && ! SelfTestMode::only.contains (e.name)) continue;
             auto p = Signature::create (*session->edit, e); if (p == nullptr) continue;
             track->pluginList.insertPlugin (p, 0, nullptr); if (! e.presets.empty()) Signature::applyPreset (*p, e.presets.front());
+            // 1.86: SQUELCH_BENCH_PRESET=<part of a preset's name> picks that preset; SQUELCH_BENCH_NOTES=<n> holds n notes instead of 5
+            const auto wantPreset = juce::SystemStats::getEnvironmentVariable ("SQUELCH_BENCH_PRESET", {}); const int wantNotes = juce::SystemStats::getEnvironmentVariable ("SQUELCH_BENCH_NOTES", "5").getIntValue();
+            juce::String usedPreset = e.presets.empty() ? juce::String() : juce::String (e.presets.front().name);
+            if (wantPreset.isNotEmpty()) for (auto& pr : e.presets) if (juce::String (pr.name).containsIgnoreCase (wantPreset)) { Signature::applyPreset (*p, pr); usedPreset = pr.name; break; }
             p->baseClassInitialise ({ te::TimePosition(), 48000.0, 256 });
             const bool synth = juce::String (e.category) == "Instruments"; juce::AudioBuffer<float> buf (2, 256);
             auto block = [&] (size_t q, bool first)
             {
-                te::MidiMessageArray midi; if (synth && first) for (int note : { 48, 55, 60, 64, 67 }) midi.addMidiMessage (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), 0.0, {});
+                te::MidiMessageArray midi; if (synth && first) for (int k = 0; k < juce::jlimit (1, 64, wantNotes); ++k) { static const int chord[] = { 48, 55, 60, 64, 67 }; midi.addMidiMessage (juce::MidiMessage::noteOn (1, chord[k % 5] + 12 * ((k / 5) % 3) + (k / 15), (juce::uint8) 100), 0.0, {}); }
                 if (synth) buf.clear(); else { const size_t at = q % (vl.size() - 256); buf.copyFrom (0, 0, vl.data() + at, 256); buf.copyFrom (1, 0, vr.data() + at, 256); }
                 te::PluginRenderContext fc (&buf, 0, 256, &midi, 0.0, te::TimeRange (te::TimePosition::fromSeconds (q / 48000.0), te::TimePosition::fromSeconds ((q + 256) / 48000.0)), true, false, true, false);
                 { juce::ScopedNoDenormals nd; p->applyToBuffer (fc); }   // as the engine runs it (1.58)
@@ -210,7 +214,7 @@ inline int runSelfTest()
             const auto t0 = juce::Time::getHighResolutionTicks(); size_t q = 48000;
             for (; q < 48000 + 480000; q += 256) block (q, false);
             const double secs = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0), pct = 100.0 * secs / (480000.0 / 48000.0);
-            rows.push_back ({ e.name, e.category, pct }); std::cout << "  " << juce::String (pct, 2).paddedLeft (' ', 7) << " %  " << e.name << "\n" << std::flush;
+            rows.push_back ({ e.name, e.category, pct }); std::cout << "  " << juce::String (pct, 2).paddedLeft (' ', 7) << " %  " << e.name << (wantPreset.isNotEmpty() || wantNotes != 5 ? "  [" + usedPreset + ", " + juce::String (wantNotes) + " notes]" : juce::String()) << "\n" << std::flush;
             p->baseClassDeinitialise(); for (auto pl : track->pluginList.getPlugins()) pl->deleteFromParent();
         }
         std::sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b) { return a.pct > b.pct; });
@@ -850,6 +854,47 @@ inline int runSelfTest()
                 tl.clearFinished();
             }
             tl.clock = realClock;
+        }
+
+        {   // 1.86: modulation looked up once a block - the same sums as the lookup by name it replaces
+            juce::String why; auto made = session->createPluginByName ("Pollen", why); bool ok = false; juce::String detail = why;
+            if (auto* syn = dynamic_cast<SqSynth::SqPollenPlugin*> (made.get()))
+            {
+                const auto names = syn->modDestinations(); syn->modDestNames = names;
+                syn->modSourceValue (0) = (int) SqSynth::ModSource::lfo1; syn->modDestValue (0) = "cutoff"; syn->modDepthValue (0) = 0.5f;
+                syn->modSourceValue (1) = (int) SqSynth::ModSource::env2; syn->modDestValue (1) = "cutoff"; syn->modDepthValue (1) = -0.25f;
+                syn->modSourceValue (2) = (int) SqSynth::ModSource::velocity; syn->modDestValue (2) = "morph"; syn->modDepthValue (2) = 1.0f;
+                syn->modSourceValue (3) = (int) SqSynth::ModSource::none; syn->modDestValue (3) = "pitch"; syn->modDepthValue (3) = 1.0f;          // a slot with no source counts for nothing
+                syn->modSourceValue (4) = (int) SqSynth::ModSource::lfo2; syn->modDestValue (4) = "no such target"; syn->modDepthValue (4) = 1.0f;
+                syn->refreshModRoutes();
+                SqSynth::ModValues mv; mv.v[(int) SqSynth::ModSource::lfo1] = 0.8f; mv.v[(int) SqSynth::ModSource::env2] = 0.4f; mv.v[(int) SqSynth::ModSource::velocity] = 0.3f; mv.v[(int) SqSynth::ModSource::lfo2] = 0.9f;
+                ok = names.size() == 8 && syn->numModRoutes == 4;
+                for (int d = 0; d < names.size(); ++d)
+                {
+                    float byHand = 0.0f;       // the old rule, written out: every slot with a source whose target is this name
+                    for (int i = 0; i < SqSynth::numModSlots; ++i) if (syn->modSourceValue (i).get() != 0 && syn->modDestValue (i).get() == names[d]) byHand += mv.get (syn->modSourceValue (i).get()) * syn->modDepthValue (i).get();
+                    ok = ok && syn->modFor (names[d], mv) == byHand && syn->modForIndex (d, mv) == byHand;
+                }
+                ok = ok && std::abs (syn->modForIndex (1, mv) - 0.3f) < 1.0e-6f && std::abs (syn->modForIndex (7, mv) - 0.3f) < 1.0e-6f && syn->modForIndex (0, mv) == 0.0f;
+                detail = "cutoff " + juce::String (syn->modForIndex (1, mv), 3) + ", morph " + juce::String (syn->modForIndex (7, mv), 3) + ", pitch " + juce::String (syn->modForIndex (0, mv), 3);
+            }
+            check (ok, "synth modulation: the once-a-block routes give exactly the sums the by-name lookup gave, for all 8 targets (" + detail + ")");
+        }
+
+        {   // 1.86: a chat reply cut off at the length limit is tidied and continued
+            auto block = [] (const char* type, const char* text) { auto b = new juce::DynamicObject(); b->setProperty ("type", type); if (juce::String (type) == "text") b->setProperty ("text", text); else { b->setProperty ("id", "call_1"); b->setProperty ("name", "add_track"); } return juce::var (b); };
+            auto msg = [] (const char* role, juce::Array<juce::var> content) { auto m = new juce::DynamicObject(); m->setProperty ("role", role); m->setProperty ("content", content); m->setProperty ("oa_output", juce::Array<juce::var> { juce::var ("raw") }); return juce::var (m); };
+            juce::Array<juce::var> cut { msg ("user", { block ("text", "build it") }), msg ("assistant", { block ("text", "First I will"), block ("tool_use", "") }) };
+            auto next = Chat::afterCutOff (cut, true), last = Chat::afterCutOff (cut, false);
+            juce::Array<juce::var> onlyCall { msg ("user", { block ("text", "go") }), msg ("assistant", { block ("tool_use", "") }) };
+            auto next2 = Chat::afterCutOff (onlyCall, true);
+            bool ok = next.size() == 3 && next[1]["content"].getArray()->size() == 1 && next[1]["content"][0]["text"].toString() == "First I will" && next[1]["oa_output"].isVoid()
+                   && next[2]["role"].toString() == "user" && next[2]["content"][0]["text"].toString().startsWith ("Your last message reached the length")
+                   && last.size() == 2 && last[1]["content"].getArray()->size() == 1
+                   && next2.size() == 2 && next2[0]["role"].toString() == "user" && next2[1]["role"].toString() == "user"
+                   && Chat::maxToolRounds == 400 && Chat::maxAutoContinues == 24;
+            for (auto& m : next) if (auto arr = m["content"].getArray()) for (auto& b : *arr) ok = ok && b["type"].toString() != "tool_use";
+            check (ok, "chat: a reply cut off at the length limit keeps its text, loses its half-written tool call, and is followed by a request to carry on (up to 24 times, 400 steps a job)");
         }
 
         {   // 1.85: the worst single block, and spikes

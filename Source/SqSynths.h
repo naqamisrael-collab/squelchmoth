@@ -120,14 +120,15 @@ namespace SqSynth
         void prepareVoice (SubVoice& v) override
         {
             const auto& m = v.mods;
-            v.mPitch = Base::modFor ("pitch", m) * 24.0f;
-            v.mCut   = Base::modFor ("cutoff", m) + m.get ((int) ModSource::modX) * 0.5f;
-            v.mRes   = Base::modFor ("resonance", m) + m.get ((int) ModSource::modY) * 0.3f;
-            v.mPw    = Base::modFor ("pw", m) * 0.45f;
-            v.mAmp   = Base::modFor ("amp", m);
-            v.mPan   = Base::modFor ("pan", m);
-            v.mFm    = Base::modFor ("fm", m);
-            v.mMorph = Base::modFor ("morph", m);
+            // by place in modDestinations() below: pitch 0, cutoff 1, resonance 2, pw 3, amp 4, pan 5, fm 6, morph 7 (1.86: no text compared per voice)
+            v.mPitch = Base::modForIndex (0, m) * 24.0f;
+            v.mCut   = Base::modForIndex (1, m) + m.get ((int) ModSource::modX) * 0.5f;
+            v.mRes   = Base::modForIndex (2, m) + m.get ((int) ModSource::modY) * 0.3f;
+            v.mPw    = Base::modForIndex (3, m) * 0.45f;
+            v.mAmp   = Base::modForIndex (4, m);
+            v.mPan   = Base::modForIndex (5, m);
+            v.mFm    = Base::modForIndex (6, m);
+            v.mMorph = Base::modForIndex (7, m);
         }
         juce::StringArray modDestinations() const override   { return { "pitch", "cutoff", "resonance", "pw", "amp", "pan", "fm", "morph" }; }
 
