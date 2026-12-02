@@ -758,7 +758,7 @@ inline int runSelfTest()
                    "capacity arithmetic: 1 % a channel on 4 cores with 30 % kept free is 280 channels; a 35 % plug-in fits 8 times");
             call ("add_track", R"({"kind":"audio","name":"CapA"})"); call ("insert_plugin", R"({"track":"CapA","plugin":"Prism EQ"})"); call ("insert_plugin", R"({"track":"CapA","plugin":"Apex Dynamics"})");
             const int tracksBefore = session->getTracks().size();
-            auto cap = Capacity::run (*engine, session->edit.get(), 0.5);
+            auto cap = Capacity::run (*engine, session->edit.get(), 0.5, 8, 3.0);
             check (cap.stripPct > 0.0 && cap.stripPct < 60.0 && cap.tracks == Capacity::tracksFor (cap.stripPct, cap.cores) && cap.builtIn >= 2 && cap.sessionPct >= cap.stripPct * 0.5 && session->getTracks().size() == tracksBefore
                    && cap.text.contains ("Worked out, not measured") && cap.text.contains ("This session:"),
                    "capacity test: a standard channel measures " + juce::String (cap.stripPct, 2) + " % of a core here -> about " + juce::String (cap.tracks) + " channels on " + juce::String (cap.cores) + " core(s); the session's " + juce::String (cap.builtIn) + " built-in plug-ins add up to " + juce::String (cap.sessionPct, 1) + " %; the open session is untouched");
@@ -849,6 +849,18 @@ inline int runSelfTest()
                 tl.clearFinished();
             }
             tl.clock = realClock;
+        }
+
+        {   // 1.81: the capacity test's run through the engine
+            const int tracksBefore = session->getTracks().size();
+            auto one = Capacity::engineRender (*engine, 4, 2.0); auto er = Capacity::engineRun (*engine, 32, 6.0);
+            if (er.error.contains ("too close")) er = Capacity::engineRun (*engine, 48, 8.0);          // a busy machine: once more, with more to measure
+            const auto capText = Capacity::run (*engine, nullptr, 0.3, 16, 3.0);
+            check (one.error.isEmpty() && one.took > 0.0 && er.error.isEmpty() && er.took > er.tookHalf && er.tookHalf > 0.0 && er.perChannelPct > 0.0 && er.perChannelPct < 50.0 && session->getTracks().size() == tracksBefore
+                   && (capText.engine.error.isNotEmpty() || (capText.engineTracks == Capacity::tracksFor (capText.engine.perChannelPct, capText.cores) && capText.text.contains ("Through the engine") && capText.text.contains ("This is the figure to go by")))
+                   && juce::File::getSpecialLocation (juce::File::tempDirectory).findChildFiles (juce::File::findDirectories, false, "sqm_capacity_engine_*").isEmpty(),
+                   "capacity through the engine: " + juce::String (er.channels / 2) + " standard channels of " + juce::String (er.seconds, 0) + " s render in " + juce::String (er.tookHalf, 2) + " s, " + juce::String (er.channels) + " in " + juce::String (er.took, 2)
+                   + " s: each added channel costs " + juce::String (er.perChannelPct, 2) + " % of a core (plug-ins alone " + juce::String (capText.stripPct, 2) + " %); " + er.error + " the open session untouched, nothing left on disk");
         }
 
         {   // 1.73: Dynamic Transport - Play starts at the marker, not at the selection
