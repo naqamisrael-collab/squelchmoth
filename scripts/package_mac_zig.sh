@@ -67,6 +67,21 @@ PLIST
 CFX=/tmp/cfx; rm -rf "$CFX"; mkdir -p "$CFX"
 tar -xzf "$CF/cloudflared-darwin-amd64.tgz" -C "$CFX" && mv "$CFX/cloudflared" "$CFX/cf-amd64"
 tar -xzf "$CF/cloudflared-darwin-arm64.tgz" -C "$CFX" && mv "$CFX/cloudflared" "$CFX/cf-arm64"
+# GATE (1.83): the link program must start on macOS 11 (the owner's Mac is Big Sur). Version 1.56-1.82 shipped a build that
+# needed macOS 15 and no test saw it, because no test machine runs macOS 11. Read from the file's own header.
+for a in amd64 arm64; do python3 - "$CFX/cf-$a" <<'PY' || { echo "cloudflared-$a needs a newer macOS than 11 - refusing to package"; exit 1; }
+import struct, sys
+b = open(sys.argv[1], 'rb').read(); n, = struct.unpack('<I', b[16:20]); off = 32; need = None
+for _ in range(n):
+    cmd, size = struct.unpack('<II', b[off:off+8])
+    if cmd == 0x32: need = struct.unpack('<III', b[off+8:off+20])[1] >> 16
+    if cmd == 0x24: need = struct.unpack('<II', b[off+8:off+16])[0] >> 16
+    off += size
+bad = need is None or need > 11 or b'_SecTrustCopyCertificateChain' in b
+print(sys.argv[1], 'needs macOS', need, 'REFUSED' if bad else 'ok')
+sys.exit(1 if bad else 0)
+PY
+done
 for a in amd64 arm64; do cp "$CFX/cf-$a" "$CFX/cf-$a-stripped"; done   # (llvm-strip 18 leaves a layout rcodesign rejects, so cloudflared ships unstripped)
 lipo -create "$CFX/cf-amd64" "$CFX/cf-arm64" -output "$CFX/cf-universal"
 

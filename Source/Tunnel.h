@@ -115,6 +115,16 @@ private:
     //==========================================================================
     bool bundleDistrusted = false;   // set when the bundled copy failed to run: fall back to a fresh download
     bool sawCloudflaredOutput = false; // did the helper print anything that looks like cloudflared log output?
+    bool helperCannotRun = false;      // 1.83: the system refused to start the helper at all (built for a newer macOS, a missing library)
+
+public:
+    /** Is this line the operating system saying the helper program itself cannot start? (Not something the helper said.) */
+    static bool isLoaderFailure (const juce::String& line)
+    {
+        return line.startsWith ("dyld") || line.contains ("Symbol not found") || line.contains ("Library not loaded") || line.contains ("which was built for Mac OS X")
+            || line.contains ("Referenced from:") || line.contains ("Expected in:") || line.contains ("Bad CPU type") || line.contains ("cannot execute binary file");
+    }
+private:
 
     juce::File findOrInstallCloudflared()
     {
@@ -311,7 +321,8 @@ private:
                     partial = partial.fromFirstOccurrenceOf ("\n", false, false);
                     if (line.isEmpty()) continue;
                     diag (line.substring (0, 300));
-                    if (line.contains ("INF") || line.contains ("ERR") || line.contains ("WRN") || line.contains ("cloudflare")) sawCloudflaredOutput = true;
+                    if (isLoaderFailure (line)) helperCannotRun = true;                     // the system could not start it: not the helper talking (its path has "cloudflared" in it, which used to be taken for output)
+                    else if (line.contains ("INF") || line.contains ("ERR") || line.contains ("WRN") || line.contains ("cloudflare")) sawCloudflaredOutput = true;
 
                     if (url.isEmpty())
                     {
@@ -347,7 +358,7 @@ private:
 
     bool runCloudflare (int attempt)
     {
-        sawCloudflaredOutput = false;
+        sawCloudflaredOutput = false; helperCannotRun = false;
         auto exe = findOrInstallCloudflared();
         if (! exe.existsAsFile())
         {
@@ -393,14 +404,17 @@ private:
         }
         // Nothing registered. If we were running the copy bundled inside the .app and it produced no useful output
         // at all, treat the bundle as damaged: download a fresh pinned copy and try once more.
-        if (! bundleDistrusted && bundledCloudflared().existsAsFile() && ! sawCloudflaredOutput)
+        if (! bundleDistrusted && bundledCloudflared().existsAsFile() && (! sawCloudflaredOutput || helperCannotRun))
         {
             bundleDistrusted = true;
-            diag ("bundled cloudflared produced no output - fetching a fresh copy");
+            diag (helperCannotRun ? "the bundled cloudflared cannot start on this system - fetching version " + juce::String (pinnedVersion) + ", which runs on macOS 11 and later" : juce::String ("bundled cloudflared produced no output - fetching a fresh copy"));
             setState (Stage::preparing, "Bundled tunnel helper did not start - downloading a fresh copy...", {});
             return runCloudflare (0);
         }
-        setState (Stage::failed, "Cloudflare could not connect (port 7844 is probably blocked on this network). Switch to ngrok or Pinggy in Setup > Preferences > Claude - both use the normal web port 443.", {});
+        if (helperCannotRun)
+            setState (Stage::failed, "The link program (cloudflared) cannot start on this version of the system, and a replacement could not be fetched or did not start either. Switch to Pinggy in Setup > Preferences > Claude (it uses the system's own ssh, nothing to download), or ngrok.", {});
+        else
+            setState (Stage::failed, "Cloudflare could not connect (port 7844 is probably blocked on this network). Switch to ngrok or Pinggy in Setup > Preferences > Claude - both use the normal web port 443.", {});
         return false;
     }
 

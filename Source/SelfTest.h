@@ -852,6 +852,15 @@ inline int runSelfTest()
             tl.clock = realClock;
         }
 
+        {   // 1.83: the link program refused by the system (the owner's own log lines from macOS 11) is told apart from the program talking
+            const char* refused[] = { "dyld: Symbol not found: _SecTrustCopyCertificateChain", "Referenced from: /Users/user/Library/Squelchmoth/bin/cloudflared (which was built for Mac OS X 15.0)", "Expected in: /System/Library/Frameworks/Security.framework/Versions/A/Security" };
+            const char* talking[] = { "2026-12-01T05:54:01Z INF Requesting new quick Tunnel on trycloudflare.com...", "2026-12-01T05:54:02Z ERR failed to dial to edge with quic", "INF |  https://example-words.trycloudflare.com  |" };
+            bool ok = juce::String (Tunnel::pinnedVersion) == "2025.6.0";
+            for (auto* l : refused) ok = ok && Tunnel::isLoaderFailure (l);
+            for (auto* l : talking) ok = ok && ! Tunnel::isLoaderFailure (l);
+            check (ok, "link program: the system's 'cannot start it' lines are recognised (so the right version is fetched) and the program's own log lines are not mistaken for them");
+        }
+
         {   // 1.82: the diagnostic report
             call ("add_track", R"({"kind":"audio","name":"ReportTrack"})"); call ("insert_plugin", R"({"track":"ReportTrack","plugin":"Prism EQ"})");
             auto* perfObj = new juce::DynamicObject(); perfObj->setProperty ("overloads", 3); perfObj->setProperty ("peak_percent", 71);
