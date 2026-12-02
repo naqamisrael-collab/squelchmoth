@@ -38,6 +38,7 @@
 #include "Tasks.h"
 #include "RetroRecord.h"
 #include "Capacity.h"
+#include "SupportReport.h"
 #include "BounceExport.h"
 
 class MainComponent : public juce::Component,
@@ -117,6 +118,13 @@ public:
         tools.ui.mastering = [this] { return &mastering; };
         tools.ui.refresh = [this] { timeline.repaint(); mixer.repaint(); };
         tools.ui.capacityTest = [this] { return Capacity::run (session.getEngine(), session.edit.get()).text; };
+        tools.ui.supportReport = [this] (bool withCapacity, bool saveToDesktop)
+        {
+            auto report = SupportReport::text (session, tools.ui.perfStats ? tools.ui.perfStats() : juce::var(), withCapacity ? Capacity::run (session.getEngine(), session.edit.get()).text : juce::String());
+            if (! saveToDesktop) return report;
+            auto f = SupportReport::save (report);
+            return (f.existsAsFile() ? "Saved: " + f.getFullPathName() : juce::String ("Error: the report could not be written to the Desktop or Documents")) + "\n" + report;
+        };
         retro.edit = [this] { return session.edit.get(); };
         tools.ui.retroCommit = [this] (const juce::String& track) { return retrospectiveRecord (track); };
         tools.ui.menuTree = [this] { return menuTree(); };
@@ -917,6 +925,7 @@ public:
             m.addItem (75, "Quick Start Window");
             m.addItem (76, "Open Setup Guide (SETUP.md)");
             m.addItem (71, "Open Sessions Folder");
+            m.addItem (82, "Save Diagnostic Report...  (for support: the computer, engine load, every plug-in)");
             m.addSeparator();
             m.addItem (72, "Licences and Upgrades...  (" + Edition::editionName() + ")");
             m.addItem (73, Edition::isDemo() ? "Buy Squelchmoth..." : "Visit the Squelchmoth Store...");
@@ -1259,6 +1268,12 @@ public:
         else if (id == 79) openBundledDoc ("THIRD-PARTY-NOTICES.txt");
         else if (id == 80) launchUninstaller();
         else if (id == 71) session.sessionsDir.revealToUser();
+        else if (id == 82)
+        {
+            const auto said = tools.ui.supportReport (true, true); const auto first = said.upToFirstOccurrenceOf ("\n", false, false);
+            if (first.startsWith ("Saved: ")) { juce::File f (first.fromFirstOccurrenceOf ("Saved: ", false, false)); f.revealToUser(); Ui::message (juce::MessageBoxIconType::InfoIcon, "Diagnostic report saved", f.getFileName() + " is on your " + f.getParentDirectory().getFileName() + ".\n\nAttach it to your chat with Claude. It holds the computer, the audio set-up, engine load and every plug-in - no audio, no licence keys, no file paths of your recordings."); }
+            else Ui::message (juce::MessageBoxIconType::WarningIcon, "Diagnostic report", first);
+        }
         else if (id == 72) showUnlock ({});
         else if (id == 73) juce::URL (Edition::storeUrl ("CORE")).launchInDefaultBrowser();
         else if (id == 74) showShortcuts();

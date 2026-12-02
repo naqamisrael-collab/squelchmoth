@@ -143,6 +143,15 @@ void registerParityTools()
              return ToolResult::ok (said.joinIntoString (". "));
          });
 
+    add ("support_report", "The diagnostic report: the computer, the audio device and buffer, engine load and overload counts, every track with every plug-in on it (built-in or third-party, format, maker, whether it LOADED, whether it has its own window, how many controls it offers and how many you can reach, its load right now) and every scanned plug-in with the ones the scan refused. Use it first for any 'plug-in does not show / cannot be controlled / CPU overload' question. capacity true adds the track capacity test (2 s). save true also writes it to the user's Desktop (the same file as Help > Save Diagnostic Report).",
+         R"json({"type":"object","properties":{"capacity":{"type":"boolean"},"save":{"type":"boolean"}}})json",
+         [this] (const juce::var& a)
+         {
+             if (! ui.supportReport) return ToolResult::error ("Not available without the app's window");
+             auto said = ui.supportReport ((bool) a.getProperty ("capacity", false), (bool) a.getProperty ("save", false));
+             return said.startsWith ("Error") ? ToolResult::error (said) : ToolResult::ok (said);
+         });
+
     add ("task_manager", "The Task Manager: every background job (stem separation, video export, video proxies, downloads, plate casting, reference listening) with how far it is, how long it has taken and how it ended. action 'list' (default), 'stop' (id from the list, or name: part of the job's name - separations, exports, proxies and downloads can be stopped; it stops at its next safe point) or 'clear' (forget the finished ones). window true also opens the Task Manager window.",
          R"json({"type":"object","properties":{"action":{"type":"string","enum":["list","stop","clear"]},"id":{"type":"integer"},"name":{"type":"string"},"window":{"type":"boolean"}}})json",
          [this] (const juce::var& a)

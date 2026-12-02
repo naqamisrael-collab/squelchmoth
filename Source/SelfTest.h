@@ -13,6 +13,7 @@
 #include "CommandSearch.h"
 #include "RetroRecord.h"
 #include "Capacity.h"
+#include "SupportReport.h"
 #include "MixerView.h"
 #include "SqEngine111.h"
 #include "ScoreWindow.h"
@@ -849,6 +850,23 @@ inline int runSelfTest()
                 tl.clearFinished();
             }
             tl.clock = realClock;
+        }
+
+        {   // 1.82: the diagnostic report
+            call ("add_track", R"({"kind":"audio","name":"ReportTrack"})"); call ("insert_plugin", R"({"track":"ReportTrack","plugin":"Prism EQ"})");
+            auto* perfObj = new juce::DynamicObject(); perfObj->setProperty ("overloads", 3); perfObj->setProperty ("peak_percent", 71);
+            SupportReport::Counts counts; const auto rep = SupportReport::text (*session, juce::var (perfObj), "A standard channel costs X.", &counts);
+            const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_report_test"); dir.deleteRecursively(); dir.createDirectory();
+            const auto saved = SupportReport::save (rep, dir), second = SupportReport::save (rep, dir);
+            const auto key = juce::SystemStats::getEnvironmentVariable ("SQUELCH_TEST_SHORT_KEY", "no-key-set-in-this-run");
+            check (rep.contains ("COMPUTER") && rep.contains ("AUDIO") && rep.contains ("overloads: 3") && rep.contains ("peak percent: 71") && rep.contains ("\"ReportTrack\"") && rep.contains ("Prism EQ  [built-in]") && rep.contains ("load now:")
+                   && rep.contains ("CAPACITY TEST") && rep.contains ("SCANNED PLUG-INS") && rep.contains ("Refused by the scan") && counts.tracks >= 1 && counts.plugins >= 1 && counts.notLoaded == 0
+                   && ! rep.contains (key) && (session->getFile() == juce::File() || ! rep.contains (session->getFile().getParentDirectory().getFullPathName()))
+                   && saved.existsAsFile() && second.existsAsFile() && saved != second && saved.loadFileAsString().replace ("\r\n", "\n") == rep && saved.getFileName().startsWith ("Squelchmoth report "),
+                   "diagnostic report: computer, audio, the counters given, " + juce::String (counts.tracks) + " track(s) with " + juce::String (counts.plugins) + " plug-in(s) (" + juce::String (counts.thirdParty) + " third-party), " + juce::String (counts.scanned)
+                   + " scanned; no licence key and no session folder path in it; saved twice under two names (" + juce::String (rep.length()) + " characters)");
+            juce::File ("/tmp/main_report.txt").replaceWithText (rep);
+            dir.deleteRecursively(); call ("delete_track", R"({"track":"ReportTrack"})");
         }
 
         {   // 1.81: the capacity test's run through the engine
