@@ -305,10 +305,11 @@ namespace Perf
 
             for (auto* c : { &hostProc, &cpuLimit, &cache }) addAndMakeVisible (c);
             const int n = Prefs::numCpus();
+            hostProc.addItem ("Automatic  (" + juce::String (Prefs::automaticProcessors()) + " on this computer)", 1000);
             for (int i = 1; i <= n; ++i) hostProc.addItem (juce::String (i) + (i == 1 ? " processor" : " processors") + (i == n ? "  (all)" : ""), i);
-            hostProc.setSelectedId (Prefs::hostProcessors(), juce::dontSendNotification);
-            hostProc.setTooltip ("How many CPU cores Squelchmoth spreads audio processing across. More cores = more plug-ins and tracks.");
-            hostProc.onChange = [this] { Prefs::set ("pe_hostProcessors", hostProc.getSelectedId() == Prefs::numCpus() ? 0 : hostProc.getSelectedId()); applyNow (false); };
+            hostProc.setSelectedId (Prefs::hostProcessorsAutomatic() ? 1000 : Prefs::hostProcessors(), juce::dontSendNotification);
+            hostProc.setTooltip ("How many CPU threads Squelchmoth spreads audio processing across. Automatic uses one per real core, and a single one on computers with two real cores or fewer, where sharing was measured to cause dropouts.");
+            hostProc.onChange = [this] { Prefs::set ("pe_hostProcessors", hostProc.getSelectedId() == 1000 ? 0 : hostProc.getSelectedId()); applyNow (false); };
 
             for (int pct : { 50, 60, 70, 75, 80, 85, 90, 95, 99 }) cpuLimit.addItem (juce::String (pct) + " %", pct);
             cpuLimit.setSelectedId (Prefs::cpuUsageLimitPercent(), juce::dontSendNotification);
@@ -345,7 +346,7 @@ namespace Perf
                 for (auto k : { "pe_hostProcessors", "pe_cpuLimit", "pe_ignoreErrors", "pe_dynamicPlugins", "pe_lowBufferOpt", "pe_overloadProtection", "pe_elasticBackground", "pe_diskCacheSeconds" })
                     if (Prefs::file() != nullptr) Prefs::file()->removeValue (k);
                 Prefs::set ("pe_defaultsRestored", juce::Time::currentTimeMillis());
-                hostProc.setSelectedId (Prefs::hostProcessors(), juce::dontSendNotification);
+                hostProc.setSelectedId (Prefs::hostProcessorsAutomatic() ? 1000 : Prefs::hostProcessors(), juce::dontSendNotification);
                 cpuLimit.setSelectedId (Prefs::cpuUsageLimitPercent(), juce::dontSendNotification);
                 cache.setSelectedId (Prefs::diskCacheSeconds(), juce::dontSendNotification);
                 ignoreErrors.setToggleState (Prefs::ignoreErrors(), juce::dontSendNotification);

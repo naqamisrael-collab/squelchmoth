@@ -35,7 +35,7 @@ namespace SupportReport
                   << "; delay " << inst->getLatencySamples() << " samples";
         }
         else s << "  [built-in]  controls: " << p.getAutomatableParameters().size();
-        s << (p.isEnabled() ? "" : "  (bypassed)") << "  load now: " << juce::String (100.0 * p.getCpuUsage(), 1) << " %" << (p.getWorstBlockShare() > 0.0 ? ", worst single block " + juce::String (100.0 * p.getWorstBlockShare(), 0) + " %" : juce::String());
+        s << (p.isEnabled() ? "" : "  (bypassed)") << "  load now: " << juce::String (100.0 * p.getCpuUsage(), 1) << " %" << (p.getWorstBlockShare() > 0.0 ? ", worst single block " + juce::String (juce::roundToInt (100.0 * p.getWorstBlockShare())) + " %" : juce::String());
         return s;
     }
 
@@ -56,7 +56,7 @@ namespace SupportReport
               << juce::String (1000.0 * dev->getCurrentBufferSizeSamples() / juce::jmax (1.0, dev->getCurrentSampleRate()), 1) << " ms), outputs " << dev->getActiveOutputChannels().countNumberOfSetBits()
               << ", inputs " << dev->getActiveInputChannels().countNumberOfSetBits() << ", reported output delay " << dev->getOutputLatencyInSamples() << " samples\n";
         else s << "  No audio device is open.\n";
-        s << "  Cores given to audio: " << Prefs::hostProcessors() << " of " << Prefs::numCpus() << "; CPU limit " << Prefs::cpuUsageLimitPercent() << " %; dynamic plug-in processing " << (Prefs::dynamicPluginProcessing() ? "on" : "off") << "\n\n";
+        s << "  Threads given to audio: " << Prefs::hostProcessors() << (Prefs::hostProcessorsAutomatic() ? " (automatic)" : " (chosen)") << " of " << Prefs::numCpus() << " (" << Prefs::numPhysicalCpus() << " real cores)" << "; CPU limit " << Prefs::cpuUsageLimitPercent() << " %; dynamic plug-in processing " << (Prefs::dynamicPluginProcessing() ? "on" : "off") << "\n\n";
 
         s << "ENGINE LOAD (System Usage)\n";
         if (auto* o = perf.getDynamicObject()) for (auto& kv : o->getProperties())

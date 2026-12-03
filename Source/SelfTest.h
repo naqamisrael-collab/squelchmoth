@@ -2040,7 +2040,11 @@ inline int runSelfTest()
         check ((int) pe["host_engine"]["host_processors"] == 1 && (int) pe["host_engine"]["cpu_usage_limit"] == 80 && (int) pe["host_engine"]["disk_cache_seconds"] == 15,
                "Playback Engine: host processors, CPU usage limit and cache size are set");
         check (::dynamicPluginProcessingEnabled().load(), "Dynamic Plug-in Processing reaches the engine");
-        call ("playback_engine", R"({"host_processors":0,"cpu_usage_limit":95,"disk_cache_seconds":6})");
+        auto peAuto = juce::JSON::parse (call ("playback_engine", R"({"host_processors":0,"cpu_usage_limit":95,"disk_cache_seconds":6})"));
+        check (Prefs::automaticProcessorsFor (2, 4) == 1 && Prefs::automaticProcessorsFor (1, 2) == 1 && Prefs::automaticProcessorsFor (4, 8) == 4 && Prefs::automaticProcessorsFor (8, 8) == 8 && Prefs::automaticProcessorsFor (16, 4) == 4,
+               "Automatic audio threads: one on a computer with two real cores or fewer, one per real core above that, never more than the computer has");
+        check ((bool) peAuto["host_engine"]["host_processors_automatic"] && (int) peAuto["host_engine"]["host_processors"] == Prefs::automaticProcessors() && (int) peAuto["host_engine"]["cpu_real_cores"] >= 1,
+               "Playback Engine: host processors 0 means automatic, and the answer says how many that is on this computer");
         check (call ("system_usage", "{}").contains ("heaviest_plugins"), "System Usage reports the heaviest plug-ins");
 
         // crash protection: a crash report naming a plug-in switches that plug-in off; a crash while opening a session with no

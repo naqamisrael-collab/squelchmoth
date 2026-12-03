@@ -355,7 +355,7 @@ void registerTrackTools2()
 
 void registerEngineTools()
 {
-    add ("playback_engine", "Setup > Playback Engine: show or change the audio interface - device_type (CoreAudio, ASIO, ALSA...), device (name), sample_rate, buffer_size (H/W Buffer Size), input_channels / output_channels (how many interface channels Squelchmoth opens) - and the Host Engine: host_processors (CPU cores for audio, 0 = all), cpu_usage_limit (40-99 %), ignore_errors, dynamic_plugin_processing, low_buffer_optimization, overload_protection (raise the buffer automatically on repeated dropouts), elastic_background, disk_cache_seconds (6/15/30/60).",
+    add ("playback_engine", "Setup > Playback Engine: show or change the audio interface - device_type (CoreAudio, ASIO, ALSA...), device (name), sample_rate, buffer_size (H/W Buffer Size), input_channels / output_channels (how many interface channels Squelchmoth opens) - and the Host Engine: host_processors (CPU threads for audio; 0 = automatic: one per real core, a single one on computers with two real cores or fewer), cpu_usage_limit (40-99 %), ignore_errors, dynamic_plugin_processing, low_buffer_optimization, overload_protection (raise the buffer automatically on repeated dropouts), elastic_background, disk_cache_seconds (6/15/30/60).",
          R"json({"type":"object","properties":{"device_type":{"type":"string"},"device":{"type":"string"},"sample_rate":{"type":"number"},"buffer_size":{"type":"integer"},"input_channels":{"type":"integer","minimum":0,"maximum":256},"output_channels":{"type":"integer","minimum":0,"maximum":256},"host_processors":{"type":"integer","minimum":0,"maximum":128},"cpu_usage_limit":{"type":"integer","minimum":40,"maximum":99},"ignore_errors":{"type":"boolean"},"dynamic_plugin_processing":{"type":"boolean"},"low_buffer_optimization":{"type":"boolean"},"overload_protection":{"type":"boolean"},"elastic_background":{"type":"boolean"},"disk_cache_seconds":{"type":"integer","minimum":1,"maximum":60}}})json",
          [this] (const juce::var& a)
          {
@@ -403,7 +403,9 @@ void registerEngineTools()
              set (o, "available_buffer_sizes", sizes);
              auto host = obj();
              set (host, "host_processors", Prefs::hostProcessors());
+             set (host, "host_processors_automatic", Prefs::hostProcessorsAutomatic());
              set (host, "cpu_cores", Prefs::numCpus());
+             set (host, "cpu_real_cores", Prefs::numPhysicalCpus());
              set (host, "cpu_usage_limit", Prefs::cpuUsageLimitPercent());
              set (host, "ignore_errors", Prefs::ignoreErrors());
              set (host, "dynamic_plugin_processing", Prefs::dynamicPluginProcessing());
