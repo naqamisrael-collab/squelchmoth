@@ -856,6 +856,36 @@ inline int runSelfTest()
             tl.clock = realClock;
         }
 
+        {   // 1.87: voice relief - a crowded pad lets go of tails already 40 dB down; a sparse part is left alone
+            const Signature::Entry* pollen = nullptr; for (auto& e : Signature::entries()) if (juce::String (e.name) == "Pollen") pollen = &e;
+            auto run = [&] (int notes, int& afterOff, int& atSix, int& atTwelve)
+            {
+                afterOff = atSix = atTwelve = -1; if (pollen == nullptr) return;
+                auto p = Signature::create (*session->edit, *pollen); if (p == nullptr) return;
+                for (auto& pr : pollen->presets) if (juce::String (pr.name).contains ("Dark Drone")) Signature::applyPreset (*p, pr);
+                auto* syn = dynamic_cast<SqSynth::SqPollenPlugin*> (p.get()); if (syn == nullptr) return;
+                p->baseClassInitialise ({ te::TimePosition(), 48000.0, 256 });
+                juce::AudioBuffer<float> buf (2, 256);
+                for (int b = 0; b < (int) (12.5 * 48000 / 256); ++b)
+                {
+                    te::MidiMessageArray midi; const double t = b * 256 / 48000.0;
+                    if (b == 0)  for (int k = 0; k < notes; ++k) midi.addMidiMessage (juce::MidiMessage::noteOn (1, 36 + k, (juce::uint8) 100), 0.0, {});
+                    if (b == 94) for (int k = 0; k < notes; ++k) midi.addMidiMessage (juce::MidiMessage::noteOff (1, 36 + k), 0.0, {});          // let go after half a second
+                    buf.clear();
+                    te::PluginRenderContext fc (&buf, 0, 256, &midi, 0.0, te::TimeRange (te::TimePosition::fromSeconds (t), te::TimePosition::fromSeconds (t + 256 / 48000.0)), true, false, true, false);
+                    { juce::ScopedNoDenormals nd; p->applyToBuffer (fc); }
+                    if (b == 100) afterOff = syn->activeVoiceCount();
+                    if (b == (int) (6.5 * 48000 / 256)) atSix = syn->activeVoiceCount();
+                    if (b == (int) (12.4 * 48000 / 256)) atTwelve = syn->activeVoiceCount();
+                }
+                p->baseClassDeinitialise();
+            };
+            int crowdOff, crowdSix, crowdEnd, fewOff, fewSix, fewEnd; run (24, crowdOff, crowdSix, crowdEnd); run (3, fewOff, fewSix, fewEnd);
+            check (crowdOff > 16 && crowdSix > 0 && crowdSix <= 16 && fewOff > 0 && fewOff <= 16 && fewSix == fewOff && crowdEnd == 0 && fewEnd == 0,
+                   "voice relief: " + juce::String (crowdOff) + " released pad voices are down to " + juce::String (crowdSix) + " six seconds on (16 or fewer: the quietest tails were let go); a part of "
+                   + juce::String (fewOff) + " voice(s) still has all " + juce::String (fewSix) + " ringing; both are silent by 12 s");
+        }
+
         {   // 1.86: modulation looked up once a block - the same sums as the lookup by name it replaces
             juce::String why; auto made = session->createPluginByName ("Pollen", why); bool ok = false; juce::String detail = why;
             if (auto* syn = dynamic_cast<SqSynth::SqPollenPlugin*> (made.get()))

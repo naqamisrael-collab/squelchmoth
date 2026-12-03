@@ -131,6 +131,7 @@ namespace SqSynth
             v.mMorph = Base::modForIndex (7, m);
         }
         juce::StringArray modDestinations() const override   { return { "pitch", "cutoff", "resonance", "pw", "amp", "pan", "fm", "morph" }; }
+        int reliefAbove() const override   { return 16; }     // 1.87: the subtractive family's first envelope is its loudness envelope
 
         /** Master FX: tilt, chorus, delay, reverb from the common FX parameters (ids fxChorus, fxDelay, fxDelayTime, fxDelayFb, fxReverb, fxSize, width). */
         void renderMasterFx (float* l, float* r, int n, float chorusMix, float delayMix, float delayBeats, float delayFb, float reverbMix, float reverbSize, float width)

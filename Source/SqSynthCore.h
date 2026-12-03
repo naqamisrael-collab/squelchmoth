@@ -179,8 +179,9 @@ namespace SqSynth
         float level = 0.0f, a = 0.01f, d = 0.2f, s = 0.7f, r = 0.2f;
         double sr = 48000.0;
         float aCoef = 0, dCoef = 0, rCoef = 0, aTarget = 1.3f;
+        bool fastOut = false; float fastCoef = 0.01f;       // 1.87: a release hurried to about 30 ms (voice relief, see SynthPluginBase::relieveVoices)
 
-        void prepare (double rate)   { sr = rate; }
+        void prepare (double rate)   { sr = rate; fastCoef = 1.0f - std::exp (-1.0f / (float) (0.03 * sr) * 3.5f); }
         void set (float attack, float decay, float sustain, float rel)
         {
             a = juce::jmax (0.0005f, attack); d = juce::jmax (0.001f, decay); s = juce::jlimit (0.0f, 1.0f, sustain); r = juce::jmax (0.001f, rel);
@@ -189,9 +190,9 @@ namespace SqSynth
             dCoef = 1.0f - std::exp (-1.0f / (float) (d * sr) * 3.5f);
             rCoef = 1.0f - std::exp (-1.0f / (float) (r * sr) * 3.5f);
         }
-        void noteOn()    { stage = attack; }
+        void noteOn()    { stage = attack; fastOut = false; }
         void noteOff()   { if (stage != idle) stage = release; }
-        void kill()      { stage = idle; level = 0.0f; }
+        void kill()      { stage = idle; level = 0.0f; fastOut = false; }
         bool isActive() const   { return stage != idle; }
 
         inline float next()
@@ -201,7 +202,7 @@ namespace SqSynth
                 case attack:  level += (aTarget - level) * aCoef; if (level >= 1.0f) { level = 1.0f; stage = decay; } break;
                 case decay:   level += (s - level) * dCoef; if (level <= s + 0.0005f) { level = s; stage = sustain; } break;
                 case sustain: level = s; break;
-                case release: level += (0.0f - level) * rCoef; if (level <= 0.0002f) { level = 0.0f; stage = idle; } break;
+                case release: level += (0.0f - level) * (fastOut ? juce::jmax (rCoef, fastCoef) : rCoef); if (level <= 0.0002f) { level = 0.0f; stage = idle; fastOut = false; } break;
                 default: break;
             }
             return level;
@@ -548,6 +549,7 @@ namespace SqSynth
             for (int c = 0; c < out.getNumChannels(); ++c) out.clear (c, start, num);
             if (modDestNames.isEmpty()) modDestNames = modDestinations();          // once (initialise does it; this is for a host that renders without it)
             refreshModRoutes();
+            relieveVoices();
 
             midiEvents.clearQuick();
             // an event whose time rounds to the very end of the block belongs to the first sample of the next one (rounding
@@ -783,6 +785,38 @@ namespace SqSynth
             auto* steal = quietest != nullptr ? quietest : oldest;
             if (steal != nullptr) steal->kill();
             return steal;
+        }
+        /** 1.87 - voice relief (OURS). Measured on the owner's Mac: a pad with a 4 s release kept every released voice alive for
+            about 9 s (until -74 dB), so chords piled up to all 32 voices and one instrument took over half a processor core.
+            When MORE than reliefAbove voices are sounding, released voices whose level has already fallen under reliefLevel
+            (-40 dB) are hurried out over about 30 ms, quietest first, until reliefAbove are left or none qualifies. With that
+            many voices sounding, a tail 40 dB down is under everything else. A sparse part (reliefAbove voices or fewer) is
+            never touched: a single note still rings out in full. Only for instruments whose first envelope is the loudness
+            envelope (reliefAbove() > 0). Returns how many voices were hurried. */
+        virtual int reliefAbove() const   { return 0; }
+        static constexpr float reliefLevel = 0.01f;
+        int relieveVoices()
+        {
+            if constexpr (! requires (VoiceT& v) { v.env[0].fastOut; }) return 0;      // a voice type without the three envelopes: nothing to do
+            else
+            {
+            const int above = reliefAbove(); if (above <= 0) return 0;
+            int sounding = 0, n = 0; VoiceT* tails[MaxVoices];
+            for (auto& v : voices)
+            {
+                if (! v.active) continue;
+                if (v.releasing && v.env[0].fastOut) continue;                    // already on its way out: not counted as sounding
+                ++sounding;
+                if (v.releasing && v.env[0].level < reliefLevel) tails[n++] = &v;
+            }
+            int hurried = 0;
+            while (sounding > above && n > 0)
+            {
+                int q = 0; for (int i = 1; i < n; ++i) if (tails[i]->env[0].level < tails[q]->env[0].level) q = i;
+                tails[q]->env[0].fastOut = true; tails[q] = tails[--n]; --sounding; ++hurried;
+            }
+            return hurried;
+            }
         }
         int voiceCap = MaxVoices;   // an instrument may cap the polyphony below MaxVoices from the audio thread (Lantern's vintage mode) without touching the Max Voices property
     };
