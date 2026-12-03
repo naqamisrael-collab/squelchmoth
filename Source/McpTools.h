@@ -35,6 +35,8 @@
 #include "PrismSplit.h"
 #include "Frame.h"
 #include "WebAccess.h"
+#include "RefLibrary.h"
+#include "SampleTake.h"
 #include "VideoProxy.h"
 #include "VideoCuts.h"
 #include "VideoText.h"
@@ -465,6 +467,7 @@ private:
         registerVinylTools();
         registerPtImportTools();
         registerWebTools();
+        registerLibraryTools();
     }
 
     #include "McpToolsParity.h"
@@ -503,6 +506,7 @@ private:
     #include "McpToolsVinyl.h"
     #include "McpToolsPtImport.h"
 #include "McpToolsWeb.h"
+    #include "McpToolsLibrary.h"
 
     //==============================================================================
     void registerSessionTools()

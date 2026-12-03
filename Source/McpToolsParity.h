@@ -748,10 +748,10 @@ void registerParityTools()
                  { "backup", "backups" }, { "restorefrombackup", "backups" }, { "vocal", "vocalremover" }, { "vocalremove", "vocalremover" }, { "karaoke", "vocalremover" }, { "stems", "vocalremover" },
                  { "hear", "hearing" }, { "notecolours", "hearing" }, { "notecolors", "hearing" }, { "colourwheel", "hearing" }, { "colorwheel", "hearing" }, { "tuner", "hearing" }, { "roommodes", "hearing" }, { "harmonics", "hearing" },
                  { "videowindow", "video" }, { "picture", "video" }, { "viewer", "video" }, { "movie", "video" }, { "capturewindow", "capture" }, { "captures", "capture" }, { "recall", "capture" },
-                 { "taskmanager", "tasks" }, { "task", "tasks" }, { "background", "tasks" }, { "jobs", "tasks" }, { "searchcommands", "search" }, { "commandsearch", "search" }, { "commands", "search" }, { "palette", "search" }, { "midieventlist", "eventlist" }, { "events", "eventlist" }, { "eventslist", "eventlist" }, { "notelist", "eventlist" } };
+                 { "taskmanager", "tasks" }, { "task", "tasks" }, { "background", "tasks" }, { "jobs", "tasks" }, { "searchcommands", "search" }, { "commandsearch", "search" }, { "commands", "search" }, { "palette", "search" }, { "midieventlist", "eventlist" }, { "events", "eventlist" }, { "eventslist", "eventlist" }, { "notelist", "eventlist" }, { "reference", "library" }, { "referencelibrary", "library" }, { "samples", "library" }, { "mymusic", "library" } };
              if (auto it = alias.find (w); it != alias.end()) w = it->second;
              static const juce::StringArray known { "transport", "bigcounter", "memory", "cliplist", "groups", "undo", "colors", "session", "io", "engine",
-                                                    "plugins", "preferences", "welcome", "eqchart", "mastering", "usage", "snapshots", "backups", "vocalremover", "hearing", "video", "capture", "eventlist", "search", "tasks" };
+                                                    "plugins", "preferences", "welcome", "eqchart", "mastering", "usage", "snapshots", "backups", "vocalremover", "hearing", "video", "capture", "eventlist", "search", "tasks", "library" };
              if (! known.contains (w))
                  return ToolResult::error ("Unknown window '" + str (a, "window") + "'. Use one of: " + known.joinIntoString (", ")
                                            + ". (Mix / Edit / Claude are views: use show_view. MIDI editor and Beat Maker open from their clips.)");

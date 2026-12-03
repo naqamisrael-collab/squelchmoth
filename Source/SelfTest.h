@@ -14,6 +14,7 @@
 #include "RetroRecord.h"
 #include "Capacity.h"
 #include "SupportReport.h"
+#include "LibraryWindow.h"
 #include "MixerView.h"
 #include "SqEngine111.h"
 #include "ScoreWindow.h"
@@ -2032,6 +2033,220 @@ inline int runSelfTest()
         check (std::abs (mlen - 6.0) < 0.02, "Molt: a 4 s clip at ratio 1.5 renders to 6 s (" + juce::String (mlen, 3) + " s)");
         for (auto& c : cases) call ("delete_track", juce::String (R"({"track":")") + c.track + R"("})");
         tone.deleteFile();
+    }
+
+    std::cout << "\n-- 1.90: the Reference Library and sampling --\n";
+    {
+        // everything here happens in its own folder: a real library is never touched
+        auto libRoot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_selftest_lib");
+        libRoot.deleteRecursively(); libRoot.createDirectory();
+        auto music = libRoot.getChildFile ("Music"); music.createDirectory();
+        RefLib::testFolder() = libRoot.getChildFile ("Index");
+        RefLib::Index::get().reload();
+
+        // --- the arithmetic, which must be exact ---
+        { int root = 0; bool minor = false;
+          const bool a1 = RefLib::parseKey ("F#m", root, minor) && root == 6 && minor;
+          int r2 = 0; bool m2 = true; const bool a2 = RefLib::parseKey ("Bb", r2, m2) && r2 == 10 && ! m2;
+          int r3 = 0; bool m3 = false; const bool a3 = RefLib::parseKey ("c minor", r3, m3) && r3 == 0 && m3;
+          int r4 = 0; bool m4 = false; const bool a4 = ! RefLib::parseKey ("drill", r4, m4) && ! RefLib::parseKey ("bass", r4, m4) && ! RefLib::parseKey ("", r4, m4);
+          int r5 = 0; bool m5 = true; const bool a5 = RefLib::parseKey ("G major", r5, m5) && r5 == 7 && ! m5;
+          check (a1 && a2 && a3 && a4 && a5, "library: F#m, Bb, 'c minor' and 'G major' are read as keys; 'drill' and 'bass' are not"); }
+        check (SampleTake::shortestShift (0, 5) == 5 && SampleTake::shortestShift (0, 7) == -5 && SampleTake::shortestShift (11, 0) == 1 && SampleTake::shortestShift (3, 3) == 0,
+               "sampling: a key move always takes the short way round (C to G is -5, not +7)");
+        check (std::abs (RefLib::tempoDistance (70, 140)) < 0.001 && std::abs (RefLib::tempoDistance (174, 87)) < 0.001 && RefLib::tempoDistance (90, 140) > 35,
+               "library: half and double time count as the same tempo, 90 against 140 does not");
+
+        // --- a source file with known numbers: 8 bars at 90 BPM, a C minor triad, a click on every beat ---
+        const double sr = 44100.0, srcBpm = 90.0, barSec = 240.0 / srcBpm;   // 2.6667 s
+        const int srcBars = 8;
+        auto srcFile = music.getChildFile ("Test Loop 90.wav");
+        {
+            const int n = (int) std::llround (sr * barSec * srcBars);
+            juce::AudioBuffer<float> b (2, n); b.clear();
+            const double tp = juce::MathConstants<double>::twoPi;
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / sr;
+                float v = 0;
+                for (int semi : { 0, 3, 7 }) v += (float) (0.12 * std::sin (tp * (130.81 * std::pow (2.0, semi / 12.0)) * t));   // C3 minor triad
+                const double intoBeat = std::fmod (t, 60.0 / srcBpm);
+                v += (float) (0.6 * std::sin (tp * 60.0 * intoBeat) * std::exp (-intoBeat * 30.0));                              // kick on every beat
+                b.setSample (0, i, v); b.setSample (1, i, v);
+            }
+            juce::String err; check (SampleTake::writeWav (srcFile, b, sr, err), "sampling: a test source file is written (" + juce::String (n) + " samples, " + juce::String (n / sr, 2) + " s)");
+        }
+
+        // --- folders, scan, find ---
+        { juce::String err; const int found = RefLib::Index::get().addFolder (music, err);
+          check (err.isEmpty() && found == 1, "library: a folder is watched and its 1 music file counted (" + err + ")"); }
+        { juce::String err; RefLib::Index::get().addFolder (music, err);
+          check (err.contains ("already"), "library: the same folder is not added twice"); }
+        const int queued = RefLib::Scan::get().start();
+        for (int i = 0; i < 400 && RefLib::Scan::get().running(); ++i) juce::Thread::sleep (50);
+        auto measured = RefLib::Index::get().find (srcFile);
+        check (queued == 1 && measured && measured->analysed, "library: the scan measured the file in the background");
+        const double gotBpm = measured ? measured->bpm : 0.0;
+        check (measured && RefLib::tempoDistance (gotBpm, srcBpm) < 2.0 && measured->bars.size() >= 4,
+               "library: it measured " + juce::String (gotBpm, 1) + " BPM (written 90) and found " + juce::String (measured ? (int) measured->bars.size() : 0) + " bars");
+        {
+            RefLib::Query q; q.bpm = 90; auto hits = RefLib::search (RefLib::Index::get().all(), q);
+            RefLib::Query q2; q2.bpm = 155; auto none = RefLib::search (RefLib::Index::get().all(), q2);
+            RefLib::Query q3; q3.text = "test loop"; auto byName = RefLib::search (RefLib::Index::get().all(), q3);
+            RefLib::Query q4; q4.text = "nothing like this"; auto noName = RefLib::search (RefLib::Index::get().all(), q4);
+            check (hits.size() == 1 && none.empty() && byName.size() == 1 && noName.empty(), "library: find by tempo and by words, and a miss returns nothing");
+        }
+        // the index survives being written and read again
+        { RefLib::Index::get().save(); RefLib::Index::get().reload();
+          auto again = RefLib::Index::get().find (srcFile);
+          check (again && again->analysed && std::abs (again->bpm - gotBpm) < 0.001 && again->bars.size() == measured->bars.size(),
+                 "library: the measurements are kept on disk and read back unchanged"); }
+
+        // --- a hand-made entry, so the sampling arithmetic is checked exactly, whatever the listener measured ---
+        {
+            RefLib::Entry e; e.path = srcFile.getFullPathName(); e.name = srcFile.getFileNameWithoutExtension(); e.folderName = "Music";
+            e.size = srcFile.getSize(); e.modified = srcFile.getLastModificationTime().toMilliseconds();
+            e.seconds = barSec * srcBars; e.sampleRate = sr; e.channels = 2; e.analysed = true;
+            e.bpm = srcBpm; e.bpmConfidence = 1.0; e.keyRoot = 0; e.minor = true; e.keyConfidence = 1.0f; e.keyName = "C minor";
+            for (int i = 0; i <= srcBars; ++i) e.bars.push_back (i * barSec);
+            RefLib::Index::get().put (e);
+            double s0 = 0, len = 0; juce::String err;
+            const bool okBars = SampleTake::regionFromBars (e, 3, 2, s0, len, err);
+            check (okBars && std::abs (s0 - 2 * barSec) < 1.0e-9 && std::abs (len - 2 * barSec) < 1.0e-9,
+                   "sampling: bar 3 for 2 bars is " + juce::String (s0, 4) + " s to " + juce::String (s0 + len, 4) + " s (exactly two bars at 90)");
+            double x = 0, y = 0; juce::String err2;
+            check (! SampleTake::regionFromBars (e, 99, 1, x, y, err2) && err2.contains ("outside"), "sampling: a bar past the end of the file is refused");
+        }
+
+        auto out = libRoot.getChildFile ("Out"); out.createDirectory();
+        // --- 2 bars of a 90 BPM source, fitted to a 140 BPM session: the length must be exactly 2 bars at 140 ---
+        {
+            SampleTake::Request r; r.source = srcFile; r.startBar = 3; r.bars = 2; r.fitTempo = true; r.toBpm = 140.0;
+            r.destFolder = out; r.name = "fitted"; r.destRate = sr; r.normalise = true; r.peakDb = -1.0;
+            auto res = SampleTake::take (r);
+            const double want = 2 * 240.0 / 140.0;
+            check (res.ok && res.file.existsAsFile(), "sampling: a fitted sample is written (" + res.error + ")");
+            check (res.ok && std::abs (res.seconds - want) < 0.01 && res.outBars == 2,
+                   "sampling: 2 bars at 90 fitted to 140 last " + juce::String (res.seconds, 3) + " s against " + juce::String (want, 3) + " s worked out, and it says 2 bars");
+            if (res.ok)
+            {
+                juce::AudioBuffer<float> b; double rate = 0; juce::String err;
+                if (SampleTake::readRegion (res.file, 0, 0, b, rate, err))
+                {
+                    float peak = 0; for (int c = 0; c < b.getNumChannels(); ++c) peak = juce::jmax (peak, b.getMagnitude (c, 0, b.getNumSamples()));
+                    const double peakDb = juce::Decibels::gainToDecibels (peak);
+                    check (std::abs (rate - sr) < 1.0 && std::abs (peakDb + 1.0) < 0.1 && b.getNumChannels() == 2,
+                           "sampling: it is written at the session's rate, in stereo, normalised to " + juce::String (peakDb, 2) + " dBFS (asked for -1.00)");
+                }
+            }
+        }
+        // --- no fitting asked for: the length is left alone ---
+        {
+            SampleTake::Request r; r.source = srcFile; r.startSec = 0; r.lengthSec = 1.5; r.fitTempo = false; r.destFolder = out; r.name = "plain"; r.destRate = sr;
+            auto res = SampleTake::take (r);
+            check (res.ok && std::abs (res.seconds - 1.5) < 0.002 && std::abs (res.timeRatio - 1.0) < 1.0e-9,
+                   "sampling: with fit_tempo off, 1.5 s comes back as " + juce::String (res.seconds, 3) + " s, untouched");
+        }
+        // --- half time: a 70 BPM loop in a 140 BPM session is already in time ---
+        {
+            RefLib::Entry e = *RefLib::Index::get().find (srcFile); e.bpm = 70.0; RefLib::Index::get().put (e);
+            SampleTake::Request r; r.source = srcFile; r.startSec = 0; r.lengthSec = 2.0; r.fitTempo = true; r.toBpm = 140.0; r.destFolder = out; r.name = "halftime"; r.destRate = sr;
+            auto res = SampleTake::take (r);
+            check (res.ok && std::abs (res.seconds - 2.0) < 0.01, "sampling: a 70 BPM loop in a 140 BPM session is left as it is (" + juce::String (res.seconds, 3) + " s)");
+            e.bpm = srcBpm; RefLib::Index::get().put (e);
+        }
+        // --- fitting the key: C minor into F minor is +5 semitones, and the pitch really moves ---
+        {
+            SampleTake::Request r; r.source = srcFile; r.startSec = 0; r.lengthSec = 2.0; r.fitTempo = false; r.fitKey = true; r.toKeyRoot = 5; r.toMinor = true;
+            r.destFolder = out; r.name = "inFm"; r.destRate = sr; r.normalise = false;
+            auto res = SampleTake::take (r);
+            check (res.ok && std::abs (res.semitones - 5.0) < 1.0e-9 && res.outKey == "F minor",
+                   "sampling: C minor fitted to F minor is +5 semitones");
+            if (res.ok)
+            {
+                juce::AudioBuffer<float> b; double rate = 0; juce::String err;
+                if (SampleTake::readRegion (res.file, 0.4, 1.0, b, rate, err) && b.getNumSamples() > 2048)
+                {
+                    // the root was C3 (130.81 Hz); five semitones up is F3 (174.61 Hz). Count zero crossings of the low end.
+                    juce::AudioBuffer<float> lp (1, b.getNumSamples()); lp.clear();
+                    float z = 0; for (int i = 0; i < b.getNumSamples(); ++i) { z += 0.02f * (b.getSample (0, i) - z); lp.setSample (0, i, z); }
+                    int crossings = 0; for (int i = 1; i < lp.getNumSamples(); ++i) if ((lp.getSample (0, i - 1) <= 0) != (lp.getSample (0, i) <= 0)) ++crossings;
+                    const double hz = crossings / 2.0 / (lp.getNumSamples() / rate);
+                    check (hz > 150.0 && hz < 200.0, "sampling: the pitched sample's low end measures " + juce::String (hz, 1) + " Hz (C3 130.8 moved up five semitones is 174.6)");
+                }
+            }
+        }
+        // --- chopping ---
+        {
+            SampleTake::Request r; r.source = srcFile; r.startSec = 0; r.lengthSec = 4.0; r.fitTempo = false; r.destFolder = out; r.name = "chopped"; r.destRate = sr; r.chop = 4;
+            auto res = SampleTake::take (r);
+            bool allThere = res.slices.size() == 4; double total = 0;
+            for (auto& f : res.slices) { if (! f.existsAsFile()) allThere = false; juce::AudioBuffer<float> b; double rate = 0; juce::String err; if (SampleTake::readRegion (f, 0, 0, b, rate, err)) total += b.getNumSamples() / rate; }
+            check (res.ok && allThere && std::abs (total - 4.0) < 0.02, "sampling: chop 4 wrote 4 slices adding up to " + juce::String (total, 3) + " s");
+        }
+        // --- the refusals ---
+        {
+            SampleTake::Request r; r.source = libRoot.getChildFile ("no such file.wav");
+            check (! SampleTake::take (r).ok, "sampling: a file that is not there is refused");
+            SampleTake::Request r2; r2.source = srcFile; r2.startSec = 9999; r2.lengthSec = 1; r2.destFolder = out;
+            auto res2 = SampleTake::take (r2);
+            check (! res2.ok && res2.error.contains ("past the end"), "sampling: a moment past the end of the file is refused in plain words");
+        }
+        // --- one part only, through the separator (Draft: no download needed) ---
+        {
+            SampleTake::Request r; r.source = srcFile; r.startSec = 0; r.lengthSec = 3.0; r.stem = "drums"; r.studioStem = false;
+            r.fitTempo = false; r.destFolder = out; r.name = "drumsonly"; r.destRate = sr;
+            auto res = SampleTake::take (r);
+            check (res.ok && res.file.existsAsFile() && std::abs (res.seconds - 3.0) < 0.1 && res.what.contains ("drums only"),
+                   "sampling: 'drums' alone is separated out of that region and written (" + juce::String (res.seconds, 2) + " s)" + (res.ok ? "" : ": " + res.error));
+            SampleTake::Request r2 = r; r2.stem = "trumpet"; r2.name = "nope";
+            auto res2 = SampleTake::take (r2);
+            check (! res2.ok && res2.error.contains ("No part called"), "sampling: a part that does not exist is named in the refusal");
+        }
+        // --- the tools themselves ---
+        {
+            const auto st = call ("library", R"({"action":"status"})");
+            const auto fd = call ("library", R"({"action":"find","bpm":90})");
+            const auto en = call ("library", juce::String (R"({"action":"entry","path":")") + srcFile.getFullPathName().replace ("\\", "/") + R"("})");
+            const auto bad = call ("library", R"({"action":"find","key":"drill"})", false);
+            check (st.contains ("measured") && fd.contains ("Test Loop 90") && en.contains ("bars found") && bad.contains ("not a key"),
+                   "library tool: status, find, entry and a key that is not a key");
+            const auto smp = call ("sample", juce::String (R"({"path":")") + srcFile.getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"bars":2,"to":"file"})");
+            check (smp.contains ("Took") && smp.contains (".wav"), "sample tool: two bars taken and the file named (" + smp.upToFirstOccurrenceOf ("\n", false, false) + ")");
+            const auto miss = call ("sample", R"({"path":"/no/such/sample.wav"})", false);
+            check (miss.contains ("No file at"), "sample tool: a missing file is refused");
+        }
+
+        // --- the window: the same two tools, reached by mouse and key ---
+        {
+            LibraryContent win;
+            attachLibrary (win, tools, *session);
+            win.refresh();
+            win.find();
+            check (win.numShown() == 1, "library window: the measured file is listed (" + juce::String (win.numShown()) + ")");
+            { const auto nothingChosen = win.take (0);
+              check (nothingChosen.contains ("Choose a file"), "library window: taking a sample with nothing chosen says so (it said: " + nothingChosen.substring (0, 90) + ")"); }
+            win.select (0);
+            check (win.selectedPath() == srcFile.getFullPathName(), "library window: choosing a row picks that file");
+            const auto took = win.take (0);
+            check (took.contains ("Took") && took.contains ("On track"), "library window: Take puts a fitted sample on a track (" + took.upToFirstOccurrenceOf ("\n", false, false) + ")");
+            win.setStartBar (3);
+            const auto chopped = win.take (8);
+            check (chopped.contains ("chopped into"), "library window: Take and chop writes the slices too");
+            {
+                win.setSize (900, 580); win.refresh(); win.find(); win.select (0);
+                auto img = win.createComponentSnapshot (win.getLocalBounds(), true, 2.0f);
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("main_library.png"); shot.deleteFile();
+                juce::PNGImageFormat png; if (auto os = shot.createOutputStream()) png.writeImageToStream (img, *os);
+                check (img.getWidth() == 1800 && shot.existsAsFile(), "library window: it draws offscreen (picture at " + shot.getFullPathName() + ")");
+            }
+        }
+
+        RefLib::Index::get().clear();
+        RefLib::testFolder() = juce::File();
+        RefLib::Index::get().reload();
+        libRoot.deleteRecursively();
+        check (! libRoot.exists(), "library: the test left nothing behind");
     }
 
     std::cout << "\n-- 1.89: the web for the assistants --\n";
