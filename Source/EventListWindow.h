@@ -5,6 +5,7 @@
 // by the window and the self-test; every change goes through the session's undo.
 
 #include <JuceHeader.h>
+#include "WindowArt.h"
 
 namespace EventList
 {
@@ -257,7 +258,7 @@ public:
         status.setBounds (r.removeFromBottom (22)); r.removeFromTop (6);
         table.setBounds (r);
     }
-    void paint (juce::Graphics& g) override { g.fillAll (Theme::panel()); }
+    void paint (juce::Graphics& g) override { g.fillAll (Theme::panel()); WindowArt::draw (g, getLocalBounds(), "events", 0.80f); }
     bool keyPressed (const juce::KeyPress& k) override
     {
         if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) { deleteSelected(); return true; }

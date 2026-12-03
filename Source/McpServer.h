@@ -313,6 +313,9 @@ private:
         auto promise = std::make_shared<std::promise<ToolResult>>();
         auto future = promise->get_future();
 
+        if (Web::isWebTool (name))        // 1.89: waits on the network, never touches the session: its own thread, the app stays live
+            std::thread ([promise, name, args] { const auto r = Web::run (name, args); promise->set_value (r.isError ? ToolResult::error (r.text) : ToolResult::ok (r.text)); }).detach();
+        else
         juce::MessageManager::callAsync ([this, promise, name, args, who]
         {
             tools.caller = who;

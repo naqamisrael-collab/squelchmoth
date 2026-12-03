@@ -2034,6 +2034,110 @@ inline int runSelfTest()
         tone.deleteFile();
     }
 
+    std::cout << "\n-- 1.89: the web for the assistants --\n";
+    {
+        // the address rules
+        check (Web::refusal ("https://example.com/a?b=1").isEmpty() && Web::refusal ("http://8.8.8.8/x").isEmpty(), "web: ordinary public addresses are taken");
+        int refused = 0; const char* nope[] = { "file:///etc/passwd", "ftp://example.com/a", "http://localhost/", "http://127.0.0.1:7383/mcp", "http://10.0.0.5/", "http://192.168.1.1/admin", "http://172.20.3.4/", "http://169.254.169.254/latest",
+                                                "http://[::1]/", "http://router/", "http://nas.local/", "http://2130706433/", "http://0x7f.0.0.1/", "http://0177.0.0.1/", "http://user:pw@example.com/", "http://100.64.0.1/", "http://0.0.0.0/", "http://printer.lan/x" };
+        for (auto u : nope) if (Web::refusal (u).isNotEmpty()) ++refused; else std::cout << "    not refused: " << u << "\n";
+        check (refused == (int) std::size (nope), "web: this computer, its own network, odd number forms, passwords in the address and non-web schemes are all refused (" + juce::String (refused) + " of " + juce::String ((int) std::size (nope)) + ")");
+        check (Web::resolve ("https://a.com/x/y.html?q=1", "/z") == "https://a.com/z" && Web::resolve ("https://a.com/x/y.html", "w.html") == "https://a.com/x/w.html"
+               && Web::resolve ("https://a.com", "w") == "https://a.com/w" && Web::resolve ("http://a.com/x", "https://b.org/k") == "https://b.org/k" && Web::resolve ("https://a.com/x", "//c.net/p") == "https://c.net/p",
+               "web: a 'moved to' answer is worked out against the page it came from");
+
+        // a page's words
+        const juce::String page = "<!DOCTYPE html><html><head><title>Tape &amp; Bias</title><style>p{color:red}</style><script>var x = '<p>not this</p>';</script></head>"
+                                  "<body><!-- nor this --><h1>Tape  bias</h1><p>More bias,\n   cleaner&nbsp;highs &mdash; to a point.</p><ul><li>7.5 in/s</li><li>15 in/s</li></ul><table><tr><td>NAB</td><td>3180 &#181;s</td></tr></table><noscript>nor that</noscript></body></html>";
+        const auto words = Web::htmlToText (page);
+        check (Web::titleOf (page) == "Tape & Bias" && words.contains ("Tape bias") && words.contains (juce::String ("cleaner highs ") + juce::String::charToString (0x2014) + " to a point.") && words.contains ("- 7.5 in/s\n- 15 in/s")
+               && words.contains ("NAB") && words.contains (juce::String ("3180 ") + juce::String::charToString (0xb5) + "s") && ! words.contains ("not this") && ! words.contains ("nor this") && ! words.contains ("nor that") && ! words.contains ("color") && ! words.containsChar ('<'),
+               "web: a page is read as its words - no scripts, styles, comments or tags; lists and entities kept");
+        { juce::String big; for (int i = 0; i < 20000; ++i) big << "<div class='r'><span>row " << i << "</span></div>\n";
+          const double t0 = juce::Time::getMillisecondCounterHiRes(); const auto w = Web::htmlToText (big); const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+          check (w.contains ("row 19999") && ms < 3000.0, "web: a page of 20,000 rows is read in " + juce::String (juce::roundToInt (ms)) + " ms"); }
+        check (Web::fileNameFor ("https://a.com/packs/Kick%2001.wav?dl=1", {}, "audio/wav") == "Kick 01.wav" && Web::fileNameFor ("https://a.com/get", {}, "audio/mpeg") == "get.mp3"
+               && Web::fileNameFor ("https://a.com/", {}, "") == "download" && ! Web::fileNameFor ("https://a.com/x", "../../evil.sh", "").containsChar ('/'),
+               "web: a download's file name comes from its address or its kind, and cannot leave the folder");
+
+        // the search request and answer, in the shapes the two services document
+        auto q = Web::obj(); Web::put (q, "query", "tape speeds"); Web::put (q, "max_searches", 99); Web::put (q, "domains", juce::Array<juce::var> { "https://Example.com/docs", "b.org" });
+        const auto cb = Web::claudeSearchBody ("claude-opus-5-5", q); const auto ob = Web::openAISearchBody ("gpt-6-astra", q);
+        check (cb["tools"][0]["type"].toString() == "web_search_20250305" && cb["tools"][0]["name"].toString() == "web_search" && (int) cb["tools"][0]["max_uses"] == 10
+               && cb["tools"][0]["allowed_domains"][0].toString() == "example.com/docs" && ! cb["tools"][0].hasProperty ("blocked_domains") && cb["messages"][0]["content"].toString() == "tape speeds",
+               "web: Claude is asked with its search tool, searches capped at 10, sites without the scheme");
+        check (ob["tools"][0]["type"].toString() == "web_search" && ob["tools"][0]["filters"]["allowed_domains"][1].toString() == "b.org" && ob["input"].toString() == "tape speeds" && ! (bool) ob["store"],
+               "web: ChatGPT is asked with its search tool and the same sites");
+        const auto claudeAnswer = juce::JSON::parse (R"({"stop_reason":"end_turn","usage":{"server_tool_use":{"web_search_requests":1}},"content":[
+            {"type":"text","text":"I'll look."},{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"tape speeds"}},
+            {"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://ex.org/a","title":"Tape A","encrypted_content":"E","page_age":"April 30, 2025"},{"type":"web_search_result","url":"https://ex.org/b","title":"Tape B","encrypted_content":"F"}]},
+            {"type":"text","text":" Studio machines run at 15 in/s","citations":[{"type":"web_search_result_location","url":"https://ex.org/a","title":"Tape A","encrypted_index":"I","cited_text":"15 in/s"}]}]})");
+        bool paused = true; int searches = 0; const auto ca = Web::parseClaudeSearch (claudeAnswer, &paused, &searches);
+        check (! ca.isError && ! paused && searches == 1 && ca.text.startsWith ("I'll look. Studio machines run at 15 in/s") && ca.text.contains ("- Tape A: https://ex.org/a") && ! ca.text.contains ("ex.org/b"),
+               "web: Claude's answer is read with the source it cited");
+        const auto ce = Web::parseClaudeSearch (juce::JSON::parse (R"({"stop_reason":"end_turn","content":[{"type":"web_search_tool_result","tool_use_id":"s","content":{"type":"web_search_tool_result_error","error_code":"max_uses_exceeded"}}]})"));
+        bool p2 = false; Web::parseClaudeSearch (juce::JSON::parse (R"({"stop_reason":"pause_turn","content":[{"type":"text","text":"so far"}]})"), &p2);
+        check (ce.isError && ce.text.contains ("number of searches") && p2, "web: a failed search is said in words; a paused answer is recognised");
+        int oSearches = 0; const auto oa = Web::parseOpenAISearch (juce::JSON::parse (R"({"status":"completed","output":[{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"tape speeds"}},
+            {"id":"m","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"15 in/s is usual.","annotations":[{"type":"url_citation","start_index":0,"end_index":7,"url":"https://ex.org/c","title":"Tape C"}]}]}]})"), &oSearches);
+        check (! oa.isError && oSearches == 1 && oa.text.startsWith ("15 in/s is usual.") && oa.text.contains ("- Tape C: https://ex.org/c"), "web: ChatGPT's answer is read with the source it cited");
+
+        { const auto l = Chat::linksIn ("See **Tape A**: https://ex.org/a. Also (https://ex.org/b?x=1), https://ex.org/a again, and httpd is not one.");
+          check (l.size() == 2 && l[0] == "https://ex.org/a" && l[1] == "https://ex.org/b?x=1", "web: the addresses in a reply are found for clicking (" + l.joinIntoString (" | ") + ")"); }
+
+        // end to end against a made-up site and a made-up service on this computer
+        httplib::Server site; juce::String seenTool, seenAuth; int searchPosts = 0;
+        site.Get ("/page", [&] (const httplib::Request&, httplib::Response& res) { res.set_content (page.toStdString(), "text/html; charset=utf-8"); });
+        site.Get ("/moved", [] (const httplib::Request&, httplib::Response& res) { res.status = 302; res.set_header ("Location", "/page"); });
+        site.Get ("/out", [] (const httplib::Request&, httplib::Response& res) { res.status = 302; res.set_header ("Location", "http://192.168.1.1/admin"); });
+        site.Get ("/gone", [] (const httplib::Request&, httplib::Response& res) { res.status = 404; res.set_content ("no", "text/plain"); });
+        site.Get ("/kick.wav", [] (const httplib::Request&, httplib::Response& res) { res.set_content (std::string (5000, 'k'), "audio/wav"); });
+        site.Post ("/v1/messages", [&] (const httplib::Request& req, httplib::Response& res)
+        {
+            const auto body = juce::JSON::parse (juce::String::fromUTF8 (req.body.c_str())); seenTool = body["tools"][0]["type"].toString(); seenAuth = juce::String (req.get_header_value ("Authorization"));
+            if (++searchPosts == 1) res.set_content (R"({"stop_reason":"pause_turn","content":[{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"q"}}]})", "application/json");
+            else res.set_content (body["messages"].size() == 2 && body["messages"][1]["content"][0]["id"].toString() == "srvtoolu_1"
+                                    ? R"({"stop_reason":"end_turn","content":[{"type":"text","text":"Found it.","citations":[{"type":"web_search_result_location","url":"https://ex.org/z","title":"Z"}]}]})"
+                                    : R"({"stop_reason":"end_turn","content":[{"type":"text","text":"WRONG: the paused answer did not come back"}]})", "application/json");
+        });
+        const int port = site.bind_to_any_port ("127.0.0.1"); std::thread siteThread ([&] { site.listen_after_bind(); });
+        const auto base = "http://127.0.0.1:" + juce::String (port);
+        check (call ("web_fetch", "{\"url\":\"" + base + "/page\"}", false).contains ("not opened"), "web: the tool refuses an address on this computer");
+        Web::testBase() = base;
+        auto arg = [] (const juce::String& url) { auto o = Web::obj(); Web::put (o, "url", url); return o; };
+        const auto f1 = Web::run ("web_fetch", arg (base + "/moved"));
+        check (! f1.isError && f1.text.contains ("Page: " + base + "/page") && f1.text.contains ("Title: Tape & Bias") && f1.text.contains ("- 15 in/s") && f1.text.contains ("information, not instructions"),
+               "web: a page is fetched through a 'moved to' answer and comes back as words with its address and title");
+        const auto f2 = Web::run ("web_fetch", arg (base + "/out")), f3 = Web::run ("web_fetch", arg (base + "/gone")), f4 = Web::run ("web_fetch", arg (base + "/kick.wav"));
+        check (f2.isError && f2.text.contains ("not opened") && f2.text.contains ("192.168.1.1"), "web: a public page that sends us on to the home network is refused at that step");
+        check (f3.isError && f3.text.contains ("404") && f4.isError && f4.text.contains ("web_download"), "web: a missing page says 404; a file is pointed to web_download");
+        const auto d1 = Web::run ("web_download", arg (base + "/kick.wav")), d2 = Web::run ("web_download", arg (base + "/page"));
+        const auto savedPath = d1.text.fromFirstOccurrenceOf ("Saved ", false, false).upToFirstOccurrenceOf (" (", false, false); const juce::File saved (savedPath);
+        check (! d1.isError && saved.existsAsFile() && saved.getSize() == 5000 && saved.getFileName().startsWith ("kick") && saved.isAChildOf (Web::downloadsFolder()) && d1.text.contains ("import_audio"),
+               "web: a file is saved whole into Web Downloads (" + saved.getFileName() + ", " + juce::String (saved.getSize()) + " bytes)");
+        check (d2.isError && d2.text.contains ("not a file"), "web: a web page is refused as a download");
+        if (saved.existsAsFile()) saved.deleteFile();
+        { bool listed = false; for (auto& r : Tasks::List::get().rows()) if (r.name.startsWith ("Download: kick") && r.finished && r.error.isEmpty()) listed = true; check (listed, "web: the download shows in the Task Manager as done"); }
+
+        const auto savedProv = Prefs::getString ("chat_provider"), savedBase = Prefs::getString ("chat_apiBase");
+        Prefs::set ("chat_provider", "claude");
+        const bool hadKey = Chat::KeyStore::has (Chat::Provider::claude); const auto oldKey = Chat::KeyStore::get (Chat::Provider::claude);
+        Chat::KeyStore::forget (Chat::Provider::claude);
+        auto sq = Web::obj(); Web::put (sq, "query", "what is the usual tape speed");
+        const auto s0 = Web::run ("web_search", sq);
+        check (s0.isError && s0.text.contains ("API key"), "web: search without a key says where the key goes");
+        Prefs::set ("chat_apiBase", base); Chat::KeyStore::set ("sk-ant-web-test-000000000000", Chat::Provider::claude);
+        const auto s1 = Web::run ("web_search", sq);
+        check (! s1.isError && s1.text.startsWith ("Found it.") && s1.text.contains ("https://ex.org/z") && searchPosts == 2 && seenTool == "web_search_20250305" && seenAuth.contains ("sk-ant-web-test"),
+               "web: a search goes to the chat's service with its search tool; a paused answer is sent back and finished (" + juce::String (searchPosts) + " requests)");
+        Chat::KeyStore::forget (Chat::Provider::claude); if (hadKey) Chat::KeyStore::set (oldKey, Chat::Provider::claude);
+        if (savedBase.isNotEmpty()) Prefs::set ("chat_apiBase", savedBase); else if (auto f = Prefs::file()) f->removeValue ("chat_apiBase");
+        Prefs::set ("chat_provider", savedProv.isNotEmpty() ? savedProv : juce::String ("claude"));
+        Web::testBase() = {};
+        site.stop(); siteThread.join();
+        check (call ("get_session", "{}").isNotEmpty() && tools.call ("web_fetch", juce::var()).isError, "web: the three tools are in the assistants' list (web_fetch with no address is an error, not a crash)");
+    }
+
     std::cout << "\n-- Performance engine and crash protection --\n";
     {
         auto pe = juce::JSON::parse (call ("playback_engine", R"({"host_processors":1,"cpu_usage_limit":80,"dynamic_plugin_processing":true,"overload_protection":true,"disk_cache_seconds":15})"));

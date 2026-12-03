@@ -34,6 +34,7 @@
 #include "BeatArchitect.h"
 #include "PrismSplit.h"
 #include "Frame.h"
+#include "WebAccess.h"
 #include "VideoProxy.h"
 #include "VideoCuts.h"
 #include "VideoText.h"
@@ -116,7 +117,7 @@ public:
         for (auto& t : tools)
             if (t.name == name)
             {
-                if (session.edit == nullptr && name != "new_session" && name != "open_session" && name != "list_sessions")
+                if (session.edit == nullptr && name != "new_session" && name != "open_session" && name != "list_sessions" && ! Web::isWebTool (name))
                     return ToolResult::error ("No session is open. Call new_session or open_session first.");
                 // Editions (1.9): the Demo has the basics; these whole features are part of Squelchmoth
                 if (Edition::isDemo())
@@ -463,6 +464,7 @@ private:
         registerCaptureTools();
         registerVinylTools();
         registerPtImportTools();
+        registerWebTools();
     }
 
     #include "McpToolsParity.h"
@@ -500,6 +502,7 @@ private:
     #include "McpToolsCapture.h"
     #include "McpToolsVinyl.h"
     #include "McpToolsPtImport.h"
+#include "McpToolsWeb.h"
 
     //==============================================================================
     void registerSessionTools()

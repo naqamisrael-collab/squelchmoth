@@ -4,6 +4,7 @@
 
 #include "Session.h"
 #include "Console.h"
+#include "WindowArt.h"
 #include "PrismSplit.h"
 #include "Frame.h"
 #include "ReferenceListener.h"
@@ -109,7 +110,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         namespace L = Console::Look;
-        g.setGradientFill (juce::ColourGradient (L::bodyTop(), 0.0f, 0.0f, L::bodyBot(), 0.0f, (float) getHeight(), false)); g.fillAll();
+        g.setGradientFill (juce::ColourGradient (L::bodyTop(), 0.0f, 0.0f, L::bodyBot(), 0.0f, (float) getHeight(), false)); g.fillAll(); WindowArt::draw (g, getLocalBounds(), "split", 0.76f);
         g.setColour (L::text()); g.setFont (L::caps (15.0f));
         g.drawText ("VOCAL REMOVER", header.withTrimmedLeft (18), juce::Justification::centredLeft);
         if (keyTempo.isNotEmpty()) { g.setColour (L::cyan()); g.setFont (L::caps (12.5f)); g.drawText (keyTempo, header.withTrimmedLeft (176).withWidth (230), juce::Justification::centredLeft); }

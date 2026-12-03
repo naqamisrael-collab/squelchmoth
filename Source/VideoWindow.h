@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "Console.h"
+#include "WindowArt.h"
 #include "Frame.h"
 #include "VideoProxy.h"
 #include "VideoCuts.h"
@@ -336,7 +337,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         namespace L = Console::Look;
-        g.setGradientFill (juce::ColourGradient (L::bodyTop(), 0.0f, 0.0f, L::bodyBot(), 0.0f, (float) getHeight(), false)); g.fillAll();
+        g.setGradientFill (juce::ColourGradient (L::bodyTop(), 0.0f, 0.0f, L::bodyBot(), 0.0f, (float) getHeight(), false)); g.fillAll(); WindowArt::draw (g, getLocalBounds(), "video", 0.76f);
         g.setColour (L::text()); g.setFont (L::caps (15.0f)); g.drawText ("VIDEO", header.withTrimmedLeft (18), juce::Justification::centredLeft);
         const auto& in = player.facts();
         g.setColour (L::dim()); g.setFont (Theme::font (12.0f));

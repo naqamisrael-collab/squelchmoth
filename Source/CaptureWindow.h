@@ -6,6 +6,7 @@
 
 #include <JuceHeader.h>
 #include "CaptureStore.h"
+#include "WindowArt.h"
 
 class CaptureContent : public juce::Component
 {
@@ -58,7 +59,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (juce::Colour (0xff15161b)); g.setColour (Theme::text()); g.setFont (Theme::font (15.0f)); g.drawText ("Capture - measure a unit, keep a model of it", 16, 10, getWidth() - 32, 22, juce::Justification::centredLeft);
+        g.fillAll (juce::Colour (0xff15161b)); WindowArt::draw (g, getLocalBounds(), "capture", 0.78f); g.setColour (Theme::text()); g.setFont (Theme::font (15.0f)); g.drawText ("Capture - measure a unit, keep a model of it", 16, 10, getWidth() - 32, 22, juce::Justification::centredLeft);
         g.setColour (Theme::dim()); g.setFont (Theme::font (11.5f));
         g.drawFittedText ("1  Add the sweep, play that track through the unit and record it back onto another track from 0 s (or put plug-ins on the sweep track).   2  Pick the track that holds the result, name it, fit.   3  Put it on a track - Voltage Capture plays it.",
                           16, 34, getWidth() - 32, 30, juce::Justification::topLeft, 2);

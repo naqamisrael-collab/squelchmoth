@@ -4,6 +4,7 @@
 // path runner (menu_command), so anything found here is done exactly as its menu item would do it.
 
 #include <JuceHeader.h>
+#include "WindowArt.h"
 
 namespace CommandSearch
 {
@@ -85,7 +86,7 @@ public:
         status.setBounds (r.removeFromBottom (22));
         list.setBounds (r);
     }
-    void paint (juce::Graphics& g) override { g.fillAll (Theme::panel()); }
+    void paint (juce::Graphics& g) override { g.fillAll (Theme::panel()); WindowArt::draw (g, getLocalBounds(), "search", 0.80f); }
 
 private:
     void refresh()

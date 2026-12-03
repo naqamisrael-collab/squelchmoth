@@ -6,6 +6,7 @@
 
 #include <JuceHeader.h>
 #include "Console.h"
+#include "WindowArt.h"
 #include "SqHearing.h"
 
 class HearingContent : public juce::Component
@@ -94,7 +95,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         namespace L = Console::Look;
-        g.setGradientFill (juce::ColourGradient (L::bodyTop(), 0.0f, 0.0f, L::bodyBot(), 0.0f, (float) getHeight(), false)); g.fillAll();
+        g.setGradientFill (juce::ColourGradient (L::bodyTop(), 0.0f, 0.0f, L::bodyBot(), 0.0f, (float) getHeight(), false)); g.fillAll(); WindowArt::draw (g, getLocalBounds(), "hearing", 0.76f);
         g.setColour (L::text()); g.setFont (L::caps (15.0f));
         g.drawText ("HEARING", header.withTrimmedLeft (18), juce::Justification::centredLeft);
         g.setColour (L::dim()); g.setFont (Theme::font (12.0f));

@@ -8,6 +8,9 @@
 
 #include <JuceHeader.h>
 #include "Theme.h"
+#if ! SQ_TASKS_NO_UI
+ #include "WindowArt.h"
+#endif
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -179,16 +182,16 @@ public:
     }
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (Theme::panel());
+        g.fillAll (Theme::panel()); WindowArt::draw (g, getLocalBounds(), "tasks", rows.empty() ? 0.55f : 0.74f);
         auto area = getLocalBounds().reduced (8).withTrimmedBottom (32);
-        if (rows.empty()) { g.setColour (Theme::text().withAlpha (0.5f)); g.setFont (Theme::font (13.0f)); g.drawFittedText ("Separations, video exports, proxies, downloads and plate casts show here while they run.", area, juce::Justification::centred, 2); return; }
+        if (rows.empty()) { g.setColour (Theme::text().withAlpha (0.85f)); g.setFont (Theme::font (13.0f)); g.drawFittedText ("Separations, video exports, proxies, downloads and plate casts show here while they run.", area, juce::Justification::centred, 2); return; }
         const int rowH = 38; int y = area.getY(), index = -1;
         for (auto& r : rows)
         {
             ++index;
             if (y + rowH > area.getBottom()) break;
             juce::Rectangle<int> row (area.getX(), y, area.getWidth(), rowH - 4);
-            g.setColour (Theme::panel2()); g.fillRoundedRectangle (row.toFloat(), 4.0f);
+            g.setColour (Theme::panel2().withAlpha (0.88f)); g.fillRoundedRectangle (row.toFloat(), 4.0f);
             const bool failed = r.finished && r.error.isNotEmpty();
             if (! r.finished || failed)
             {
