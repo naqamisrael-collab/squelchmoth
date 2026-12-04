@@ -71,6 +71,7 @@ public:
         fill (engine.p); engine.prepare (sr, juce::jmax (64, info.blockSizeSamples));
         probe.prepare (sr, 64); probeReady = true;
         loud.prepare (sr); lastLatency = engine.latency(); tpMax = -100;
+        prepareIdleGate (sr);
     }
     void deinitialise() override {}
     void reset() override { engine.reset(); }
@@ -84,6 +85,7 @@ public:
         auto& b = *fc.destBuffer; const int nch = juce::jmin (2, b.getNumChannels()), n = fc.bufferNumSamples, s0 = fc.bufferStartSample;
         if (nch <= 0) return;
         float* ch[2] = { b.getWritePointer (0, s0), b.getWritePointer (nch > 1 ? 1 : 0, s0) };
+        if (idleGate.skip (b, s0, n, nch, 3.0)) { levelIn = 0; levelOut = 0; grNow = 0; return; }                       // 1.92: silence costs nothing
         float inPk = 0; for (int c = 0; c < nch; ++c) inPk = juce::jmax (inPk, b.getMagnitude (c, s0, n));
         engine.process (ch, nch, n);
         for (int s = 0; s < n; ++s) loud.process (ch[0][s], nch > 1 ? ch[1][s] : ch[0][s]);
@@ -96,6 +98,7 @@ public:
         histOut[(size_t) (w & (histLen - 1))] = (float) SqSummit::gainToDb (outPk);
         histGr[(size_t) (w & (histLen - 1))] = engine.meterGrDb;
         histW = w + 1;
+        idleGate.afterWork (b, s0, n, nch);
     }
     void resetMeters() { loud.reset(); tpMax = -100; }
 

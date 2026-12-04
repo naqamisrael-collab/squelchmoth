@@ -14,6 +14,7 @@
 //  Bucket Brigade  analog bucket-brigade delay with drive, filtered feedback and modulation
 
 #include "SqApexDsp.h"
+#include "SqIdle.h"
 #include "SqVocalDsp.h"
 #include "SqInstruments.h"
 
@@ -33,6 +34,11 @@ public:
         for (auto ap : getAutomatableParameters()) ap->updateFromAttachedValue();
     }
     std::atomic<float> levelIn { 0 }, levelOut { 0 }, activity { 0 };
+    SqIdle::Gate idleGate;                       // 1.92: stop working on silence (SqIdle.h)
+    /** Call from initialise(). The gate stops the plug-in WORKING on silence; it never touches its state, because
+        state is what makes waking seamless - clearing a limiter's lookahead let the next transient through 6 dB hot
+        (found by the preset audit, 1.92). Only the meters are zeroed. */
+    void prepareIdleGate (double sampleRate) { idleGate.prepare (sampleRate); idleGate.onIdle = [this] { levelIn = 0; levelOut = 0; }; }
 protected:
     double sr = 48000;
     static float tempoSyncedMs (te::Edit& e, int idx, float freeMs)

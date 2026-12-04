@@ -7,6 +7,7 @@
 // Every instance is its own machine: its transport wanders its own way, and its two tracks differ a little.
 
 #include <JuceHeader.h>
+#include "SqIdle.h"
 #include "SqTape.h"
 #include "SqTube.h"
 #include "SqVoltage.h"
@@ -16,6 +17,7 @@ namespace te = tracktion;
 class SqVoltageTapePlugin : public te::Plugin
 {
 public:
+    SqIdle::Gate idleGate;                       // 1.92: no work on silence
     SqVoltageTapePlugin (te::PluginCreationInfo info) : te::Plugin (info)
     {
         auto um = getUndoManager();
@@ -122,6 +124,7 @@ public:
         for (int q = 0; q < 3; ++q) transport[q].prepare (sampleRate * SqVoltagePlugin::factorFor (q), unit.get());
         late.assign (16, 0.0);
         refresh();
+        idleGate.prepare (sampleRate);      // no onIdle: the dry delay line and the tape state are kept, so waking is seamless
     }
     void deinitialise() override {}
     void reset() override { for (auto& c : chan) { std::fill (c.dry.begin(), c.dry.end(), 0.0f); for (auto& o : c.os) o.reset(); for (auto& t : c.tape) t.reset(); } }
@@ -132,6 +135,8 @@ public:
         SCOPED_REALTIME_CHECK
         refresh();
         auto& buf = *fc.destBuffer; const int nch = juce::jmin (2, buf.getNumChannels()), q = juce::jlimit (0, 2, juce::roundToInt (quality->getCurrentValue())), factor = SqVoltagePlugin::factorFor (q);
+        // 1.92: a tape machine at rest still solves its circuit every sample - on silence it stops (SqIdle.h)
+        if (idleGate.skip (buf, fc.bufferStartSample, fc.bufferNumSamples, nch, 1.0)) return;
         transport[q].set ((double) wow->getCurrentValue() / 100.0, (double) flutter->getCurrentValue() / 100.0);
         const float outGain = std::pow (10.0f, output->getCurrentValue() / 20.0f), wet = juce::jlimit (0.0f, 1.0f, mix->getCurrentValue() / 100.0f);
         for (int i = 0; i < fc.bufferNumSamples; ++i)
@@ -145,6 +150,7 @@ public:
                 d[i] = (delayed + wet * ((float) v - delayed)) * outGain;
             }
         }
+        idleGate.afterWork (buf, fc.bufferStartSample, fc.bufferNumSamples, nch);
     }
 
     void restorePluginStateFromValueTree (const juce::ValueTree& v) override

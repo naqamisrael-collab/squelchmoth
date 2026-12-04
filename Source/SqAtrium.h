@@ -64,6 +64,7 @@ public:
         sr = info.sampleRate > 0 ? info.sampleRate : 48000.0;
         fill (engine.p); engine.prepare (sr, juce::jmax (64, info.blockSizeSamples));
         { const juce::ScopedLock sl (faceLock); fill (face.p); face.prepare (sr, 64); }
+        prepareIdleGate (sr);
     }
     void deinitialise() override {}
     void reset() override { engine.reset(); }
@@ -76,6 +77,7 @@ public:
         fill (engine.p);
         auto& b = *fc.destBuffer; const int nch = juce::jmin (2, b.getNumChannels()), n = fc.bufferNumSamples, s0 = fc.bufferStartSample;
         if (nch <= 0) return;
+        if (idleGate.skip (b, s0, n, nch, (double) bank[decay] + 1.5)) { levelIn = 0; levelOut = 0; return; }           // 1.92: silence costs nothing
         float* ch[2] = { b.getWritePointer (0, s0), b.getWritePointer (nch > 1 ? 1 : 0, s0) };
         { float pk = 0; for (int c = 0; c < nch; ++c) pk = juce::jmax (pk, b.getMagnitude (c, s0, n)); levelIn = pk; }   // the face's IN meter
         engine.process (ch, nch, n);
@@ -86,6 +88,7 @@ public:
         histDuck[(size_t) (w & (histLen - 1))] = engine.meterDuckDb;
         histW = w + 1;
         duckNow = engine.meterDuckDb;
+        idleGate.afterWork (b, s0, n, nch);
     }
 
     /** The predelay actually used (ms): the knob, or the synced division at the current tempo. */

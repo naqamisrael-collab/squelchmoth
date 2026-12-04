@@ -2035,6 +2035,77 @@ inline int runSelfTest()
         tone.deleteFile();
     }
 
+    std::cout << "\n-- 1.92: the heavy plug-ins stop working on silence --\n";
+    {
+        // Measured on the owner's Mac with NOTHING PLAYING: Voltage Tape took 15.9 % of every buffer, Summit Limiter
+        // 14.7 %, Maw Lite 5.6 %, Atrium Verb 5.4 %. Each is fed a second of sound, then silence; the test watches how
+        // long the output takes to die and what the silence costs.
+        call ("new_session", R"({"name":"Idle Test"})");
+        const double sr = 48000.0; const int block = 256;
+        struct Case { const char* type; const char* name; double tailAllowed; };
+        const Case cases[] = { { "sqmVoltageTape", "Voltage Tape", 3.0 }, { "sqmSummitLim", "Summit Limiter", 4.5 },
+                               { "sqmMawLite", "Maw Lite", 4.0 }, { "sqmAtriumVerb", "Atrium Verb", 6.0 } };
+        for (auto& c : cases)
+        {
+            auto pp = engine->getPluginManager().createNewPlugin (*session->edit, juce::String (c.type), {});
+            if (pp == nullptr) { check (false, juce::String ("idle: ") + c.name + " could not be created"); continue; }
+            pp->baseClassInitialise ({ te::TimePosition(), sr, block });
+            juce::AudioBuffer<float> buf (2, block); te::MidiMessageArray midi;
+            juce::Random rnd (11); double editTime = 0;
+
+            auto oneBlock = [&] (bool withSound) -> double
+            {
+                buf.clear();
+                if (withSound)
+                    for (int ch = 0; ch < 2; ++ch)
+                        for (int i = 0; i < block; ++i) buf.setSample (ch, i, 0.25f * (rnd.nextFloat() * 2.0f - 1.0f));
+                midi.clear();
+                te::PluginRenderContext fc (&buf, 0, block, &midi, 0.0,
+                                            te::TimeRange (te::TimePosition::fromSeconds (editTime), te::TimePosition::fromSeconds (editTime + block / sr)),
+                                            true, false, true, false);
+                pp->applyToBuffer (fc);
+                editTime += block / sr;
+                return (double) juce::jmax (buf.getMagnitude (0, 0, block), buf.getMagnitude (1, 0, block));
+            };
+            auto seconds = [&] (bool withSound, int blocks)
+            {
+                const double t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int i = 0; i < blocks; ++i) oneBlock (withSound);
+                return (juce::Time::getMillisecondCounterHiRes() - t0) * 0.001;
+            };
+            const int perSecond = (int) (sr / block);
+
+            // a second of sound, then wait for the output to die
+            const double loudSeconds = seconds (true, perSecond);
+            int blocksToIdle = -1;
+            for (int i = 0; i < (int) (c.tailAllowed * perSecond) && blocksToIdle < 0; ++i)
+                if (oneBlock (false) == 0.0) blocksToIdle = i + 1;
+            const double secondsToIdle = blocksToIdle < 0 ? -1.0 : blocksToIdle * (double) block / sr;
+            check (blocksToIdle >= 0, juce::String ("idle: ") + c.name + " writes exact zeros "
+                   + (blocksToIdle < 0 ? "NEVER (still not silent after " + juce::String (c.tailAllowed, 1) + " s)"
+                                       : juce::String (secondsToIdle, 2) + " s after the sound stops"));
+
+            // what silence costs ONCE IT HAS SETTLED, against a second of sound: keep feeding silence to the end of
+            // the time the plug-in is allowed, then measure the next second
+            for (int i = blocksToIdle < 0 ? 0 : blocksToIdle; i < (int) (c.tailAllowed * perSecond); ++i) oneBlock (false);
+            const double quietSeconds = seconds (false, perSecond);
+            const double share = loudSeconds > 0 ? quietSeconds / loudSeconds : 1.0;
+            check (share < 0.25, juce::String ("idle: ") + c.name + " costs " + juce::String (share * 100.0, 1)
+                   + " % of its working time while silent (" + juce::String (quietSeconds * 1000.0, 1) + " ms against "
+                   + juce::String (loudSeconds * 1000.0, 1) + " ms a second)");
+
+            // and it wakes on the first sound - allowing it exactly the delay it declares to the host and no more
+            // (Voltage Tape's dry delay line and Summit Limiter's lookahead are real latency, not a slow wake)
+            const int latencyBlocks = (int) std::ceil (pp->getLatencySeconds() * sr / block);
+            double woke = 0;
+            for (int i = 0; i <= latencyBlocks; ++i) woke = juce::jmax (woke, oneBlock (true));
+            check (woke > 0.01, juce::String ("idle: ") + c.name + " wakes within the delay it declares ("
+                   + juce::String (pp->getLatencySeconds() * 1000.0, 1) + " ms, " + juce::String (latencyBlocks + 1) + " block(s), out at "
+                   + juce::String (juce::Decibels::gainToDecibels (juce::jmax (1.0e-9, woke)), 1) + " dBFS)");
+            pp->baseClassDeinitialise();
+        }
+    }
+
     std::cout << "\n-- 1.91: the Safety Net (work going missing) --\n";
     {
         auto& net = Guard::net();

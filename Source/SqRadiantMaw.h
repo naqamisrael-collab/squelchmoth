@@ -46,7 +46,7 @@ public:
     juce::CachedValue<int> arch, oversample, ms; juce::CachedValue<bool> mic, noisy;
     void resetProps (juce::UndoManager* um) override { arch.setValue (0, um); mic.setValue (false, um); noisy.setValue (false, um); oversample.setValue (2, um); ms.setValue (0, um); }
     double getLatencySeconds() override { return proc.latencySamples() / juce::jmax (1.0, sr); }
-    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate > 0 ? info.sampleRate : 48000.0; read (true); proc.prepare (sr, juce::jmax (64, info.blockSizeSamples)); }
+    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate > 0 ? info.sampleRate : 48000.0; read (true); proc.prepare (sr, juce::jmax (64, info.blockSizeSamples)); prepareIdleGate (sr); }
     void deinitialise() override {}
     void reset() override { proc.reset(); }
     void applyToBuffer (const te::PluginRenderContext& fc) override
@@ -97,7 +97,7 @@ public:
     juce::CachedValue<bool> bias, noisy;
     void resetProps (juce::UndoManager* um) override { bias.setValue (false, um); noisy.setValue (false, um); }
     double getLatencySeconds() override { return proc.latencySamples() / juce::jmax (1.0, sr); }
-    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate > 0 ? info.sampleRate : 48000.0; read (true); proc.prepare (sr, juce::jmax (64, info.blockSizeSamples)); }
+    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate > 0 ? info.sampleRate : 48000.0; read (true); proc.prepare (sr, juce::jmax (64, info.blockSizeSamples)); prepareIdleGate (sr); }
     void deinitialise() override {}
     void reset() override { proc.reset(); }
     void applyToBuffer (const te::PluginRenderContext& fc) override
@@ -131,6 +131,8 @@ public:
     explicit SqMawBase (te::PluginCreationInfo info) : SqColourBase (info) {}
     double getLatencySeconds() override { return proc.latencySamples() / juce::jmax (1.0, sr); }
     Maw::Processor proc; std::atomic<float> grDb { 0 };
+    /** How long after the last sound there could still be something real to hear: the release, and a little. */
+    virtual double idleTailSeconds() { return 2.0; }
 protected:
     void run (const te::PluginRenderContext& fc, bool keyNow)
     {
@@ -142,7 +144,10 @@ protected:
         const float* key[2] = { nullptr, nullptr };
         const bool haveKey = keyNow && b.getNumChannels() > 2;
         if (haveKey) { key[0] = b.getReadPointer (2, s0); key[1] = b.getReadPointer (b.getNumChannels() > 3 ? 3 : 2, s0); }
+        // 1.92: a sidechain key is still audio coming in, so the gate only looks at the main channels when there is none
+        if (! haveKey && idleGate.skip (b, s0, n, nch, idleTailSeconds())) { levelIn = 0; levelOut = 0; grDb = 0; return; }
         levelIn = b.getMagnitude (0, s0, n); proc.process (ch, nch, haveKey ? key : nullptr, n); levelOut = b.getMagnitude (0, s0, n); grDb = proc.gainReductionDb();
+        if (! haveKey) idleGate.afterWork (b, s0, n, nch);
     }
 };
 
@@ -173,9 +178,10 @@ public:
     juce::CachedValue<bool> fast, keyOn; juce::CachedValue<int> oversample;
     void resetProps (juce::UndoManager* um) override { fast.setValue (false, um); keyOn.setValue (false, um); oversample.setValue (2, um); }
     void getChannelNames (juce::StringArray* ins, juce::StringArray* outs) override { te::Plugin::getChannelNames (ins, outs); if (ins != nullptr) { ins->add ("Key L"); ins->add ("Key R"); } }
-    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate > 0 ? info.sampleRate : 48000.0; read (true); proc.prepare (sr, juce::jmax (64, info.blockSizeSamples)); }
+    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate > 0 ? info.sampleRate : 48000.0; read (true); proc.prepare (sr, juce::jmax (64, info.blockSizeSamples)); prepareIdleGate (sr); }
     void deinitialise() override {}
     void reset() override { proc.reset(); }
+    double idleTailSeconds() override { return juce::jlimit (0.5, 31.0, (double) bank[release] + 1.0); }
     void applyToBuffer (const te::PluginRenderContext& fc) override { read (false); run (fc, keyOn.get()); }
 private:
     SqSmoother smo;
@@ -204,7 +210,7 @@ public:
     }
     SqMawLitePlugin (te::PluginCreationInfo info) : SqMawBase (info) { bank.create (*this, paramSpecs()); }
     ~SqMawLitePlugin() override { notifyListenersOfDeletion(); bank.detach(); }
-    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate > 0 ? info.sampleRate : 48000.0; read (true); proc.prepare (sr, juce::jmax (64, info.blockSizeSamples)); }
+    void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate > 0 ? info.sampleRate : 48000.0; read (true); proc.prepare (sr, juce::jmax (64, info.blockSizeSamples)); prepareIdleGate (sr); }
     void deinitialise() override {}
     void reset() override { proc.reset(); }
     void applyToBuffer (const te::PluginRenderContext& fc) override { read (false); run (fc, false); }
