@@ -374,6 +374,25 @@ public:
             session->log.add ("Squelchmoth", "Demo edition: the basics, free forever. Help > Licences and Upgrades unlocks the full program and the add-on packs.");
         // Auto-Save + Auto Backup (never while playing or recording) and, after a crash, an offer of the newest backup
         autoSaver = std::make_unique<AutoSaver> (*session);
+        // 1.91: the Safety Net - it needs to know where the backups are, and how to shout
+        Guard::net().backupsNewestFirst = [this]
+        {
+            juce::StringArray out;
+            if (session != nullptr) for (auto& b : AutoSaver::listBackups (session->getFile())) out.add (b.file.getFullPathName());
+            return out;
+        };
+        Guard::net().tracksInBackup = [] (const juce::String& path) { return AutoSaver::tracksInFile (juce::File (path)); };
+        Guard::net().onLoss = []
+        {
+            const auto loss = Guard::net().lastLoss();
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Work went missing",
+                "Squelchmoth noticed this session go from " + juce::String (loss.before) + " tracks to " + juce::String (loss.after)
+                + ", and nothing had asked for that.\n\nAutomatic saving is switched off until you say otherwise, so nothing has been written over. "
+                  "Try Undo first.\n\n"
+                + (loss.rescueFile.isNotEmpty() ? "If Undo does not bring it back, the newest backup that still holds the work is:\n"
+                                                  + juce::File (loss.rescueFile).getFileName() + "\n(File > Restore from Backup..., or ask Claude for crash_recovery action rescue)."
+                                                : "No backup holding the work was found. Do not save; copy the session file somewhere safe first."));
+        };
         if (CrashGuard::state().crashedLastTime)
             juce::Timer::callAfterDelay (2500, [this] { if (session != nullptr) AutoSaver::offerRecovery (*session); });
 

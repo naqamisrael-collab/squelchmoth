@@ -7,6 +7,7 @@
 #include "Signature.h"
 #include "Edition.h"
 #include "Prefs.h"
+#include "Guardian.h"
 #include "StereoPan.h"
 #include "ExternalFx.h"
 #include "Analyzer.h"
@@ -121,11 +122,30 @@ public:
 
     /** Saves atomically: a temporary file is written and checked, then renamed over the session, so a crash or a full
         disk mid-save can never leave a half-written session behind. */
+    /** 1.91: a save that would write far fewer tracks than the file already holds is refused unless the user says so
+        (saveAnyway). This is what stops an unexplained loss from becoming permanent two minutes later. */
+    juce::String lastSaveRefusal;
+    bool saveAnyway = false;
+
     bool save()
     {
         if (edit == nullptr || ! savingAllowed()) return false;
         auto f = getFile();
         if (f == juce::File()) return false;
+        lastSaveRefusal.clear();
+        if (! std::exchange (saveAnyway, false))
+        {
+            const int now = countSaveableTracks (*edit);
+            const int onDisk = tracksInSessionFile (f);
+            if (onDisk > 1 && now < onDisk && onDisk - now >= 2)
+            {
+                lastSaveRefusal = "Not saved: this session has " + juce::String (now) + " track" + juce::String (now == 1 ? "" : "s")
+                                  + " but the file on disk has " + juce::String (onDisk) + ". Squelchmoth will not write over work that has gone missing. "
+                                    "Undo, or File > Save again to insist (crash_recovery action status says more).";
+                log.add ("Squelchmoth", lastSaveRefusal);
+                return false;
+            }
+        }
         auto tmp = f.getSiblingFile ("." + f.getFileName() + ".saving");
         tmp.deleteFile();
         if (! te::EditFileOperations (*edit).writeToFile (tmp, false)) { tmp.deleteFile(); return false; }
@@ -134,6 +154,26 @@ public:
         if (! tmp.moveFileTo (f)) { tmp.deleteFile(); return false; }
         edit->resetChangedStatus();
         return true;
+    }
+
+    /** The tracks a session FILE holds as TRACK / FOLDERTRACK: audio tracks and folders, and nothing else (no master,
+        marker, tempo or chord track). The guard above compares like with like, so an ordinary save is never refused. */
+    static int countSaveableTracks (te::Edit& e)
+    {
+        int n = 0;
+        for (auto t : te::getAllTracks (e)) if (t != nullptr && (t->isAudioTrack() || t->isFolderTrack())) ++n;
+        return n;
+    }
+
+    /** How many tracks a session file on disk holds (-1 when it cannot be read). */
+    static int tracksInSessionFile (const juce::File& f)
+    {
+        if (! f.existsAsFile()) return -1;
+        auto xml = juce::XmlDocument::parse (f);
+        if (xml == nullptr) return -1;
+        int n = 0;
+        for (auto* c : xml->getChildIterator()) if (c->hasTagName ("TRACK") || c->hasTagName ("FOLDERTRACK")) ++n;
+        return n;
     }
 
     bool saveAs (const juce::File& f)
@@ -1031,6 +1071,7 @@ public:
 
     void replaceEdit (std::unique_ptr<te::Edit> newEdit, const juce::File& f)
     {
+        Guard::expectLoss();                 // 1.91: a different session is not work going missing
         selectionManager.deselectAll();
 
         if (edit != nullptr)

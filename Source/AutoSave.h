@@ -14,6 +14,7 @@
 //  - After a crash, the next launch offers the newest backup if it is newer than the saved session.
 
 #include "Session.h"
+#include "Guardian.h"
 
 class AutoSaver : private juce::Timer,
                   private juce::ValueTree::Listener,
@@ -76,6 +77,14 @@ public:
 
     //==========================================================================
     /** Atomic save of the open session: temp file, verify it parses as a Squelchmoth session, then rename. */
+    /** 1.91: how many tracks the session file on disk holds right now (-1 when it cannot be read). */
+    static int tracksInFile (const juce::File& f)
+    {
+        if (! f.existsAsFile()) return -1;
+        if (auto xml = juce::XmlDocument::parse (f)) return countTracks (*xml);
+        return -1;
+    }
+
     static bool saveAtomically (Session& s, juce::String* error = nullptr)
     {
         if (s.edit == nullptr || ! s.savingAllowed()) { if (error) *error = "saving is not allowed (trial expired or no session)"; return false; }
@@ -131,6 +140,17 @@ public:
         return true;
     }
 
+    /** 1.91: a copy of the session BEFORE something that can remove work. Quiet, and at most one every 20 seconds
+        (a run of deletes does not fill the folder). */
+    void backupBeforeLoss()
+    {
+        if (session.edit == nullptr || Guard::frozen()) return;
+        const auto now = juce::Time::currentTimeMillis();
+        if (now - lastPreImageMs < 20000) return;
+        lastPreImageMs = now;
+        backupNow();
+    }
+
     /** Copies a backup next to the session as "<name> (restored <date>).squelch" and opens it. */
     bool restore (const juce::File& backup, juce::String* error = nullptr)
     {
@@ -183,7 +203,7 @@ private:
     Session& session;
     juce::ValueTree watched;
     bool backupDirty = false, pendingUntilStop = false;
-    juce::int64 lastSaveMs = 0, lastBackupMs = 0;
+    juce::int64 lastSaveMs = 0, lastBackupMs = 0, lastPreImageMs = 0;
     juce::File lastBackupFile;
 
     void attach()
@@ -208,6 +228,9 @@ private:
     void timerCallback() override
     {
         if (session.edit == nullptr) return;
+        // 1.91: the Safety Net watches the track count here, five seconds apart
+        Guard::net().sawTracks (Session::countSaveableTracks (*session.edit), session.getFile().getFileNameWithoutExtension());
+        if (Guard::frozen()) return;                  // work went missing: nothing automatic may touch the disk
         auto& tr = session.edit->getTransport();
         const auto now = juce::Time::currentTimeMillis();
         const bool saveDue = Prefs::autoSaveSession() && session.edit->hasChangedSinceSaved() && now - lastSaveMs >= Prefs::autoSaveMinutes() * 60000LL;
@@ -237,6 +260,7 @@ private:
 
     void trim (const juce::File& f)
     {
+        if (Guard::frozen()) return;                  // 1.91: the backups are the way back - they are not trimmed now
         const int keep = Prefs::autoBackupKeep();
         for (auto folder : { backupFolderFor (f), mirrorFolderFor (f) })
         {

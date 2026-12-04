@@ -8,6 +8,7 @@
 // names are (they are what a plug-in question is about).
 
 #include <JuceHeader.h>
+#include "Guardian.h"
 #include <map>
 
 namespace SupportReport
@@ -56,6 +57,7 @@ namespace SupportReport
               << juce::String (1000.0 * dev->getCurrentBufferSizeSamples() / juce::jmax (1.0, dev->getCurrentSampleRate()), 1) << " ms), outputs " << dev->getActiveOutputChannels().countNumberOfSetBits()
               << ", inputs " << dev->getActiveInputChannels().countNumberOfSetBits() << ", reported output delay " << dev->getOutputLatencyInSamples() << " samples\n";
         else s << "  No audio device is open.\n";
+        s << "  Safety Net: " << Guard::net().describe().replaceCharacters ("\n", " ") << "\n";
         s << "  Threads given to audio: " << Prefs::hostProcessors() << (Prefs::hostProcessorsAutomatic() ? " (automatic)" : " (chosen)") << " of " << Prefs::numCpus() << " (" << Prefs::numPhysicalCpus() << " real cores)" << "; CPU limit " << Prefs::cpuUsageLimitPercent() << " %; dynamic plug-in processing " << (Prefs::dynamicPluginProcessing() ? "on" : "off") << "\n\n";
 
         s << "ENGINE LOAD (System Usage)\n";

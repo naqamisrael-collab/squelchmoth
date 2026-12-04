@@ -417,11 +417,28 @@ void registerEngineTools()
              return ToolResult::ok (o);
          });
 
-    add ("crash_recovery", "Crash protection: status (did the last run crash, the plug-in that caused it, Safe Mode, plug-ins switched off after a crash, crash report), turn_on_plugin / switch_off_plugin (name as listed, e.g. 'My EQ (VST3)'), leave_safe_mode. Turning plug-ins back on reopens the session after saving it.",
-         R"json({"type":"object","properties":{"action":{"type":"string","enum":["status","turn_on_plugin","switch_off_plugin","leave_safe_mode"]},"plugin":{"type":"string"}}})json",
+    add ("crash_recovery", "Crash protection AND the Safety Net. status - did the last run crash, the plug-in that caused it, Safe Mode, plug-ins switched off after a crash, the crash report, AND whether work has gone missing (a sudden fall in the track count that nothing asked for freezes automatic saving so the loss cannot be written over). "
+         "rescue - open the newest backup that still holds the work, as a new '(restored)' session; the file you are in is left exactly as it is. all_well - the session is as you want it: let automatic saving carry on. "
+         "turn_on_plugin / switch_off_plugin (name as listed, e.g. 'My EQ (VST3)'), leave_safe_mode. Turning plug-ins back on reopens the session after saving it. "
+         "If a tool ever answers that a save was refused, call this with status FIRST and tell the user before doing anything else.",
+         R"json({"type":"object","properties":{"action":{"type":"string","enum":["status","rescue","all_well","turn_on_plugin","switch_off_plugin","leave_safe_mode"]},"plugin":{"type":"string"}}})json",
          [this] (const juce::var& a)
          {
              auto action = str (a, "action", "status");
+             if (action == "all_well") { Guard::net().thaw(); return ToolResult::ok ("Noted: automatic saving and backup trimming are working normally again."); }
+             if (action == "rescue")
+             {
+                 const auto loss = Guard::net().lastLoss();
+                 if (! loss.happened) return ToolResult::error ("Nothing has gone missing, so there is nothing to rescue. backups action list shows every saved copy.");
+                 if (loss.rescueFile.isEmpty()) return ToolResult::error ("No backup holding the missing work was found. Do NOT save. Copy the session file somewhere safe, then look in the Session File Backups folder beside it by hand.");
+                 auto saver = AutoSaver::instance();
+                 if (saver == nullptr) return ToolResult::error ("Auto-Save isn't running yet.");
+                 juce::String err;
+                 if (! saver->restore (juce::File (loss.rescueFile), &err)) return ToolResult::error ("Could not open that backup: " + err);
+                 if (ui.refresh) ui.refresh();
+                 return ToolResult::ok ("Opened " + juce::File (loss.rescueFile).getFileName() + " as a new '(restored)' session with " + juce::String ((int) te::getAllTracks (edit()).size())
+                                        + " tracks. The session you were in is untouched. When you are happy, call crash_recovery action all_well.");
+             }
              auto reload = [this]
              {
                  auto f = session.getFile();
@@ -454,6 +471,19 @@ void registerEngineTools()
              juce::Array<juce::var> off; for (auto& d : CrashGuard::disabledPlugins()) off.add (d);
              set (o, "plugins_switched_off", off);
              set (o, "crash_report", CrashGuard::reportFile().existsAsFile() ? CrashGuard::reportFile().getFullPathName() : juce::String());
+             // 1.91: the Safety Net
+             const auto loss = Guard::net().lastLoss();
+             set (o, "work_went_missing", loss.happened);
+             set (o, "automatic_saving_frozen", Guard::net().savingFrozen());
+             set (o, "safety_net", Guard::net().describe());
+             if (loss.happened)
+             {
+                 set (o, "tracks_before", loss.before); set (o, "tracks_after", loss.after);
+                 set (o, "went_missing_at", loss.when.toString (true, true));
+                 set (o, "last_caller", loss.lastCaller);
+                 set (o, "rescue_file", loss.rescueFile);
+             }
+             if (session.lastSaveRefusal.isNotEmpty()) set (o, "last_save_refused", session.lastSaveRefusal);
              return ToolResult::ok (o);
          });
 

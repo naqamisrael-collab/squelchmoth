@@ -132,6 +132,7 @@ public:
                     if (f) return ToolResult::error (Edition::featureLockMessage (*f) + " (Help > Licences and Upgrades). Tell the user this is locked in the free Demo.");
                 }
 
+                Guard::net().noteCaller (caller + ": " + name);
                 try
                 {
                     auto r = t.handler (args.isObject() ? args : juce::var (new juce::DynamicObject()));
@@ -738,6 +739,8 @@ private:
                  auto t = trackArg (a, err);
                  if (t == nullptr) return ToolResult::error (err);
                  auto name = t->getName();
+                 Guard::expectLoss (1);                     // 1.91: this fall was asked for
+                 if (auto* saver = AutoSaver::instance()) saver->backupBeforeLoss();
                  edit().deleteTrack (t);
                  return ToolResult::ok ("Deleted track " + name);
              });

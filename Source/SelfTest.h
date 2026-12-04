@@ -2035,6 +2035,76 @@ inline int runSelfTest()
         tone.deleteFile();
     }
 
+    std::cout << "\n-- 1.91: the Safety Net (work going missing) --\n";
+    {
+        auto& net = Guard::net();
+        net.thaw();
+        // a made-up set of backups, so the rule is checked without touching a real folder
+        juce::StringArray fakeBackups { "/b/sess.bak.003.squelch", "/b/sess.bak.002.squelch", "/b/sess.bak.001.squelch" };
+        std::map<juce::String, int> trackCounts { { "/b/sess.bak.003.squelch", 2 }, { "/b/sess.bak.002.squelch", 11 }, { "/b/sess.bak.001.squelch", 9 } };
+        net.backupsNewestFirst = [fakeBackups] { return fakeBackups; };
+        net.tracksInBackup = [trackCounts] (const juce::String& p2) { auto it = trackCounts.find (p2); return it == trackCounts.end() ? -1 : it->second; };
+
+        // growing, then losing one, is ordinary life
+        net.sawTracks (3, "Work"); net.sawTracks (7, "Work"); net.sawTracks (11, "Work"); net.sawTracks (10, "Work");
+        check (! net.savingFrozen() && ! net.lastLoss().happened, "safety net: tracks being added, and one going, is not a loss");
+        // a fall of two or more that nothing asked for IS
+        net.sawTracks (0, "Work");
+        auto loss = net.lastLoss();
+        check (net.savingFrozen() && loss.happened && loss.before == 10 && loss.after == 0,
+               "safety net: eleven tracks becoming none freezes saving at once (" + juce::String (loss.before) + " -> " + juce::String (loss.after) + ")");
+        check (loss.rescueFile == "/b/sess.bak.002.squelch",
+               "safety net: the newest backup that still holds the work is named, not merely the newest (" + loss.rescueFile + ")");
+        check (net.describe().contains ("WORK WENT MISSING") && net.describe().contains ("FROZEN") && net.describe().contains ("sess.bak.002"),
+               "safety net: it says what happened, that saving is frozen, and where the work is");
+        { bool listed = false; for (auto& r : Tasks::List::get().rows()) if (r.name.startsWith ("WORK WENT MISSING")) listed = true;
+          check (listed, "safety net: it shows in the Task Manager too"); }
+        net.thaw();
+        check (! net.savingFrozen() && ! net.lastLoss().happened && net.describe().contains ("Nothing has gone missing"), "safety net: the user saying all is well lets saving carry on");
+
+        // a fall that WAS asked for is not a fault
+        net.sawTracks (6, "Work2"); Guard::expectLoss (1); net.sawTracks (5, "Work2");
+        check (! net.savingFrozen(), "safety net: a track the user deleted is not a loss");
+        Guard::expectLoss(); net.sawTracks (0, "Work2");
+        check (! net.savingFrozen(), "safety net: emptying the session on purpose is not a loss");
+        net.sawTracks (4, "Another session");
+        check (! net.savingFrozen(), "safety net: opening a different session is not a loss");
+        net.thaw();
+
+        // the save refusal: the real protection
+        {
+            call ("new_session", R"({"name":"Safety Net Test"})");
+            call ("add_track", R"({"kind":"audio","name":"Keep A"})");
+            call ("add_track", R"({"kind":"audio","name":"Keep B"})");
+            call ("add_track", R"({"kind":"audio","name":"Keep C"})");
+            const int inSession = Session::countSaveableTracks (*session->edit);
+            check (session->save(), "safety net: a session with " + juce::String (inSession) + " tracks saves normally");
+            const auto f = session->getFile();
+            const int onDisk = Session::tracksInSessionFile (f);
+            check (onDisk == inSession && onDisk >= 3,
+                   "safety net: the file on disk holds exactly what the session holds (" + juce::String (onDisk) + " of " + juce::String (inSession) + ")");
+            // tear every track out behind the app's back, the way the fault did
+            for (auto t : te::getAllTracks (*session->edit)) if (t != nullptr && (t->isAudioTrack() || t->isFolderTrack())) session->edit->deleteTrack (t);
+            const int left = Session::countSaveableTracks (*session->edit);
+            check (left == 0, "safety net: the test emptied the session (" + juce::String (left) + " left)");
+            check (! session->save() && session->lastSaveRefusal.contains ("will not write over work that has gone missing")
+                   && session->lastSaveRefusal.contains (juce::String (onDisk)),
+                   "safety net: SAVING IS REFUSED and the refusal says both counts");
+            check (Session::tracksInSessionFile (f) == onDisk,
+                   "safety net: the file still holds all " + juce::String (onDisk) + " tracks afterwards");
+            session->saveAnyway = true;
+            check (session->save() && Session::tracksInSessionFile (f) == 0,
+                   "safety net: the user insisting (Save again) does write it");
+            // and one track going is still an ordinary save
+            call ("add_track", R"({"kind":"audio","name":"Back A"})");
+            call ("add_track", R"({"kind":"audio","name":"Back B"})");
+            check (session->save(), "safety net: adding tracks again saves normally");
+            for (auto t : te::getAllTracks (*session->edit)) if (t != nullptr && t->isAudioTrack() && t->getName() == "Back B") session->edit->deleteTrack (t);
+            check (session->save() && session->lastSaveRefusal.isEmpty(), "safety net: losing ONE track is ordinary work and saves without a word");
+        }
+        net.thaw();
+    }
+
     std::cout << "\n-- 1.90: the Reference Library and sampling --\n";
     {
         // everything here happens in its own folder: a real library is never touched
