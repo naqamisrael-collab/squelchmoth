@@ -155,6 +155,7 @@ namespace Architect
         juce::String style; double bpm = 0; int keyRoot = -1; int minor = -1; juce::uint32 seed = 1; int bars = 0;
         int loopBars = 0;            // > 0: one full-energy section of this many bars that loops cleanly (no fill, no drop)
         const SqRef::Result* reference = nullptr;
+        const StyleCard* card = nullptr;     // 1.96: play this card exactly (an Atlas style record); style is then ignored
     };
 
     namespace detail
@@ -230,7 +231,7 @@ namespace Architect
                       : (b >= 118 && b <= 130 && ref->pumpDb > 2) ? "house" : (b >= 100 && b < 118) ? "afrobeats" : (b >= 84 && b < 100) ? (ref->swing > 0.55 ? "boom bap" : "west coast")
                       : (b < 84) ? (ref->subPresence > 0.3f ? "r&b" : "lo-fi") : "trap";
         }
-        const StyleCard& card = cardFor (styleWord.isEmpty() ? juce::String ("trap") : styleWord);
+        const StyleCard& card = rq.card != nullptr ? *rq.card : cardFor (styleWord.isEmpty() ? juce::String ("trap") : styleWord);
         Rng rng (rq.seed * 2654435761u + 12345u);
         Plan p; p.style = card.name; p.seed = rq.seed; p.kit = card.kit;
         {
