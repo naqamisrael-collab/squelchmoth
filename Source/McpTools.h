@@ -32,6 +32,7 @@
 #include "ScoreExport.h"
 #include "ReferenceListener.h"
 #include "BeatArchitect.h"
+#include "Atlas.h"
 #include "PrismSplit.h"
 #include "Frame.h"
 #include "WebAccess.h"
@@ -459,6 +460,7 @@ private:
         registerMirrorwingTools();
         registerReferenceTools();
         registerArchitectTools();
+        registerAtlasTools();
         registerSplitTools();
         registerNotesTools();
         registerFrameTools();
@@ -498,6 +500,7 @@ private:
     #include "McpToolsMirrorwing.h"
     #include "McpToolsReference.h"
     #include "McpToolsArchitect.h"
+    #include "McpToolsAtlas.h"
     #include "McpToolsSplit.h"
     #include "McpToolsNotes.h"
     #include "McpToolsFrame.h"

@@ -1,0 +1,493 @@
+#pragma once
+
+// The Atlas (super-prompt 2.1): style records. A record is HOW a style is built, measured and written down -
+// tempo, feel, swing, drum grammar, 808 behaviour, harmony, palette, arrangement, mix balance, loudness - so the
+// Beat Architect can play it. A record is NAMELESS by design: no artist, producer or product name appears here or
+// anywhere else that ships. The roster of names the traits were learnt from lives only in
+// docs/internal/research/P12-atlas.md, and names the owner types are resolved live from the web by the assistant.
+//
+// Every number in a record is either (a) stated by a source read when the record was written - the `learnt` tag
+// says which note section, and `conflict` records where sources disagreed and which figure was taken - or
+// (b) inherited from the style card the record is built on, which is Squelchmoth's own earlier work. Nothing here
+// is invented to fill a gap: a trait no source stated is left at `unknown` and says so.
+
+#include <JuceHeader.h>
+#include "BeatArchitect.h"
+
+namespace Atlas
+{
+    static constexpr double unknown = -1.0;                 // a trait no source stated; never guessed at
+
+    /** What the sources said about the sound beyond what a style card already carries. A figure left at
+        `unknown` was not stated by any source read for this record and is not claimed anywhere. */
+    struct Traits
+    {
+        double kickOffGridShare = unknown;                  // share of kicks pushed off the main beats (0 to 1)
+        double rollsPerEightBars = unknown;                 // hat roll bursts per 8 bars
+        double glidesPerLoop = unknown;                      // 808 slides per 4-bar loop
+        int    chordsPerLoop = -1;                           // how many chords a loop usually holds
+        double subShareDb = unknown;                         // energy below 120 Hz against the whole mix
+        double widthPercent = unknown;                       // stereo width, 0 mono to 100 wide
+        double pumpDb = unknown;                             // sidechain duck depth
+        double lufs = unknown;                               // loudness the style is mastered to
+        double truePeakDb = unknown;                         // ceiling the sources named
+        double monoBelowHz = unknown;                        // low end kept mono below this
+    };
+
+    struct Record
+    {
+        juce::String id;                                     // nameless handle, e.g. "drill-uk"
+        juce::String family;                                 // "drill", "trap", "plugg", ...
+        juce::String aliases;                                // lower-case words a plain request may use
+        juce::String era;                                    // "2010s", "2020s", ... scene words only, no names
+        Architect::StyleCard card;                       // what the Architect plays
+        Traits traits;
+        juce::String learnt;                                 // section of docs/internal/research/P12-atlas.md
+        juce::String conflict;                               // where the sources disagreed, and what was taken
+        bool researched = false;                             // true: written from sources read for THIS record
+    };
+
+    /** A record built on one of Squelchmoth's own style cards, with nothing claimed beyond that card. Used to
+        bring the fourteen cards that existed before the Atlas into it without inventing traits for them. */
+    inline Record fromCard (const char* id, const char* cardName, const char* family, const char* era, const char* extraAliases)
+    {
+        Record r;
+        r.id = id; r.family = family; r.era = era;
+        r.card = Architect::cardFor (cardName);          // by the card's exact name, never by a fuzzy guess
+        r.aliases = juce::String (r.card.aliases) + (juce::String (extraAliases).isEmpty() ? "" : " " + juce::String (extraAliases));
+        r.traits.lufs = r.card.lufs;                         // the card's own target, measured when the card was made
+        r.learnt = "style card, pre-Atlas";
+        return r;
+    }
+
+    inline Record basedOn (const char* id, const char* family, const char* era, const char* aliases,
+                           const char* baseCard, const char* learnt)
+    {
+        Record r;
+        r.id = id; r.family = family; r.era = era; r.aliases = aliases; r.learnt = learnt; r.researched = true;
+        r.card = Architect::cardFor (baseCard);
+        r.card.name = "";                                    // a record is addressed by its id, not by a card name
+        r.card.aliases = "";
+        return r;
+    }
+
+    //==========================================================================
+    /** The Atlas. Batch 1: the drill, trap, plugg and rage families written from sources read 2026-12-05
+        (docs/internal/research/P12-atlas.md), plus the fourteen earlier style cards brought in as records. */
+    inline const std::vector<Record>& records()
+    {
+        static const std::vector<Record> all = []
+        {
+            std::vector<Record> v;
+
+            // ---- the style cards that existed before the Atlas, less the two the researched records below
+            //      supersede outright (the generic drill and plugg cards): a request for either now reaches
+            //      the record written from sources, not the older card.
+            v.push_back (fromCard ("modern-trap",  "Modern Trap",  "trap",    "2020s", "mainstream"));
+            v.push_back (fromCard ("melodic-trap", "Melodic Trap", "trap",    "2020s", "guitar loop"));
+            v.push_back (fromCard ("boom-bap",     "Boom Bap",     "hip-hop", "1990s", "classic golden era"));
+            v.push_back (fromCard ("lo-fi",        "Lo-Fi",        "hip-hop", "2010s", "study chill sleepy"));
+            v.push_back (fromCard ("west-coast",   "West Coast",   "hip-hop", "1990s", "g-funk ratchet"));
+            v.push_back (fromCard ("r-b",          "R&B",          "r&b",     "2010s", "singer slow jam"));
+            v.push_back (fromCard ("neo-soul",     "Neo-Soul",     "r&b",     "2000s", "live organic"));
+            v.push_back (fromCard ("afrobeats",    "Afrobeats",    "afro",    "2010s", "naija lagos"));
+            v.push_back (fromCard ("amapiano",     "Amapiano",     "afro",    "2020s", "log drum yanos"));
+            v.push_back (fromCard ("reggaeton",    "Reggaeton",    "latin",   "2010s", "perreo dembow"));
+            v.push_back (fromCard ("jersey-club",  "Jersey Club",  "club",    "2010s", "bed squeak"));
+            v.push_back (fromCard ("house",        "House",        "club",    "1990s", "four on the floor"));
+
+            // ---- the drill family, written from sources (P12 section 1) -----------------------------------
+            {   // UK drill. Sources agree on 140-150; the hat grammar is the 3+3+2 polyrhythm, and the snare
+                // moves to the fourth beat every second bar (two sources) rather than sitting on three (two others).
+                auto r = basedOn ("drill-uk", "drill", "2020s",
+                                  "uk drill london dark sliding 808 cold", "Drill", "P12 s1 UK drill");
+                r.card.bpmLo = 140; r.card.bpmHi = 150; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Drill Smoke";
+                r.card.kicks = { "x.....x...x.....", "x...x.....x..x..", "x.....x..x....x.", "x..x..x...x....." };
+                r.card.snare = "........x.......";            // beat 3; the displaced bar is the Architect's variation
+                r.card.clapLayer = false; r.card.rim = ".......g....g...";
+                r.card.hatRate = 8; r.card.tripletHats = true; r.card.rollProb = 0.5;
+                r.card.openHat = "..............x."; r.card.perc = "....r.......r...";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.55; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = false; r.card.chordRhythm = 2;
+                r.card.chordPreset = "Drill Piano Dark"; r.card.padPreset = "Drill Strings Low";
+                r.card.leadPreset = "Drill Bell"; r.card.counterPreset = "Drill Vox";
+                r.card.melodyDensity = 0.9;
+                r.card.form = { { "Intro", 4 }, { "Verse", 16 }, { "Hook", 8 }, { "Verse", 16 }, { "Hook", 8 }, { "Outro", 4 } };
+                r.card.lufs = -7.0;
+                r.traits.kickOffGridShare = 0.4;              // "at least 40 %" / "at least a third" - the stricter figure
+                r.traits.rollsPerEightBars = 4.0; r.traits.glidesPerLoop = 2.0; r.traits.chordsPerLoop = 3;
+                r.traits.lufs = -7.0; r.traits.truePeakDb = -0.3; r.traits.monoBelowHz = 100.0;
+                r.conflict = "snare: two sources put it on beat 3 of every bar, two move it to beat 4 every second "
+                             "bar - taken as beat 3 with the move as the variation bar. Swing: 15-25 % on hats in two "
+                             "sources, a third warns against any global swing - taken as straight with triplet rolls. "
+                             "Mono low end: 80, 90-100 and 100-150 Hz across three sources - 100 Hz taken.";
+                v.push_back (r);
+            }
+            {   // Brooklyn / New York drill: the UK tempo and feel, heavier saturation, simpler minor triads,
+                // one or two chords a loop, the 808 carrying the harmony rather than supporting it.
+                auto r = basedOn ("drill-ny", "drill", "2020s",
+                                  "brooklyn drill new york ny aggressive distorted", "Drill", "P12 s1 Brooklyn drill");
+                r.card.bpmLo = 140; r.card.bpmHi = 150; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Drill Smoke";
+                r.card.kicks = { "x.....x...x.....", "x..x..x...x..x..", "x.x...x...x....." };
+                r.card.snare = "........x......."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.7;
+                r.card.openHat = "..............x."; r.card.perc = "..............r.";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.5; r.card.octaveProb = 0.25;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Eerie Keys"; r.card.padPreset = "Strings Dark";
+                r.card.leadPreset = "Glass Bell Short"; r.card.counterPreset = "Tight Pluck";
+                r.card.melodyDensity = 0.7;
+                r.card.form = { { "Intro", 4 }, { "Verse", 16 }, { "Hook", 8 }, { "Verse", 16 }, { "Hook", 8 }, { "Outro", 4 } };
+                r.card.lufs = -7.0;
+                r.traits.rollsPerEightBars = 6.0; r.traits.chordsPerLoop = 2; r.traits.glidesPerLoop = 2.0;
+                r.traits.lufs = -7.0; r.traits.truePeakDb = -0.3;
+                r.conflict = "bounce: one source calls it 'less swing' than UK, another says it borrows the UK swing "
+                             "- taken as straight, with faster rolls carrying the aggression. Snare placement for NY "
+                             "was not stated by any source; the UK figure is inherited.";
+                v.push_back (r);
+            }
+            {   // Chicago drill: the older, slower, starker one. Punchy static 808, fewer melodic elements,
+                // straighter hats. Written at the fast count so the half-time feel lands near 70.
+                auto r = basedOn ("drill-chicago", "drill", "2010s",
+                                  "chicago drill chiraq early stark sparse", "Drill", "P12 s1 Chicago drill");
+                r.card.bpmLo = 130; r.card.bpmHi = 145; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Drill Smoke";
+                r.card.kicks = { "x.....x...x.....", "x.....x...x..x.." };
+                r.card.snare = "........x......."; r.card.clapLayer = false; r.card.rim = "................";
+                r.card.hatRate = 8; r.card.tripletHats = true; r.card.rollProb = 0.3;
+                r.card.openHat = "................"; r.card.perc = "................";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.1; r.card.octaveProb = 0.1;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Drill Piano Dark"; r.card.padPreset = "Strings Dark";
+                r.card.leadPreset = "Horn Section"; r.card.counterPreset = "Strings";
+                r.card.melodyDensity = 0.5;
+                r.card.form = { { "Intro", 8 }, { "Hook", 16 }, { "Verse", 16 }, { "Hook", 16 }, { "Verse", 16 }, { "Hook", 16 }, { "Outro", 8 } };
+                r.traits.chordsPerLoop = 2;
+                r.conflict = "tempo: two sources give the felt half-time figure (60-75 and 60-70), two the written "
+                             "one (135-145, 130-140). Written at 130-145, which is the same music. Kick, snare, key "
+                             "and mix figures were not stated for this substyle and are inherited from the drill card.";
+                v.push_back (r);
+            }
+            {   // Sample drill: a drill pocket built to carry a melodic flip. The sample is the hook, so the
+                // Architect's own melody steps back and the bass moves less.
+                auto r = basedOn ("drill-sample", "drill", "2020s",
+                                  "sample drill flip soul chopped melodic sample", "Drill", "P12 s1 sample drill");
+                r.card.bpmLo = 130; r.card.bpmHi = 145; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Drill Smoke";
+                r.card.kicks = { "x.....x...x.....", "x.....x..x....x." };
+                r.card.snare = "........x......."; r.card.clapLayer = false; r.card.rim = ".......g........";
+                r.card.hatRate = 8; r.card.tripletHats = true; r.card.rollProb = 0.4;
+                r.card.openHat = "..............x."; r.card.perc = "................";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.3; r.card.octaveProb = 0.15;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = false; r.card.chordRhythm = 0;
+                r.card.chordPreset = "Electric Piano Phased"; r.card.padPreset = "Choir Ooh";
+                r.card.leadPreset = "Vocal Keys"; r.card.counterPreset = "Harp Nylon";
+                r.card.melodyDensity = 1.1;
+                r.card.lufs = -7.5;
+                r.traits.chordsPerLoop = 4;
+                r.conflict = "only one source gave sample drill its own figures (130-145 BPM, the sample carrying the "
+                             "hook, selective bass). Its drums, key and mix were not stated and are inherited. "
+                             "Squelchmoth builds the flip from the owner's own Reference Library, never from a record.";
+                v.push_back (r);
+            }
+            {   // Jersey drill: the drill pocket over Jersey club's kick triplets and foley.
+                auto r = basedOn ("drill-jersey", "drill", "2020s",
+                                  "jersey drill kick triplets bounce squeak", "Drill", "P12 s1 Jersey drill");
+                r.card.bpmLo = 130; r.card.bpmHi = 145; r.card.halfTime = false; r.card.swing = 0.5;
+                r.card.kit = "Jersey Bounce";
+                r.card.kicks = { "x..xx.x...xx.x..", "x..xx.x..x..xx..", "x.xx..x...xx..x." };
+                r.card.snare = "........x......."; r.card.clapLayer = true; r.card.rim = "..r...r...r...r.";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.35;
+                r.card.openHat = "......x........."; r.card.perc = "..s...s...s...s.";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.25; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Electric Piano Bell"; r.card.padPreset = "Glass Pad";
+                r.card.leadPreset = "Glass Bell Short"; r.card.counterPreset = "Tight Pluck";
+                r.card.melodyDensity = 0.8;
+                r.card.form = { { "Intro", 8 }, { "Verse", 16 }, { "Hook", 16 }, { "Verse", 16 }, { "Hook", 16 }, { "Outro", 8 } };
+                r.traits.chordsPerLoop = 3;
+                r.conflict = "one source gave 130-145 BPM with bed-squeaks, brake stops and rapid kick triplets; "
+                             "another names the style only as an influence. Snare, 808, key and mix were not stated.";
+                v.push_back (r);
+            }
+
+            // ---- the trap family, written from sources (P12 section 2) ------------------------------------
+            {   // Mainstream melodic trap: the middle of the road, written in double time, sparse kicks locked
+                // to the 808, 16th hats with triplet rolls at phrase ends.
+                auto r = basedOn ("trap-mainstream", "trap", "2020s",
+                                  "mainstream trap radio hard banger club rap", "Modern Trap", "P12 s2 mainstream trap");
+                r.card.bpmLo = 130; r.card.bpmHi = 150; r.card.halfTime = true; r.card.swing = 0.53;
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.5;
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.35; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.chordRhythm = 1;
+                r.card.lufs = -7.0;
+                r.traits.rollsPerEightBars = 3.0; r.traits.glidesPerLoop = 1.5; r.traits.chordsPerLoop = 3;
+                r.traits.lufs = -7.0; r.traits.truePeakDb = -1.0; r.traits.monoBelowHz = 100.0; r.traits.pumpDb = 3.0;
+                r.conflict = "swing: 10-15 % in one source, 8-15 % in another - 53 % off-16th position taken, which "
+                             "is inside both. Tempo: 130-170 in one source, 130-160 in another, both concentrated "
+                             "near 140 - 130-150 taken. Key: one source lists harmonic minor beside the natural "
+                             "minor keys and says dark trap is strictly natural minor - natural minor taken.";
+                v.push_back (r);
+            }
+            {   // Dark trap: natural minor only, low-passed plucky leads, long saturated 808.
+                auto r = basedOn ("trap-dark", "trap", "2020s",
+                                  "dark trap evil menacing hard sinister", "Modern Trap", "P12 s2 dark trap");
+                r.card.bpmLo = 130; r.card.bpmHi = 150; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kicks = { "x.....x...x.....", "x.....x..x....x.", "x...x.....x..x.." };
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.55;
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.3; r.card.octaveProb = 0.15;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Dark Bell"; r.card.padPreset = "Warm Analog Pad Dark";
+                r.card.leadPreset = "Tight Pluck"; r.card.counterPreset = "Eerie Keys";
+                r.card.melodyDensity = 0.8; r.card.lufs = -7.0;
+                r.traits.chordsPerLoop = 2; r.traits.lufs = -7.0; r.traits.truePeakDb = -1.0;
+                r.conflict = "the source is emphatic that dark trap keeps to the natural minor scale; it gives no "
+                             "separate tempo, mix or loudness figures, so those are the mainstream trap ones.";
+                v.push_back (r);
+            }
+            {   // Detroit / no-melody trap: the 808 is the hook. No sustained chords, kicks in syncopated
+                // clusters, drums dropping out at the end of four-bar phrases.
+                auto r = basedOn ("trap-detroit", "trap", "2020s",
+                                  "detroit trap no melody slide 808 hook sparse piano", "Modern Trap", "P12 s2 Detroit trap");
+                r.card.bpmLo = 140; r.card.bpmHi = 160; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Memphis Tape";
+                r.card.kicks = { "x..x..x...x..x..", "x.xx..x...xx....", "x..x.xx...x..x.x" };
+                r.card.snare = "........x......."; r.card.clapLayer = true; r.card.rim = ".......g....g...";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.4;
+                r.card.openHat = "..............x."; r.card.perc = "................";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.8; r.card.octaveProb = 0.35;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 2;
+                r.card.chordPreset = "Drill Piano Dark"; r.card.padPreset = "Strings Dark";
+                r.card.leadPreset = "Vocal Keys"; r.card.counterPreset = "Strings";
+                r.card.melodyDensity = 0.45;
+                r.traits.glidesPerLoop = 4.0; r.traits.chordsPerLoop = 1;
+                r.conflict = "the source's upper figure is 'extreme double-time above 200 BPM'; 140-160 is taken "
+                             "because that is the same music written at the ordinary count. Key and mix: not stated.";
+                v.push_back (r);
+            }
+            {   // Jerk trap: triplet hats, short punchy kicks, off-beat foley and vocal stabs.
+                auto r = basedOn ("trap-jerk", "trap", "2020s",
+                                  "jerk trap bounce foley stab triplet", "Modern Trap", "P12 s2 jerk trap");
+                r.card.bpmLo = 140; r.card.bpmHi = 160; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kicks = { "x..x..x...x..x..", "x.x...x...x.x..." };
+                r.card.hatRate = 8; r.card.tripletHats = true; r.card.rollProb = 0.45;
+                r.card.perc = "...s....s...s..."; r.card.sub = true; r.card.longSub = false;
+                r.card.glideProb = 0.2; r.card.octaveProb = 0.2; r.card.chordRhythm = 1;
+                r.card.melodyDensity = 0.7;
+                r.traits.chordsPerLoop = 2;
+                r.conflict = "one short source section: 140-160 BPM, triplet hats, short punchy kicks, off-beat "
+                             "foley or vocal stabs. Everything else is the modern trap card's.";
+                v.push_back (r);
+            }
+            {   // West Coast trap: slower, skipping hats, claps instead of a high snare, a three-count 808.
+                auto r = basedOn ("trap-west", "trap", "2020s",
+                                  "west coast trap california slow skip clap", "West Coast", "P12 s2 West Coast trap");
+                r.card.bpmLo = 90; r.card.bpmHi = 105; r.card.halfTime = false; r.card.swing = 0.54;
+                r.card.snare = "................"; r.card.clapLayer = true;
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.25;
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.2; r.card.octaveProb = 0.15;
+                r.traits.chordsPerLoop = 3;
+                r.conflict = "one source line: 90-105 BPM, skipping hats, a three-count 808 pattern and claps in "
+                             "place of a high snare. The 'three-count 808' is not spelled out, so the 808 habit is "
+                             "the West Coast card's. No key, arrangement or mix figures were stated.";
+                v.push_back (r);
+            }
+
+            // ---- plugg and rage, written from sources (P12 section 3) -------------------------------------
+            {   // Plugg: sparse, muffled claps on 2 and 4, no sharp snare, hat clumps rather than rolls,
+                // a long tuned 808 carrying the low end, two or three soft minor chords.
+                auto r = basedOn ("plugg-classic", "plugg", "2010s",
+                                  "plugg sparse muffled bell xylophone soft", "Plugg", "P12 s3 plugg");
+                r.card.bpmLo = 130; r.card.bpmHi = 145; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Plugg Pillow";
+                r.card.kicks = { "x.....x.........", "x.......x.......", "x.....x....x...." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.15;
+                r.card.openHat = "................"; r.card.perc = "................";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.2; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 0;
+                r.card.chordPreset = "Soft Keys"; r.card.padPreset = "Warm Analog Pad";
+                r.card.leadPreset = "Marimba"; r.card.counterPreset = "Glass Bell Long";
+                r.card.melodyDensity = 0.6;
+                r.traits.chordsPerLoop = 3; r.traits.truePeakDb = -0.1;
+                r.conflict = "tempo: 120-140 in one source, 130-145 in another - 130-145 taken, the one from the "
+                             "page that also gives the half-time feel. Backbeat: the same two sources put the clap "
+                             "on 2 and 4 - taken, so this record is NOT on a beat-3 backbeat. 808 decay: one source "
+                             "says long and tuned, another names a short-decay 808 for the bouncy patterns - long "
+                             "taken, since the same source explains the raised release. No LUFS figure was given.";
+                v.push_back (r);
+            }
+            {   // Pluggnb: plugg drums under jazzy sevenths and ninths on an electric piano, a rounded 808 on
+                // the chord roots with octave jumps, a bell or sine lead.
+                auto r = basedOn ("pluggnb", "plugg", "2020s",
+                                  "pluggnb jazzy rhodes ninths bell sine soft rnb plugg", "Plugg", "P12 s3 pluggnb");
+                r.card.bpmLo = 130; r.card.bpmHi = 150; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Plugg Pillow";
+                r.card.kicks = { "x.....x.........", "x.......x.......", "x.....x......x.." };
+                r.card.snare = "........x......."; r.card.clapLayer = true; r.card.rim = "....g.......g...";
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.25;
+                r.card.openHat = "................"; r.card.perc = "..............t.";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.3; r.card.octaveProb = 0.4;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = true; r.card.chordRhythm = 0;
+                r.card.chordPreset = "Electric Piano"; r.card.padPreset = "Glass Pad Shimmer";
+                r.card.leadPreset = "Glass Bell Long"; r.card.counterPreset = "Marimba Kalimba";
+                r.card.melodyDensity = 0.7;
+                r.card.form = { { "Intro", 8 }, { "Hook", 8 }, { "Verse", 16 }, { "Hook", 8 }, { "Breakdown", 4 }, { "Hook", 8 }, { "Outro", 4 } };
+                r.traits.chordsPerLoop = 4; r.traits.rollsPerEightBars = 2.0;
+                r.conflict = "backbeat: beat 3 in one source, 2 and 4 in two others - beat 3 taken, since the "
+                             "sources that give the half-time feel also give beat 3. Tempo: 120-150, 120-140 and "
+                             "130-150 across four sources - 130-150 taken (two sources). 808: 'rounded and light' "
+                             "in two sources, 'heavy' in a third - rounded taken. Mode: two sources say minor, two "
+                             "give a major-ninth example - minor kept, with sevenths and ninths on, which is what "
+                             "makes the major-ninth colour reachable. No loudness figure was given.";
+                v.push_back (r);
+            }
+            {   // Rage: fast, half-time felt, a hard layered kick, sparse hats with triplet rolls as
+                // punctuation, a clipped 808 split into a mono sub and a distorted upper layer, detuned saw stabs.
+                auto r = basedOn ("rage", "rage", "2020s",
+                                  "rage opium hyper distorted saw synth loud aggressive", "Modern Trap", "P12 s3 rage");
+                r.card.bpmLo = 150; r.card.bpmHi = 170; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Rage Red";
+                r.card.kicks = { "x.......x.......", "x.......x....x..", "x.....x.x......." };
+                r.card.snare = "........x......."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 8; r.card.tripletHats = true; r.card.rollProb = 0.35;
+                r.card.openHat = "..............x."; r.card.perc = "................";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.4; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Lead Synth"; r.card.padPreset = "Glass Pad Shimmer";
+                r.card.leadPreset = "Lead Synth"; r.card.counterPreset = "Glass Bell Short";
+                r.card.melodyDensity = 0.5;
+                r.card.form = { { "Intro", 4 }, { "Hook", 8 }, { "Verse", 8 }, { "Hook", 8 }, { "Verse", 8 }, { "Hook", 8 }, { "Outro", 4 } };
+                r.card.lufs = -6.5;
+                r.traits.chordsPerLoop = 3; r.traits.lufs = -6.5; r.traits.truePeakDb = -1.0;
+                r.traits.monoBelowHz = 80.0;
+                r.conflict = "tempo ceiling: 170 in one source, 160 in another - 150-170 taken from the page that "
+                             "also names 152-160 as the usual home. Hats and kicks: one source says keep both "
+                             "sparse, another says rapid hats and a constant barrage of kicks - sparse taken, from "
+                             "the page that gives the reasoning and the mute test. Mode: natural minor with a "
+                             "phrygian colour (one source); the Architect plays natural minor, since the flat second "
+                             "is not a chord degree it builds from.";
+                v.push_back (r);
+            }
+            return v;
+        }();
+        return all;
+    }
+
+    //==========================================================================
+    /** The resolver: a plain request in words -> the record that should play it. Scores every record on its id,
+        family, era and aliases; a word the request does not use cannot help a record win. Ties go to the record
+        that was written from sources. Returns nullptr only when the Atlas is empty. */
+    inline const Record* find (const juce::String& request)
+    {
+        auto& rs = records();
+        if (rs.empty()) return nullptr;
+        const auto want = request.toLowerCase().trim();
+        if (want.isEmpty()) return &rs[0];
+
+        for (auto& r : rs) if (want == r.id.toLowerCase()) return &r;    // an exact id always wins
+
+        juce::StringArray asked;
+        asked.addTokens (want.replace ("-", " ").replace ("/", " "), " ,.", "");
+        asked.removeEmptyStrings();
+
+        const Record* best = nullptr; int bestScore = 0;
+        for (auto& r : rs)
+        {
+            juce::StringArray own;
+            own.addTokens ((r.id.toLowerCase() + " " + r.family.toLowerCase() + " " + r.era.toLowerCase() + " "
+                            + r.aliases.toLowerCase()).replace ("-", " ").replace ("/", " "), " ", "");
+            own.removeEmptyStrings();
+            int score = 0;
+            for (auto& a : asked)
+            {
+                if (a.length() < 2) continue;
+                for (auto& o : own)
+                    if (a == o) { score += 3 + a.length(); break; }       // a whole word matched
+                    else if (a.length() > 3 && o.length() > 3 && (o.startsWith (a) || a.startsWith (o))) { score += 1; break; }
+            }
+            if (score > bestScore || (score == bestScore && score > 0 && r.researched && (best == nullptr || ! best->researched)))
+            { bestScore = score; best = &r; }
+        }
+        if (best != nullptr) return best;
+
+        // nothing in the words matched: fall back to the style card resolver, which always answers
+        const auto& card = Architect::cardFor (want);
+        for (auto& r : rs) if (r.card.name != nullptr && juce::String (r.card.name) == card.name) return &r;
+        return &rs[0];
+    }
+
+    inline const Record* byId (const juce::String& id)
+    {
+        for (auto& r : records()) if (r.id.equalsIgnoreCase (id)) return &r;
+        return nullptr;
+    }
+
+    /** A record's card, ready for the Architect. */
+    inline Architect::StyleCard cardOf (const Record& r) { return r.card; }
+
+    inline juce::String number (double v, int places = 2)
+    { return v <= unknown ? juce::String ("not stated by the sources") : juce::String (v, places); }
+
+    /** The record in words, saying plainly which figures came from a source and which did not. */
+    inline juce::String describe (const Record& r)
+    {
+        juce::String s;
+        s << r.id << "  (" << r.family << ", " << r.era << ")\n"
+          << "Tempo " << r.card.bpmLo << " to " << r.card.bpmHi << " BPM, " << (r.card.halfTime ? "half-time felt" : "straight")
+          << ", swing " << juce::String (r.card.swing * 100.0, 1) << " % of the 8th.\n"
+          << "Drums: kit " << r.card.kit << ", " << r.card.kicks.size() << " kick rows, hats at 1/" << r.card.hatRate
+          << (r.card.tripletHats ? " with triplet rolls" : " straight") << ", rolls " << juce::String (r.card.rollProb * 100.0, 0) << " % of phrase ends.\n"
+          << "Bass: " << (r.card.sub ? (r.card.longSub ? "long 808" : "short 808") : "played bass")
+          << ", glides " << juce::String (r.card.glideProb * 100.0, 0) << " %, octave jumps " << juce::String (r.card.octaveProb * 100.0, 0) << " %.\n"
+          << "Harmony: " << (r.card.minorKey ? "minor" : "major") << (r.card.sevenths ? ", sevenths" : "") << (r.card.ninths ? ", ninths" : "")
+          << ", " << (r.traits.chordsPerLoop > 0 ? juce::String (r.traits.chordsPerLoop) + " chords a loop" : juce::String ("chord count not stated")) << ".\n"
+          << "Palette: " << r.card.chordPreset << " / " << r.card.padPreset << " / " << r.card.leadPreset << " / " << r.card.counterPreset << ".\n"
+          << "Arrangement: ";
+        juce::StringArray f; for (auto& sec : r.card.form) f.add (juce::String (sec.name) + " " + juce::String (sec.bars));
+        s << f.joinIntoString (", ") << ".\n"
+          << "Loudness: " << number (r.traits.lufs, 1) << (r.traits.lufs > unknown ? " LUFS" : "")
+          << ", ceiling " << number (r.traits.truePeakDb, 1) << (r.traits.truePeakDb > unknown ? " dBTP" : "")
+          << ", low end mono below " << number (r.traits.monoBelowHz, 0) << (r.traits.monoBelowHz > unknown ? " Hz" : "") << ".\n"
+          << "Learnt from: " << r.learnt << (r.researched ? "" : " (no sources were read for this record; it is "
+                                                               "Squelchmoth's own earlier style card, brought into the Atlas unchanged)") << "\n";
+        if (r.conflict.isNotEmpty()) s << "Where the sources disagreed: " << r.conflict << "\n";
+        return s;
+    }
+
+    inline juce::var json (const Record& r)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("id", r.id); o->setProperty ("family", r.family); o->setProperty ("era", r.era);
+        o->setProperty ("aliases", r.aliases);
+        o->setProperty ("bpm_low", r.card.bpmLo); o->setProperty ("bpm_high", r.card.bpmHi);
+        o->setProperty ("half_time", r.card.halfTime); o->setProperty ("swing", r.card.swing);
+        o->setProperty ("kit", juce::String (r.card.kit));
+        o->setProperty ("hat_rate", r.card.hatRate); o->setProperty ("triplet_hats", r.card.tripletHats);
+        o->setProperty ("roll_probability", r.card.rollProb);
+        o->setProperty ("sub", r.card.sub); o->setProperty ("long_sub", r.card.longSub);
+        o->setProperty ("glide_probability", r.card.glideProb); o->setProperty ("octave_probability", r.card.octaveProb);
+        o->setProperty ("minor", r.card.minorKey); o->setProperty ("sevenths", r.card.sevenths); o->setProperty ("ninths", r.card.ninths);
+        o->setProperty ("chords_per_loop", r.traits.chordsPerLoop);
+        o->setProperty ("lufs", r.traits.lufs); o->setProperty ("true_peak_db", r.traits.truePeakDb);
+        o->setProperty ("mono_below_hz", r.traits.monoBelowHz);
+        o->setProperty ("researched", r.researched); o->setProperty ("learnt_from", r.learnt);
+        if (r.conflict.isNotEmpty()) o->setProperty ("source_conflicts", r.conflict);
+        juce::Array<juce::var> form;
+        for (auto& sec : r.card.form) { auto* f = new juce::DynamicObject(); f->setProperty ("name", juce::String (sec.name)); f->setProperty ("bars", sec.bars); form.add (juce::var (f)); }
+        o->setProperty ("form", form);
+        return juce::var (o);
+    }
+
+    /** How many records there are, and how many were written from sources read for them. */
+    inline juce::String count()
+    {
+        int researched = 0;
+        for (auto& r : records()) if (r.researched) ++researched;
+        return juce::String ((int) records().size()) + " style records, " + juce::String (researched)
+             + " written from sources read for them, " + juce::String ((int) records().size() - researched)
+             + " brought in from Squelchmoth's own earlier style cards";
+    }
+}

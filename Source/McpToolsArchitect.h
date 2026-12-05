@@ -146,8 +146,15 @@ void registerArchitectTools()
              else if (flag (a, "from_reference")) { job = RefListen::Store::get().latest(); if (job == nullptr) return ToolResult::error ("No reference analysed yet - analyze_reference first, or pass reference_file / reference_track"); }
              if (job != nullptr) { if (! waitFor (job, err)) return ToolResult::error (err); rq.reference = &job->result; }
 
+             // 1.96: with no reference, the words go to the Atlas first - its style records are richer than the
+             // cards and carry the figures the sources stated. A record is played exactly as written.
+             const Atlas::Record* record = nullptr;
+             if (rq.reference == nullptr && rq.style.isNotEmpty())
+                 if ((record = Atlas::find (rq.style)) != nullptr) rq.card = &record->card;
+
              const auto plan = Architect::generate (rq);
-             if (flag (a, "preview")) return ToolResult::ok (Architect::describe (plan));
+             if (flag (a, "preview")) return ToolResult::ok ((record != nullptr ? "Atlas record: " + record->id + "\n" : juce::String())
+                                                             + Architect::describe (plan));
 
              const int off = juce::jmax (1, (int) num (a, "start_bar", 1)) - 1;
              auto J = [] (const juce::String& json) { return juce::JSON::parse (json); };
@@ -208,7 +215,9 @@ void registerArchitectTools()
              // when the user has already set it)
              if (flag (a, "mix", true)) if (auto mv = session.edit->getMasterVolumePlugin()) if (std::abs (mv->getVolumeDb()) < 0.05f) { mv->setVolumeDb (-6.0f); mixed.add ("Master fader -6 dB for headroom"); }
              if (ui.refresh) ui.refresh();
-             juce::String out = Architect::describe (plan) + "\nWritten: tracks " + made.joinIntoString (", ") + ".";
+             juce::String out = (record != nullptr ? "Atlas record: " + record->id + " (" + record->family + ", " + record->era + ")"
+                                 + (record->researched ? "" : ", one of Squelchmoth's own earlier style cards") + "\n" : juce::String())
+                              + Architect::describe (plan) + "\nWritten: tracks " + made.joinIntoString (", ") + ".";
              if (! mixed.isEmpty()) out << "\nMix chains: " << mixed.joinIntoString ("; ") << " (starting points: check the meters and adjust).";
              if (! problems.isEmpty()) out << "\nProblems: " << problems.joinIntoString ("; ");
              out << "\nNext: play it; " << (plan.fromReference ? "analyze_reference action compare to see the gaps against the reference; " : "analyze_mix to check levels; ")
