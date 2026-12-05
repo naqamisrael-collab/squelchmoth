@@ -2358,6 +2358,48 @@ inline int runSelfTest()
             check (miss.contains ("No file at"), "sample tool: a missing file is refused");
         }
 
+        // --- 1.93: fetching into the library ---
+        {
+            int refusedCount = 0;
+            const char* const closed[] = { "https://www.youtube.com/watch?v=abc", "https://youtu.be/abc", "https://open.spotify.com/track/x",
+                                           "https://soundcloud.com/someone/song", "https://cdn.sndcdn.com/x.mp3", "https://music.apple.com/x",
+                                           "https://audiomack.com/x", "https://y2mate.com/x.mp3", "https://r1---sn-x.googlevideo.com/videoplayback" };
+            for (auto u : closed) if (RefLib::refuseSource (u).isNotEmpty()) ++refusedCount; else std::cout << "    not refused: " << u << "\n";
+            check (refusedCount == (int) std::size (closed), "library fetch: streaming and ripping sites are refused (" + juce::String (refusedCount) + " of " + juce::String ((int) std::size (closed)) + ")");
+            check (RefLib::refuseSource ("https://example.org/packs/kit.wav").isEmpty() && RefLib::refuseSource ("https://archive.org/download/x/x.mp3").isEmpty(),
+                   "library fetch: an ordinary file a site offers is allowed");
+            check (RefLib::refuseSource ("https://www.youtube.com/x").contains ("cannot be released"), "library fetch: the refusal says why, in plain words");
+
+            // one real fetch, from a made-up site on this computer
+            httplib::Server site;
+            juce::MemoryBlock wavBytes;
+            srcFile.loadFileAsData (wavBytes);      // the 8-bar 90 BPM loop written above: real music, so the fetch can be measured
+            site.Get ("/free/loop.wav", [&] (const httplib::Request&, httplib::Response& res) { res.set_content (std::string ((const char*) wavBytes.getData(), wavBytes.getSize()), "audio/wav"); });
+            site.Get ("/notes.txt", [] (const httplib::Request&, httplib::Response& res) { res.set_content ("not audio", "text/plain"); });
+            const int port2 = site.bind_to_any_port ("127.0.0.1"); std::thread siteThread2 ([&] { site.listen_after_bind(); });
+            const auto base2 = "http://127.0.0.1:" + juce::String (port2);
+            Web::testBase() = base2;
+            const auto fetched = call ("library", juce::String (R"({"action":"fetch","urls":[")") + base2 + R"(/free/loop.wav",")" + base2 + R"(/notes.txt","https://youtu.be/nope"],"note":"test site, free to use"})");
+            check (fetched.contains ("1 of 3 fetched") && fetched.contains ("loop") && fetched.contains ("not a sound file") && fetched.contains ("streaming or sharing site"),
+                   "library fetch: the sound file arrives, a text file is left out and the streaming link is refused, all in one answer");
+            auto grabbed = RefLib::downloadFolder().findChildFiles (juce::File::findFiles, false, "*.wav");
+            check (grabbed.size() == 1 && grabbed[0].getSize() > 100000, "library fetch: the file really is on disk (" + juce::String (grabbed.size()) + " file)");
+            if (grabbed.size() == 1)
+            {
+                auto e = RefLib::Index::get().find (grabbed[0]);
+                check (e && e->source.contains ("/free/loop.wav") && e->note == "test site, free to use" && e->analysed,
+                       "library fetch: it is measured and remembers where it came from");
+                check (RefLib::line (*e).contains ("from http"), "library fetch: every listing of it names the source");
+                const auto smp = call ("sample", juce::String (R"({"path":")") + grabbed[0].getFullPathName().replace ("\\", "/") + R"(","start_seconds":0,"length_seconds":0.5,"to":"file"})");
+                check (smp.contains ("came from") && smp.contains ("/free/loop.wav"), "library fetch: a sample taken from it says where it came from");
+            }
+            Web::testBase() = {};
+            site.stop(); siteThread2.join();
+            for (auto& f : grabbed) { RefLib::Index::get().forget (f.getFullPathName()); f.deleteFile(); }
+            check (RefLib::Index::get().size() == 1, "library fetch: forgetting the fetched file leaves the library as it was ("
+                   + juce::String (RefLib::Index::get().size()) + " entry)");
+        }
+
         // --- the window: the same two tools, reached by mouse and key ---
         {
             LibraryContent win;

@@ -6,9 +6,13 @@ void registerLibraryTools()
          "Actions: add_folder (path) - watch a folder and everything under it; remove_folder (path, forget true also drops its measurements); folders; "
          "scan (again true re-measures everything) - listen to what is new, in the background (Task Manager shows it and can stop it); status; "
          "measure (path) - one file now, and wait for it; find (text, bpm, bpm_tolerance, key 'F#m', min_seconds, max_seconds, section 'Hook', limit) - the files that measure that way, nearest first; "
-         "entry (path) - everything measured about one file, including its bar lines; forget_all. "
+         "entry (path) - everything measured about one file, including its bar lines; "
+         "fetch (url, or urls[] up to 50; optional folder and note) - downloads sound files a site offers DIRECTLY, puts them in the library and measures them at once, remembering the address each came from. "
+         "It refuses streaming and sharing sites (their records are not ours to take and a sample from one cannot be released): fetch only the user's own uploads, a maker's free download, a pack they bought, or music published under a licence that allows it. "
+         "Anything already on this computer needs no fetching - add_folder covers it. forget (path) drops one file's measurements; forget_all drops them all. "
          "Use find before sample: it gives the path, the tempo, the key and the bar numbers that make a sample land in time.",
-         R"json({"type":"object","properties":{"action":{"type":"string","enum":["add_folder","remove_folder","folders","scan","status","measure","find","entry","forget_all"]},
+         R"json({"type":"object","properties":{"action":{"type":"string","enum":["add_folder","remove_folder","folders","scan","status","measure","find","entry","fetch","forget","forget_all"]},
+            "url":{"type":"string"},"urls":{"type":"array","items":{"type":"string"}},"folder":{"type":"string"},"note":{"type":"string"},
             "path":{"type":"string"},"forget":{"type":"boolean"},"again":{"type":"boolean"},"text":{"type":"string"},"bpm":{"type":"number"},"bpm_tolerance":{"type":"number"},"key":{"type":"string"},
             "min_seconds":{"type":"number"},"max_seconds":{"type":"number"},"section":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":["action"]})json",
          [this] (const juce::var& a) -> ToolResult
@@ -34,7 +38,51 @@ void registerLibraryTools()
                  for (auto& f : fl) s << "  - " << f << "  (" << RefLib::Index::countMusicIn (juce::File (f)) << " music files)\n";
                  return ToolResult::ok (s.trimEnd());
              }
+             if (action == "forget")
+             {
+                 const juce::File f (str (a, "path"));
+                 return idx.forget (f.getFullPathName()) ? ToolResult::ok ("Forgotten: " + f.getFileName() + ". The file itself is untouched; a scan would measure it again.")
+                                                         : ToolResult::error (f.getFileName() + " is not in the library.");
+             }
              if (action == "forget_all") { idx.clear(); return ToolResult::ok ("Every measurement is forgotten. The folders are still watched; scan measures them again."); }
+
+             if (action == "fetch")
+             {
+                 juce::StringArray urls;
+                 if (auto arr = a["urls"].getArray()) for (auto& u : *arr) urls.add (u.toString().trim());
+                 if (has (a, "url")) urls.add (str (a, "url").trim());
+                 urls.removeEmptyStrings(); urls.removeDuplicates (true);
+                 if (urls.isEmpty()) return ToolResult::error ("Give url (one address) or urls (a list) of sound files a site offers directly.");
+                 if (urls.size() > 50) return ToolResult::error ("50 files at a time at most (" + juce::String (urls.size()) + " asked for).");
+                 const auto note = str (a, "note");
+                 juce::File into = RefLib::downloadFolder();
+                 if (has (a, "folder")) { const juce::File f (str (a, "folder")); if (! f.isDirectory()) return ToolResult::error (f.getFullPathName() + " is not a folder."); into = f; }
+                 juce::String got, refused; int ok = 0;
+                 for (auto& u : urls)
+                 {
+                     const auto no = RefLib::refuseSource (u);
+                     if (no.isNotEmpty()) { refused << "\n  - " << u.substring (0, 90) << "\n    " << no; continue; }
+                     juce::var d (new juce::DynamicObject());
+                     set (d, "url", u); set (d, "into", into.getFullPathName());
+                     const auto r = Web::run ("web_download", d);
+                     if (r.isError) { refused << "\n  - " << u.substring (0, 90) << "\n    " << r.text; continue; }
+                     const auto path = r.text.fromFirstOccurrenceOf ("Saved ", false, false).upToFirstOccurrenceOf (" (", false, false).trim();
+                     const juce::File f (path);
+                     if (! f.existsAsFile()) { refused << "\n  - " << u.substring (0, 90) << "\n    the file did not arrive"; continue; }
+                     if (! RefLib::isMusicFile (f)) { refused << "\n  - " << f.getFileName() << "\n    not a sound file, so it was left out of the library"; continue; }
+                     auto e = RefLib::measure (f);
+                     e.source = u; e.note = note;
+                     idx.put (e);
+                     ++ok;
+                     got << "\n  " << (e.analysed ? RefLib::line (e) : f.getFullPathName() + "  (saved, but could not be measured: " + e.error + ")");
+                 }
+                 juce::String s = juce::String (ok) + " of " + juce::String (urls.size()) + " fetched into " + into.getFullPathName() + " and measured.";
+                 if (got.isNotEmpty()) s << got;
+                 if (refused.isNotEmpty()) s << "\n\nNot fetched:" << refused;
+                 if (ok > 0) s << "\n\nTell the user where each one came from, and that what they may do with it is set by that source's licence.";
+                 if (! into.isAChildOf (RefLib::folder()) && ! idx.folders().contains (into.getFullPathName())) s << "\nThat folder is not watched yet (library action add_folder) - the files are measured and findable all the same.";
+                 return ok > 0 ? ToolResult::ok (s) : ToolResult::error (s);
+             }
 
              if (action == "scan")
              {
@@ -137,6 +185,9 @@ void registerLibraryTools()
              if (! res.ok) return ToolResult::error (res.error);
 
              juce::String s = res.what + "\n" + res.file.getFullPathName();
+             if (const auto known = RefLib::Index::get().find (r.source); known && known->source.isNotEmpty())
+                 s << "\nThat file came from " << known->source << (known->note.isNotEmpty() ? "  (" + known->note + ")" : juce::String())
+                   << "\nSay so to the user: what may be done with this sample is set by where it came from.";
              for (auto& sl : res.slices) s << "\n  " << sl.getFileName();
 
              const auto to = str (a, "to", "file");

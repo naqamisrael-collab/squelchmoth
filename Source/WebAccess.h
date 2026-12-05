@@ -398,7 +398,9 @@ namespace Web
         const juce::int64 cap = (juce::int64) 1024 * 1024 * 1024;
         if (o.length > cap) return bad ("That file is " + juce::String (o.length / (1024 * 1024)) + " MB; the limit is 1024 MB.");
         const auto name = fileNameFor (o.url, a["name"].toString(), o.type);
-        const auto dest = downloadsFolder().getNonexistentChildFile (name.upToLastOccurrenceOf (".", false, false), name.containsChar ('.') ? "." + name.fromLastOccurrenceOf (".", false, false) : juce::String(), false);
+        const juce::File askedFolder (a["into"].toString().trim());          // 1.93: the Reference Library asks for its own folder
+        const auto folder = askedFolder.isDirectory() ? askedFolder : downloadsFolder();
+        const auto dest = folder.getNonexistentChildFile (name.upToLastOccurrenceOf (".", false, false), name.containsChar ('.') ? "." + name.fromLastOccurrenceOf (".", false, false) : juce::String(), false);
         auto got = std::make_shared<std::atomic<juce::int64>> (0); const juce::int64 total = o.length;
         const int task = Tasks::List::get().begin ("Download: " + dest.getFileName(), [got, total] { return total > 0 ? (float) ((double) got->load() / (double) total) : -1.0f; }, [got] { return juce::String (got->load() / (1024 * 1024)) + " MB"; }, true);
         const Tasks::Current cur (task);

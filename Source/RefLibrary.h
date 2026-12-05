@@ -62,6 +62,7 @@ namespace RefLib
         std::vector<double> bars;            // bar start times in seconds: what makes a sample land on the beat
         std::vector<Section> sections;
         juce::String chordLoop;              // the first section's chords, as roman numerals
+        juce::String source, note;           // 1.93: where it came from, and what the user was told about using it
 
         /** Whether the measurement still belongs to the file on disk. */
         bool matches (const juce::File& f) const { return f.getSize() == size && f.getLastModificationTime().toMilliseconds() == modified; }
@@ -114,6 +115,8 @@ namespace RefLib
         for (auto& s : e.sections) { auto so = new juce::DynamicObject(); so->setProperty ("name", s.name); so->setProperty ("at", s.startSec); so->setProperty ("bars", s.bars); so->setProperty ("elements", s.elements); secs.add (juce::var (so)); }
         set ("sections", secs);
         if (e.chordLoop.isNotEmpty()) set ("chords", e.chordLoop);
+        if (e.source.isNotEmpty()) set ("source", e.source);
+        if (e.note.isNotEmpty()) set ("note", e.note);
         return juce::var (o);
     }
     inline Entry fromVar (const juce::var& v)
@@ -132,6 +135,7 @@ namespace RefLib
         if (auto a = v["bars"].getArray()) for (auto& b : *a) e.bars.push_back ((double) b);
         if (auto a = v["sections"].getArray()) for (auto& s : *a) e.sections.push_back ({ s["name"].toString(), (double) s["at"], (int) s["bars"], (int) s["elements"] });
         e.chordLoop = v["chords"].toString();
+        e.source = v["source"].toString(); e.note = v["note"].toString();
         return e;
     }
 
@@ -199,6 +203,18 @@ namespace RefLib
             save();
         }
         void clear() { { std::lock_guard<std::mutex> lk (lock); entries.clear(); } save(); }
+        /** Forgets one file's measurements (the file itself is left alone). True when it was there. */
+        bool forget (const juce::String& path)
+        {
+            bool had = false;
+            {
+                std::lock_guard<std::mutex> lk (lock);
+                for (int i = (int) entries.size(); --i >= 0;)
+                    if (entries[(size_t) i].path == path) { entries.erase (entries.begin() + i); had = true; }
+            }
+            if (had) save();
+            return had;
+        }
 
         void save()
         {
@@ -379,6 +395,32 @@ namespace RefLib
         return hits;
     }
 
+    /** Where downloaded references and samples are kept: a folder inside the first watched folder, or a library
+        folder of its own, so a scan finds them like anything else. */
+    inline juce::File downloadFolder()
+    {
+        auto f = folder().getChildFile ("Downloaded");
+        f.createDirectory(); return f;
+    }
+
+    /** Sites whose audio is not ours to take, whatever a link looks like. The rule is the owner's own, from the start
+        of this project: original work, nothing of theirs copied, and no downloader for streaming sites. */
+    inline juce::String refuseSource (const juce::String& url)
+    {
+        static const char* const closed[] = { "youtube.com", "youtu.be", "googlevideo.com", "spotify.com", "scdn.co",
+                                              "soundcloud.com", "sndcdn.com", "apple.com/music", "music.apple.com",
+                                              "deezer.com", "tidal.com", "audiomack.com", "bandcamp.com", "datpiff.com",
+                                              "mixtapemonkey.com", "my-free-mp3", "mp3juice", "y2mate", "savefrom",
+                                              "ytmp3", "320kbps", "mp3download" };
+        const auto u = url.toLowerCase();
+        for (auto c : closed)
+            if (u.contains (c))
+                return juce::String ("That is a streaming or sharing site (") + c + "). Squelchmoth does not take audio from those: the records there belong to whoever made them, "
+                       "and a sample copied out of one cannot be released. Fetch only files a site offers you outright - your own uploads, a maker's free download, a sample pack you bought, "
+                       "or music published under a licence that allows it. Anything already on this computer can simply be added with library action add_folder.";
+        return {};
+    }
+
     /** One line describing a file, the way the tool and the window both say it. */
     inline juce::String line (const Entry& e)
     {
@@ -388,6 +430,7 @@ namespace RefLib
         if (! e.sections.empty()) { s << ", " << (int) e.sections.size() << " sections"; }
         if (e.chordLoop.isNotEmpty()) s << ", " << e.chordLoop;
         s << "\n      " << e.path;
+        if (e.source.isNotEmpty()) s << "\n      from " << e.source << (e.note.isNotEmpty() ? "  (" + e.note + ")" : juce::String());
         return s;
     }
 }
