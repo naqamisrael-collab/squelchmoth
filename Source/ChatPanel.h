@@ -471,6 +471,7 @@ namespace Chat
         {
             // 1.89: the web tools wait on the network and never touch the session, so they run here, on the worker - the app stays live
             if (Web::isWebTool (name)) { const auto r = Web::run (name, input); return r.isError ? ToolResult::error (r.text) : ToolResult::ok (r.text); }
+            if (Web::waitsOnTheNetwork (name, input)) { tools.caller = providerName (provider); return tools.call (name, input); }
             struct Pending { ToolResult result = ToolResult::error ("Stopped before this tool ran."); juce::WaitableEvent done; };
             auto pending = std::make_shared<Pending>();
             juce::MessageManager::callAsync ([pending, name, input, alive = juce::WeakReference<Engine> (this)]

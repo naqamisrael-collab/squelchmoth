@@ -7,11 +7,13 @@ void registerLibraryTools()
          "scan (again true re-measures everything) - listen to what is new, in the background (Task Manager shows it and can stop it); status; "
          "measure (path) - one file now, and wait for it; find (text, bpm, bpm_tolerance, key 'F#m', min_seconds, max_seconds, section 'Hook', limit) - the files that measure that way, nearest first; "
          "entry (path) - everything measured about one file, including its bar lines; "
+         "find_free (text, limit up to 30, sellable_only true by default, most_megabytes) - searches the Internet Archive's two million licensed audio items and hands back direct download addresses with each one's licence in plain words, ready for fetch. Items with no licence are never offered. "
          "fetch (url, or urls[] up to 50; optional folder and note) - downloads sound files a site offers DIRECTLY, puts them in the library and measures them at once, remembering the address each came from. "
          "It refuses streaming and sharing sites (their records are not ours to take and a sample from one cannot be released): fetch only the user's own uploads, a maker's free download, a pack they bought, or music published under a licence that allows it. "
          "Anything already on this computer needs no fetching - add_folder covers it. forget (path) drops one file's measurements; forget_all drops them all. "
          "Use find before sample: it gives the path, the tempo, the key and the bar numbers that make a sample land in time.",
-         R"json({"type":"object","properties":{"action":{"type":"string","enum":["add_folder","remove_folder","folders","scan","status","measure","find","entry","fetch","forget","forget_all"]},
+         R"json({"type":"object","properties":{"action":{"type":"string","enum":["add_folder","remove_folder","folders","scan","status","measure","find","entry","find_free","fetch","forget","forget_all"]},
+            "limit_free":{"type":"integer"},"sellable_only":{"type":"boolean"},"most_megabytes":{"type":"number"},
             "url":{"type":"string"},"urls":{"type":"array","items":{"type":"string"}},"folder":{"type":"string"},"note":{"type":"string"},
             "path":{"type":"string"},"forget":{"type":"boolean"},"again":{"type":"boolean"},"text":{"type":"string"},"bpm":{"type":"number"},"bpm_tolerance":{"type":"number"},"key":{"type":"string"},
             "min_seconds":{"type":"number"},"max_seconds":{"type":"number"},"section":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":["action"]})json",
@@ -46,6 +48,23 @@ void registerLibraryTools()
              }
              if (action == "forget_all") { idx.clear(); return ToolResult::ok ("Every measurement is forgotten. The folders are still watched; scan measures them again."); }
 
+             if (action == "find_free")
+             {
+                 juce::String err; juce::int64 total = 0;
+                 const int want = juce::jlimit (1, 30, has (a, "limit") ? (int) a["limit"] : 10);
+                 const bool sellable = flag (a, "sellable_only", true);
+                 const juce::int64 cap = (juce::int64) juce::jlimit (1.0, 300.0, num (a, "most_megabytes", 60.0)) * 1024 * 1024;
+                 auto hits = FreeMusic::search (str (a, "text"), want, sellable, cap, err, total);
+                 if (hits.empty()) return ToolResult::error (err.isNotEmpty() ? err : juce::String ("Nothing was found."));
+                 juce::String s;
+                 s << hits.size() << " of " << total << " licensed audio items at the Internet Archive"
+                   << (sellable ? " that may be sampled in music you sell" : "") << ":\n";
+                 int n = 0; for (auto& it : hits) s << FreeMusic::describe (it, ++n) << "\n";
+                 s << "\nlibrary action fetch with those download addresses brings them in and measures them. "
+                   << "Give the user the licence of anything you fetch, and the item page as its credit. "
+                   << "This searches the Internet Archive only; ccMixter refuses programs and Openverse publishes no usable documentation.";
+                 return ToolResult::ok (s);
+             }
              if (action == "fetch")
              {
                  juce::StringArray urls;

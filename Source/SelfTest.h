@@ -2358,6 +2358,98 @@ inline int runSelfTest()
             check (miss.contains ("No file at"), "sample tool: a missing file is refused");
         }
 
+        // --- 1.94: finding music that is free to use ---
+        {
+            check (FreeMusic::licenceInWords ("https://creativecommons.org/publicdomain/zero/1.0/").contains ("public domain")
+                   && FreeMusic::licenceInWords ("http://creativecommons.org/licenses/by/4.0/").contains ("with credit")
+                   && FreeMusic::licenceInWords ("http://creativecommons.org/licenses/by-nc-sa/3.0/").contains ("NOT in anything you sell")
+                   && FreeMusic::licenceInWords ("http://creativecommons.org/licenses/by-nd/4.0/").contains ("not sampled")
+                   && FreeMusic::licenceInWords ("https://archive.org/about/terms.php").isEmpty(),
+                   "free music: a licence address is put into plain words, and one that is not a licence is left blank");
+            check (FreeMusic::allowsSellingAndSampling ("https://creativecommons.org/publicdomain/zero/1.0/")
+                   && FreeMusic::allowsSellingAndSampling ("http://creativecommons.org/licenses/by-sa/4.0/")
+                   && ! FreeMusic::allowsSellingAndSampling ("http://creativecommons.org/licenses/by-nc/4.0/")
+                   && ! FreeMusic::allowsSellingAndSampling ("http://creativecommons.org/licenses/by-nd/4.0/")
+                   && ! FreeMusic::allowsSellingAndSampling (""),
+                   "free music: only the licences that really allow selling and sampling pass");
+            check (std::abs (FreeMusic::lengthSeconds ("354.21") - 354.21) < 0.01 && std::abs (FreeMusic::lengthSeconds ("11:18") - 678.0) < 0.01
+                   && std::abs (FreeMusic::lengthSeconds ("1:02:03") - 3723.0) < 0.01 && FreeMusic::lengthSeconds ("") == 0.0,
+                   "free music: a length reads whether it is seconds or minutes and seconds (both shapes come back from them)");
+            {
+                const auto u = FreeMusic::searchUrl ("piano", 10, 1, true);
+                // VERIFIED against the live endpoint: five fields sent as five fl[] parameters came back with
+                // identifier alone; sent as one comma-joined value every field arrives. So: exactly one fl[], holding them all.
+                int flCount = 0; for (int i = 0; i + 8 <= u.length(); ++i) if (u.substring (i, i + 8) == "fl%5B%5D") ++flCount;
+                const auto fields = u.fromFirstOccurrenceOf ("fl%5B%5D=", false, false).upToFirstOccurrenceOf ("&", false, false);
+                check (u.contains ("advancedsearch.php") && u.contains ("output=json") && u.contains ("rows=10") && flCount == 1
+                       && fields.contains ("identifier") && fields.contains ("title") && fields.contains ("creator") && fields.contains ("licenseurl"),
+                       "free music: every field goes up in ONE fl[] value (" + juce::String (flCount) + " fl[], holding '" + fields + "')");
+                check (FreeMusic::searchUrl ("", 10, 1, false).contains ("mediatype%3A(audio)"), "free music: a search with no words still asks only for audio");
+            }
+            // the file chooser, on the shapes their metadata really uses (every number a string, length in two forms)
+            {
+                auto meta = juce::JSON::parse (R"({"files":[
+                    {"name":"song.afpk","source":"derivative","format":"Columbia Peaks","size":"100640"},
+                    {"name":"song.mp3","source":"derivative","format":"VBR MP3","size":"15786687","length":"11:18","title":"Morning Dew","creator":"A Band","bitrate":"186"},
+                    {"name":"song.flac","source":"original","format":"Flac","size":"62482977","length":"354.21","title":"Morning Dew"},
+                    {"name":"huge.flac","source":"original","format":"Flac","size":"999999999","length":"20.0"}]})");
+                FreeMusic::Item it; it.identifier = "an-item";
+                const bool got = FreeMusic::chooseFile (meta, (juce::int64) 80 * 1024 * 1024, it);
+                check (got && it.fileName == "song.flac" && it.bytes == 62482977 && std::abs (it.seconds - 354.21) < 0.01 && it.title == "Morning Dew"
+                       && it.downloadUrl.endsWith ("/download/an-item/song.flac"),
+                       "free music: it takes the best sound file inside the size limit and builds its download address (" + it.fileName + ")");
+                FreeMusic::Item small; small.identifier = "an-item";
+                check (FreeMusic::chooseFile (meta, (juce::int64) 20 * 1024 * 1024, small) && small.fileName == "song.mp3",
+                       "free music: with a smaller limit it takes the MP3 instead (" + small.fileName + ")");
+                FreeMusic::Item none; none.identifier = "x";
+                check (! FreeMusic::chooseFile (juce::JSON::parse (R"({"files":[{"name":"a.txt","format":"Text","size":"10"}]})"), 1000000, none),
+                       "free music: an item with no sound file is passed over");
+            }
+            // end to end against a made-up archive on this computer
+            {
+                httplib::Server arch;
+                arch.Get ("/advancedsearch.php", [] (const httplib::Request&, httplib::Response& res)
+                {
+                    res.set_content (R"({"responseHeader":{"status":0},"response":{"numFound":2085888,"start":0,"docs":[
+                        {"identifier":"good-one","title":"A Free Loop","creator":["Someone"],"licenseurl":["http://creativecommons.org/licenses/by/4.0/"]},
+                        {"identifier":"nc-one","title":"Not For Sale","creator":"Someone","licenseurl":"http://creativecommons.org/licenses/by-nc/3.0/"},
+                        {"identifier":"nolicence","title":"No Licence Here","creator":"Someone"},
+                        {"identifier":"nocreator","title":"No Creator Key","licenseurl":"http://creativecommons.org/publicdomain/zero/1.0/"}]}})", "application/json");
+                });
+                arch.Get (R"(/metadata/(.+))", [] (const httplib::Request& req, httplib::Response& res)
+                {
+                    const juce::String id (req.matches[1].str());
+                    // every item but the unlicensed one has a usable file, so the licence rule is what decides
+                    if (id == "good-one" || id == "nocreator" || id == "nc-one") res.set_content (R"({"files":[{"name":"loop.wav","source":"original","format":"Wave","size":"800000","length":"8.0","title":"A Free Loop"}]})", "application/json");
+                    else res.set_content (R"({"files":[]})", "application/json");
+                });
+                const int portA = arch.bind_to_any_port ("127.0.0.1"); std::thread archThread ([&] { arch.listen_after_bind(); });
+                const auto baseA = "http://127.0.0.1:" + juce::String (portA);
+                FreeMusic::testBase() = baseA; Web::testBase() = baseA;
+                juce::String err; juce::int64 total = 0;
+                auto hits = FreeMusic::search ("loop", 10, true, (juce::int64) 60 * 1024 * 1024, err, total);
+                check (hits.size() == 2 && hits[0].identifier == "good-one" && total == 2085888
+                       && hits[0].licence.contains ("with credit") && hits[0].downloadUrl.endsWith ("/download/good-one/loop.wav")
+                       && hits[0].creator == "Someone" && hits[1].identifier == "nocreator" && hits[1].creator.isEmpty(),
+                       "free music: of four items only the two that may be sampled and sold come back, including one with no creator named ("
+                       + juce::String ((int) hits.size()) + " of 4, " + err + ")");
+                juce::int64 t2 = 0; juce::String e2;
+                auto all = FreeMusic::search ("loop", 10, false, (juce::int64) 60 * 1024 * 1024, e2, t2);
+                check (all.size() == 3, "free music: with sellable_only off the NC item is included but the one with no licence is STILL left out ("
+                       + juce::String ((int) all.size()) + " of 4)");
+                const auto tool = call ("library", R"({"action":"find_free","text":"loop","limit":5})");
+                check (tool.contains ("A Free Loop") && tool.contains ("CC BY") && tool.contains ("/download/good-one/loop.wav") && tool.contains ("Internet Archive only"),
+                       "free music tool: the list names the title, the licence, the download address and what it does not search");
+                FreeMusic::testBase() = {}; Web::testBase() = {};
+                arch.stop(); archThread.join();
+            }
+            check (Web::waitsOnTheNetwork ("library", juce::JSON::parse (R"({"action":"fetch"})"))
+                   && Web::waitsOnTheNetwork ("library", juce::JSON::parse (R"({"action":"find_free"})"))
+                   && ! Web::waitsOnTheNetwork ("library", juce::JSON::parse (R"({"action":"find"})"))
+                   && ! Web::waitsOnTheNetwork ("sample", juce::var()),
+                   "free music: only the two networked library actions are moved off the message thread");
+        }
+
         // --- 1.93: fetching into the library ---
         {
             int refusedCount = 0;

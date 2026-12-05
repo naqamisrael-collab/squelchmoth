@@ -315,6 +315,8 @@ private:
 
         if (Web::isWebTool (name))        // 1.89: waits on the network, never touches the session: its own thread, the app stays live
             std::thread ([promise, name, args] { const auto r = Web::run (name, args); promise->set_value (r.isError ? ToolResult::error (r.text) : ToolResult::ok (r.text)); }).detach();
+        else if (Web::waitsOnTheNetwork (name, args))     // 1.94: the Reference Library's fetch and find_free, likewise
+            std::thread ([this, promise, name, args] { tools.caller = "Claude"; promise->set_value (tools.call (name, args)); }).detach();
         else
         juce::MessageManager::callAsync ([this, promise, name, args, who]
         {

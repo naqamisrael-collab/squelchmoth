@@ -21,6 +21,16 @@ namespace Web
 {
     inline bool isWebTool (const juce::String& name) { return name == "web_search" || name == "web_fetch" || name == "web_download"; }
 
+    /** 1.94: any call that waits on the network and never touches the session, so it runs off the message thread and
+        the app stays live - the three web tools, and the Reference Library's two networked actions. */
+    inline bool waitsOnTheNetwork (const juce::String& name, const juce::var& args)
+    {
+        if (isWebTool (name)) return true;
+        if (name != "library") return false;
+        const auto action = args["action"].toString();
+        return action == "fetch" || action == "find_free";
+    }
+
     struct Answer { juce::String text; bool isError = false; };
     inline Answer good (const juce::String& t) { return { t, false }; }
     inline Answer bad (const juce::String& t)  { return { t, true }; }
@@ -319,7 +329,8 @@ namespace Web
             juce::StringPairArray headers; int status = 0;
             const auto opts = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (timeoutMs).withNumRedirectsToFollow (0)
                                   .withStatusCode (&status).withResponseHeaders (&headers)
-                                  .withExtraHeaders ("User-Agent: Squelchmoth/" JUCE_APPLICATION_VERSION_STRING "\r\nAccept: text/html,application/xhtml+xml,application/json,text/plain,*/*;q=0.8");
+                                  .withExtraHeaders ("User-Agent: Squelchmoth/" JUCE_APPLICATION_VERSION_STRING " (music production program; reference library)"
+                                                     "\r\nAccept: text/html,application/xhtml+xml,application/json,text/plain,*/*;q=0.8");
             auto in = juce::URL (url).createInputStream (opts);
             if (in == nullptr) { o.error = "Couldn't reach " + hostOf (url) + " (check the address and the internet connection)."; return o; }
             if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)

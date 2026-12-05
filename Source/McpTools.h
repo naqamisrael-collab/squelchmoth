@@ -37,6 +37,7 @@
 #include "WebAccess.h"
 #include "RefLibrary.h"
 #include "SampleTake.h"
+#include "FreeMusic.h"
 #include "VideoProxy.h"
 #include "VideoCuts.h"
 #include "VideoText.h"
