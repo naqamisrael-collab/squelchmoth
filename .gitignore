@@ -1,3 +1,4 @@
-build/
-tracktion_engine/
 *.dmg
+build/
+dist/Squelchmoth-macOS.zip
+tracktion_engine/

@@ -33,7 +33,7 @@ make_uninstaller () {   # $1 = output folder
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleExecutable</key><string>Uninstall Squelchmoth</string>
-  <key>CFBundleIdentifier</key><string>com.jamarstewart.squelchmoth.uninstaller</string>
+  <key>CFBundleIdentifier</key><string>com.richnoiseaudio.squelchmoth.uninstaller</string>
   <key>CFBundleName</key><string>Uninstall Squelchmoth</string>
   <key>CFBundleDisplayName</key><string>Uninstall Squelchmoth</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -91,15 +91,15 @@ make_pkg () {
     mkbom -u 0 -g 80 "$W/root" "$W/flat/app.pkg/Bom" >/dev/null
     cat > "$W/flat/app.pkg/PackageInfo" <<XML
 <?xml version="1.0" encoding="utf-8"?>
-<pkg-info overwrite-permissions="false" relocatable="false" identifier="com.jamarstewart.squelchmoth.app" postinstall-action="none" version="$VER" format-version="2" generator-version="Squelchmoth make_pkg" install-location="/Applications" auth="root">
+<pkg-info overwrite-permissions="false" relocatable="false" identifier="com.richnoiseaudio.squelchmoth.app" postinstall-action="none" version="$VER" format-version="2" generator-version="Squelchmoth make_pkg" install-location="/Applications" auth="root">
     <payload numberOfFiles="$FILES" installKBytes="$KB"/>
-    <bundle path="./Squelchmoth.app" id="com.jamarstewart.squelchmoth" CFBundleShortVersionString="$VER" CFBundleVersion="$VER"/>
-    <bundle path="./Uninstall Squelchmoth.app" id="com.jamarstewart.squelchmoth.uninstaller" CFBundleShortVersionString="$VER" CFBundleVersion="$VER"/>
+    <bundle path="./Squelchmoth.app" id="com.richnoiseaudio.squelchmoth" CFBundleShortVersionString="$VER" CFBundleVersion="$VER"/>
+    <bundle path="./Uninstall Squelchmoth.app" id="com.richnoiseaudio.squelchmoth.uninstaller" CFBundleShortVersionString="$VER" CFBundleVersion="$VER"/>
     <bundle-version>
-        <bundle id="com.jamarstewart.squelchmoth"/>
+        <bundle id="com.richnoiseaudio.squelchmoth"/>
     </bundle-version>
     <upgrade-bundle>
-        <bundle id="com.jamarstewart.squelchmoth"/>
+        <bundle id="com.richnoiseaudio.squelchmoth"/>
     </upgrade-bundle>
     <update-bundle/>
     <atomic-update-bundle/>
@@ -111,7 +111,7 @@ XML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
     <title>Squelchmoth $VER</title>
-    <organization>com.jamarstewart</organization>
+    <organization>com.richnoiseaudio</organization>
     <options customize="never" require-scripts="false" hostArchitectures="$ARCH" rootVolumeOnly="true"/>
     <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
     <welcome file="welcome.html" mime-type="text/html"/>
@@ -121,14 +121,14 @@ XML
     <allowed-os-versions><os-version min="11.0"/></allowed-os-versions>
     <choices-outline>
         <line choice="default">
-            <line choice="com.jamarstewart.squelchmoth.app"/>
+            <line choice="com.richnoiseaudio.squelchmoth.app"/>
         </line>
     </choices-outline>
     <choice id="default" title="Squelchmoth"/>
-    <choice id="com.jamarstewart.squelchmoth.app" visible="false" title="Squelchmoth" description="Squelchmoth.app and Uninstall Squelchmoth.app in Applications">
-        <pkg-ref id="com.jamarstewart.squelchmoth.app"/>
+    <choice id="com.richnoiseaudio.squelchmoth.app" visible="false" title="Squelchmoth" description="Squelchmoth.app and Uninstall Squelchmoth.app in Applications">
+        <pkg-ref id="com.richnoiseaudio.squelchmoth.app"/>
     </choice>
-    <pkg-ref id="com.jamarstewart.squelchmoth.app" version="$VER" onConclusion="none" installKBytes="$KB">#app.pkg</pkg-ref>
+    <pkg-ref id="com.richnoiseaudio.squelchmoth.app" version="$VER" onConclusion="none" installKBytes="$KB">#app.pkg</pkg-ref>
 </installer-gui-script>
 XML
     cp scripts/pkg/welcome.html scripts/pkg/readme.html scripts/pkg/conclusion.html scripts/pkg/license.txt "$W/flat/Resources/en.lproj/"

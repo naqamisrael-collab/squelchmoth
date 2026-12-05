@@ -19,7 +19,7 @@ else
     CHOICE=$(ask "This removes Squelchmoth from this Mac: the app, this uninstaller, its settings, caches and logs.\n\nYour sessions, recordings, bounces, presets and backups in Documents are KEPT unless you choose Remove Everything (they then go to the Trash).\n\nSquelchmoth will quit first." '"Cancel", "Remove Everything", "Uninstall"' "Uninstall") || exit 0
     [ -z "$CHOICE" ] && exit 0
     # quit Squelchmoth politely (it offers to save), then make sure
-    osascript -e 'tell application id "com.jamarstewart.squelchmoth" to quit' >/dev/null 2>&1
+    osascript -e 'tell application id "com.richnoiseaudio.squelchmoth" to quit' >/dev/null 2>&1
     for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Squelchmoth >/dev/null || break; sleep 1; done
     pkill -x Squelchmoth 2>/dev/null
 fi
@@ -49,9 +49,9 @@ else
     elif [ -n "$DRY" ]; then echo "would run: rm -rf (contents of) $SUP except Session Backups"; fi
 fi
 for p in "$HOME/Library/Squelchmoth" "$HOME/Library/Application Support/SquelchmothSelfTest" \
-         "$HOME/Library/Caches/com.jamarstewart.squelchmoth" "$HOME/Library/Logs/Squelchmoth" \
-         "$HOME/Library/Saved Application State/com.jamarstewart.squelchmoth.savedState" \
-         "$HOME/Library/Preferences/com.jamarstewart.squelchmoth.plist" "$HOME/Library/HTTPStorages/com.jamarstewart.squelchmoth"; do
+         "$HOME/Library/Caches/com.richnoiseaudio.squelchmoth" "$HOME/Library/Logs/Squelchmoth" \
+         "$HOME/Library/Saved Application State/com.richnoiseaudio.squelchmoth.savedState" \
+         "$HOME/Library/Preferences/com.richnoiseaudio.squelchmoth.plist" "$HOME/Library/HTTPStorages/com.richnoiseaudio.squelchmoth"; do
     if [ -e "$p" ] || [ -n "$DRY" ]; then run rm -rf "$p"; fi
 done
 
@@ -66,9 +66,9 @@ fi
 # 2. the apps and the installer receipts (an administrator password when the Installer put them there)
 CMD=""
 for a in "${APPS[@]}"; do CMD="$CMD rm -rf '$a';"; done
-CMD="$CMD /usr/sbin/pkgutil --forget com.jamarstewart.squelchmoth.app >/dev/null 2>&1; true"
+CMD="$CMD /usr/sbin/pkgutil --forget com.richnoiseaudio.squelchmoth.app >/dev/null 2>&1; true"
 NEED_ADMIN=0
-/usr/sbin/pkgutil --pkg-info com.jamarstewart.squelchmoth.app >/dev/null 2>&1 && NEED_ADMIN=1
+/usr/sbin/pkgutil --pkg-info com.richnoiseaudio.squelchmoth.app >/dev/null 2>&1 && NEED_ADMIN=1
 for a in "${APPS[@]}"; do { [ -w "$(dirname "$a")" ] && [ -O "$a" ]; } || NEED_ADMIN=1; done
 if [ -n "$DRY" ]; then
     echo "would run$( [ $NEED_ADMIN = 1 ] && echo ' (with administrator password)' ): $CMD"

@@ -2,7 +2,7 @@
 set(CMAKE_SYSTEM_NAME Darwin)
 set(CMAKE_SYSTEM_PROCESSOR arm64)
 set(ZIGMAC /home/claude/zigmac/bin)
-set(MACSDK /home/claude/macsdk/MacOSX13.3.sdk)
+set(MACSDK /home/claude/macsdk/MacOSX14.5.sdk)
 set(CMAKE_C_COMPILER ${ZIGMAC}/arm64-apple-darwin-clang)
 set(CMAKE_CXX_COMPILER ${ZIGMAC}/arm64-apple-darwin-clang++)
 set(CMAKE_AR ${ZIGMAC}/arm64-apple-darwin-ar)
