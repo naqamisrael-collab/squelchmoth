@@ -1013,7 +1013,7 @@ inline int runSelfTest()
             if (er.error.contains ("too close")) er = Capacity::engineRun (*engine, 48, 8.0);          // a busy machine: once more, with more to measure
             const auto capText = Capacity::run (*engine, nullptr, 0.3, 16, 3.0);
             check (one.error.isEmpty() && one.took > 0.0 && er.error.isEmpty() && er.took > er.tookHalf && er.tookHalf > 0.0 && er.perChannelPct > 0.0 && er.perChannelPct < 50.0 && session->getTracks().size() == tracksBefore
-                   && (capText.engine.error.isNotEmpty() || (capText.engineTracks == Capacity::tracksFor (capText.engine.perChannelPct, capText.cores) && capText.text.contains ("Through the engine") && capText.text.contains ("This is the figure to go by")))
+                   && (capText.engine.error.isNotEmpty() || (capText.engineTracks == Capacity::tracksFor (capText.engine.perChannelPct, capText.cores) && capText.text.contains ("Through the engine") && capText.text.contains ("System Usage while the session plays")))
                    && juce::File::getSpecialLocation (juce::File::tempDirectory).findChildFiles (juce::File::findDirectories, false, "sqm_capacity_engine_*").isEmpty(),
                    "capacity through the engine: " + juce::String (er.channels / 2) + " standard channels of " + juce::String (er.seconds, 0) + " s render in " + juce::String (er.tookHalf, 2) + " s, " + juce::String (er.channels) + " in " + juce::String (er.took, 2)
                    + " s: each added channel costs " + juce::String (er.perChannelPct, 2) + " % of a core (plug-ins alone " + juce::String (capText.stripPct, 2) + " %); " + er.error + " the open session untouched, nothing left on disk");
@@ -2356,6 +2356,40 @@ inline int runSelfTest()
             check (smp.contains ("Took") && smp.contains (".wav"), "sample tool: two bars taken and the file named (" + smp.upToFirstOccurrenceOf ("\n", false, false) + ")");
             const auto miss = call ("sample", R"({"path":"/no/such/sample.wav"})", false);
             check (miss.contains ("No file at"), "sample tool: a missing file is refused");
+        }
+
+        // --- 1.95: the capacity test says only what it measured ---
+        {
+            const double c0 = Capacity::processCpuSeconds();
+            volatile double burn = 0.0; for (int i = 0; i < 4000000; ++i) burn += std::sqrt ((double) i);
+            const double c1 = Capacity::processCpuSeconds();
+            check (c0 >= 0.0 && c1 > c0 && c1 - c0 < 60.0,
+                   "capacity: the processor time the program has used can be read and rises as work is done (" + juce::String (c0, 3) + " s -> " + juce::String (c1, 3) + " s)");
+
+            Capacity::Result low;                                   // a channel that costs less through the engine than its own plug-ins: impossible, and the report must say so
+            low.cores = 4; low.stripPct = 1.00; low.stripParts.add ("Prism EQ 0.50 %"); low.stripParts.add ("Apex Dynamics 0.50 %");
+            low.tracks = Capacity::tracksFor (low.stripPct, low.cores);
+            low.engine.channels = 32; low.engine.seconds = 8.0; low.engine.tookHalf = 1.0; low.engine.took = 1.4; low.engine.perChannelPct = 0.30; low.engine.byProcessorTime = true;
+            low.engineTracks = Capacity::tracksFor (low.engine.perChannelPct, low.cores);
+            const auto lowText = Capacity::describe (low, nullptr);
+            check (lowText.contains ("That cannot be true") && lowText.contains ("spread its work over threads") && lowText.contains ("Go by System Usage")
+                   && ! lowText.contains ("figure to go by"),
+                   "capacity: a channel cheaper through the engine than its own plug-ins is called impossible, not reported as the answer");
+
+            Capacity::Result ok = low;                              // the figures as they should come out: engine above plug-ins, both stated as ceilings
+            ok.engine.perChannelPct = 1.60; ok.engineTracks = Capacity::tracksFor (ok.engine.perChannelPct, ok.cores);
+            const auto okText = Capacity::describe (ok, nullptr);
+            check (okText.contains ("Both figures are ceilings") && okText.contains ("timed by the processor time the whole program used") && ! okText.contains ("That cannot be true")
+                   && okText.contains ("about " + juce::String (ok.engineTracks) + " channels"),
+                   "capacity: believable figures are given as ceilings and say how they were timed (" + juce::String (ok.engineTracks) + " channels)");
+
+            ok.engine.byProcessorTime = false;                      // a system that will not say: the report must not claim processor time
+            const auto clockText = Capacity::describe (ok, nullptr);
+            const auto real = Capacity::engineRender (*engine, 4, 2.0);
+            check (clockText.contains ("timed by the clock on the wall") && ! clockText.contains ("timed by the processor time")
+                   && real.byProcessorTime == (Capacity::processCpuSeconds() >= 0.0),
+                   "capacity: a render is timed by processor time where the system says it" + juce::String (real.byProcessorTime ? " (it does here)" : " and by the clock where it will not (as here)")
+                   + ", and the report says which");
         }
 
         // --- 1.94: finding music that is free to use ---

@@ -6,6 +6,7 @@
 
 #include <JuceHeader.h>
 #include <map>
+#include <ctime>
 
 namespace Capacity
 {
@@ -39,10 +40,28 @@ namespace Capacity
     inline int tracksFor (double stripPct, int cores, double headroom = 0.3)
     { return stripPct > 0.0 ? (int) std::floor ((1.0 - juce::jlimit (0.0, 0.9, headroom)) * 100.0 * juce::jmax (1, cores) / stripPct) : 0; }
 
+    /** 1.95: the processor time used by EVERY thread of this program, in seconds, or -1 where the system will not say.
+        A render can hand work to other threads; the clock on the wall cannot see that, this can. */
+    inline double processCpuSeconds()
+    {
+       #if JUCE_WINDOWS
+        FILETIME creation, exit, kernel, user;
+        if (GetProcessTimes (GetCurrentProcess(), &creation, &exit, &kernel, &user) == 0) return -1.0;
+        auto toSeconds = [] (const FILETIME& f) { ULARGE_INTEGER u; u.LowPart = f.dwLowDateTime; u.HighPart = f.dwHighDateTime; return (double) u.QuadPart * 1.0e-7; };
+        return toSeconds (kernel) + toSeconds (user);
+       #elif defined (CLOCK_PROCESS_CPUTIME_ID)
+        timespec ts;
+        if (clock_gettime (CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return -1.0;
+        return (double) ts.tv_sec + (double) ts.tv_nsec * 1.0e-9;
+       #else
+        return -1.0;
+       #endif
+    }
+
     /** 1.81: the same standard channel, N of them, played through the ENGINE (clips read from disk, faders, the mix bus)
         in an offline render of a scratch session. What comes back is the time the whole thing took. The render works
         on one thread, so time / length / channels is the cost of one channel in % of a core, engine's own work included. */
-    struct EngineRun { int channels = 0; double seconds = 0, took = -1, tookHalf = -1, perChannelPct = -1; juce::String error; };
+    struct EngineRun { int channels = 0; double seconds = 0, took = -1, tookHalf = -1, perChannelPct = -1; bool byProcessorTime = false; juce::String error; };
     inline EngineRun engineRender (te::Engine& engine, int channels, double seconds)
     {
         EngineRun r; r.channels = juce::jlimit (1, 256, channels); r.seconds = juce::jlimit (1.0, 60.0, seconds);
@@ -74,6 +93,7 @@ namespace Capacity
             t->getVolumePlugin()->setVolumeDb (-20.0f);                         // many voices summed: kept well under full scale
             ++index;
         }
+        const double cpu0 = processCpuSeconds();
         const auto t0 = juce::Time::getHighResolutionTicks();
         te::Renderer::Parameters p (*scratch);
         p.destFile = out; p.audioFormat = engine.getAudioFileFormatManager().getWavFormat(); p.bitDepth = 24; p.sampleRateForAudio = 48000.0; p.blockSizeForAudio = 256;
@@ -89,7 +109,10 @@ namespace Capacity
             }
             else engineSaid = "no render task could be made";
         }
-        const double took = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
+        const double cpu1 = processCpuSeconds();
+        r.byProcessorTime = cpu0 >= 0.0 && cpu1 >= 0.0;
+        const double took = r.byProcessorTime ? cpu1 - cpu0                                        // every thread the render used, not just this one
+                                              : juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0);
         int clips = 0, withDevice = 0, noFile = 0;
         for (auto* t : te::getAudioTracks (*scratch))
         {
@@ -116,7 +139,45 @@ namespace Capacity
         return all;
     }
 
-    struct Result { double stripPct = -1, sessionPct = 0; EngineRun engine; int engineTracks = 0; int cores = 1, tracks = 0, builtIn = 0, thirdParty = 0, unmeasured = 0; std::vector<std::pair<juce::String, double>> heaviest; juce::String text; };
+    struct Result { double stripPct = -1, sessionPct = 0, secondsEach = 1.5; juce::StringArray stripParts; EngineRun engine; int engineTracks = 0; int cores = 1, tracks = 0, builtIn = 0, thirdParty = 0, unmeasured = 0; std::vector<std::pair<juce::String, double>> heaviest; juce::String text; };
+
+    /** The report in words. Separate from run() so a test can check the wording against figures it chose itself. */
+    inline juce::String describe (const Result& r, te::Edit* open)
+    {
+        juce::String s;
+        if (r.stripPct > 0)
+            s << "A standard channel (" << r.stripParts.joinIntoString (" + ") << ") costs " << juce::String (r.stripPct, 2) << " % of one core on this computer.\n"
+              << "With " << r.cores << " core(s) for audio and 30 % kept free, the plug-ins alone would allow about " << r.tracks << " such channels (a ceiling - see below).\n";
+        else s << "The standard channel's plug-ins are not available in this edition, so no channel count can be worked out.\n";
+        if (r.engine.perChannelPct > 0)
+        {
+            s << "\nThrough the engine: " << r.engine.channels / 2 << " and then " << r.engine.channels << " such channels, each playing a clip from disk, " << juce::String (r.engine.seconds, 0) << " s rendered in "
+              << juce::String (r.engine.tookHalf, 2) << " s and " << juce::String (r.engine.took, 2) << " s - each added channel costs about " << juce::String (r.engine.perChannelPct, 2) << " % of one core";
+            if (r.stripPct > 0) s << " (" << juce::String (juce::jmax (0.0, r.engine.perChannelPct - r.stripPct), 2) << " % of it the engine's own work: reading, fader, mixing)";
+            s << ".\nBy that measure, with 30 % kept free: about " << r.engineTracks << " channels.\n";
+            if (r.stripPct > 0 && r.engine.perChannelPct < r.stripPct)
+                s << "That cannot be true: a channel played through the engine cannot cost LESS than its own plug-ins do. "
+                  << (r.engine.byProcessorTime ? "The render spread its work over threads this test did not separate, so the difference between the two runs is not what one channel costs."
+                                               : "This computer would not say how much processor time the program used, so the two runs were timed by the clock on the wall, which cannot see work done on other threads.")
+                  << " Go by System Usage while the session plays, not by either figure here.\n";
+            else
+                s << "Both figures are ceilings from a short offline render on an otherwise quiet machine"
+                  << (r.engine.byProcessorTime ? ", timed by the processor time the whole program used" : ", timed by the clock on the wall, which cannot see work done on other threads")
+                  << "; expect them to move by a fifth or so from one test to the next. System Usage while the session plays is the truth.\n";
+        }
+        else if (r.engine.error.isNotEmpty()) s << "\nThe run through the engine did not work (" << r.engine.error << ").\n";
+        if (open != nullptr)
+        {
+            s << "\nThis session: " << r.builtIn << " built-in plug-in(s) switched on add up to " << juce::String (r.sessionPct, 1) << " % of one core ("
+              << juce::String (r.sessionPct / juce::jmax (1, r.cores), 1) << " % of the " << r.cores << " core(s)).";
+            if (! r.heaviest.empty()) { s << "\nHeaviest kinds in it: "; juce::StringArray h; for (auto& x : r.heaviest) h.add (x.first + " " + juce::String (x.second, 1) + " %"); s << h.joinIntoString (", ") << "."; }
+            if (r.thirdParty > 0) s << "\n" << r.thirdParty << " third-party plug-in(s) are NOT in these figures (they are not measured here; System Usage shows their load while the session plays).";
+            if (r.unmeasured > 0) s << "\n" << r.unmeasured << " plug-in(s) could not be measured.";
+        }
+        s << "\n\nMeasured: each plug-in alone, first preset, " << juce::String (r.secondsEach, 1) << " s of a sung vocal, 48 kHz, blocks of 256 samples."
+          << "\nWorked out, not measured: the channel count (it assumes tracks spread evenly over the cores and nothing else running). It counts the plug-ins only: the engine's own work on each track (reading audio from disk, faders, meters, sends) is not in it, so the real number is lower. Smaller buffers, higher sample rates and instruments lower it further. Treat it as a ceiling, and System Usage while the session plays as the truth.";
+        return s;
+    }
 
     /** Runs the test. open: the session to add up (may be null). */
     inline Result run (te::Engine& engine, te::Edit* open, double secondsEach = 1.5, int engineChannels = 32, double engineSeconds = 8.0)
@@ -154,29 +215,7 @@ namespace Capacity
         if (r.heaviest.size() > 5) r.heaviest.resize (5);
         f.deleteFile();
 
-        juce::String s;
-        if (r.stripPct > 0)
-            s << "A standard channel (" << stripParts.joinIntoString (" + ") << ") costs " << juce::String (r.stripPct, 2) << " % of one core on this computer.\n"
-              << "With " << r.cores << " core(s) for audio and 30 % kept free, the plug-ins alone would allow about " << r.tracks << " such channels (a ceiling - see below).\n";
-        else s << "The standard channel's plug-ins are not available in this edition, so no channel count can be worked out.\n";
-        if (r.engine.perChannelPct > 0)
-        {
-            s << "\nThrough the engine: " << r.engine.channels / 2 << " and then " << r.engine.channels << " such channels, each playing a clip from disk, " << juce::String (r.engine.seconds, 0) << " s rendered in "
-              << juce::String (r.engine.tookHalf, 2) << " s and " << juce::String (r.engine.took, 2) << " s - each added channel costs about " << juce::String (r.engine.perChannelPct, 2) << " % of one core";
-            if (r.stripPct > 0) s << " (" << juce::String (juce::jmax (0.0, r.engine.perChannelPct - r.stripPct), 2) << " % of it the engine's own work: reading, fader, mixing)";
-            s << ".\nBy that measure, with 30 % kept free: about " << r.engineTracks << " channels. This is the figure to go by; it comes from the difference of two short runs, so expect it to move by a fifth or so from one test to the next.\n";
-        }
-        else if (r.engine.error.isNotEmpty()) s << "\nThe run through the engine did not work (" << r.engine.error << ").\n";
-        if (open != nullptr)
-        {
-            s << "\nThis session: " << r.builtIn << " built-in plug-in(s) switched on add up to " << juce::String (r.sessionPct, 1) << " % of one core ("
-              << juce::String (r.sessionPct / juce::jmax (1, r.cores), 1) << " % of the " << r.cores << " core(s)).";
-            if (! r.heaviest.empty()) { s << "\nHeaviest kinds in it: "; juce::StringArray h; for (auto& x : r.heaviest) h.add (x.first + " " + juce::String (x.second, 1) + " %"); s << h.joinIntoString (", ") << "."; }
-            if (r.thirdParty > 0) s << "\n" << r.thirdParty << " third-party plug-in(s) are NOT in these figures (they are not measured here; System Usage shows their load while the session plays).";
-            if (r.unmeasured > 0) s << "\n" << r.unmeasured << " plug-in(s) could not be measured.";
-        }
-        s << "\n\nMeasured: each plug-in alone, first preset, " << juce::String (secondsEach, 1) << " s of a sung vocal, 48 kHz, blocks of 256 samples."
-          << "\nWorked out, not measured: the channel count (it assumes tracks spread evenly over the cores and nothing else running). It counts the plug-ins only: the engine's own work on each track (reading audio from disk, faders, meters, sends) is not in it, so the real number is lower. Smaller buffers, higher sample rates and instruments lower it further. Treat it as a ceiling, and System Usage while the session plays as the truth.";
-        r.text = s; return r;
+        r.stripParts = stripParts; r.secondsEach = secondsEach;
+        r.text = describe (r, open); return r;
     }
 }
