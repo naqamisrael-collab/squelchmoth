@@ -2,3 +2,12 @@
 build/
 dist/Squelchmoth-macOS.zip
 tracktion_engine/
+build-win/
+build-mac/
+build-mac-arm64/
+dist/.cache/
+dist/.helpers/
+dist/Squelchmoth/
+dist/Squelchmoth-Intel/
+dist/Squelchmoth-AppleSilicon/
+dist/Squelchmoth-Setup-*.exe
