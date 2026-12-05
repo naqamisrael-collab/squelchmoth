@@ -19,8 +19,8 @@ DOCS=(docs/SETUP.md docs/PLUGINS.md "docs/START HERE.txt")   # docs/internal nev
 LEGAL=(scripts/pkg/license.txt docs/legal/PRIVACY.txt docs/legal/THIRD-PARTY-NOTICES.txt)
 VERSION=$(grep -m1 'project (' CMakeLists.txt | sed 's/.*VERSION \([0-9.]*\).*/\1/')
 
-# zig records its own SDK version in LC_BUILD_VERSION; stamp the SDK the headers came from (13.3) so AppKit's
-# "linked on or after" checks behave like an Xcode 14 build. Pure byte patch, before signing.
+# zig records its own SDK version in LC_BUILD_VERSION; stamp the SDK the headers came from (14.5) so AppKit's
+# "linked on or after" checks behave like an Xcode build against that SDK. Pure byte patch, before signing.
 stamp_sdk () {   # $1 = Mach-O (thin)
 python3 - "$1" <<'PY'
 import struct, sys
@@ -32,8 +32,8 @@ for _ in range(ncmds):
     cmd, size = struct.unpack_from('<II', d, off)
     if cmd == 0x32:   # LC_BUILD_VERSION: platform, minos, sdk, ntools
         platform, minos, sdk = struct.unpack_from('<III', d, off + 8)
-        struct.pack_into('<I', d, off + 16, (13 << 16) | (3 << 8))
-        print(f'  {p}: minos {minos>>16}.{(minos>>8)&255} sdk {sdk>>16}.{(sdk>>8)&255} -> 13.3')
+        struct.pack_into('<I', d, off + 16, (14 << 16) | (5 << 8))
+        print(f'  {p}: minos {minos>>16}.{(minos>>8)&255} sdk {sdk>>16}.{(sdk>>8)&255} -> 14.5')
     off += size
 open(p, 'wb').write(d)
 PY
@@ -49,7 +49,7 @@ make_tool_app () {   # $1 = output folder, $2 = app name, $3 = script, $4 = bund
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleExecutable</key><string>$2</string>
-  <key>CFBundleIdentifier</key><string>com.jamarstewart.squelchmoth.$4</string>
+  <key>CFBundleIdentifier</key><string>com.richnoiseaudio.squelchmoth.$4</string>
   <key>CFBundleName</key><string>$2</string>
   <key>CFBundleDisplayName</key><string>$2</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>

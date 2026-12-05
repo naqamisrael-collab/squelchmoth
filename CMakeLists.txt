@@ -20,7 +20,7 @@ juce_add_gui_app (${TARGET_NAME}
     PRODUCT_NAME "Squelchmoth"
     COMPANY_NAME "Rich Noise Audio"
     COMPANY_COPYRIGHT "Copyright (c) 2026 Rich Noise Audio. All rights reserved."
-    BUNDLE_ID "com.jamarstewart.squelchmoth"
+    BUNDLE_ID "com.richnoiseaudio.squelchmoth"
     VERSION 1.95.0
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon_1024.png"
     MICROPHONE_PERMISSION_ENABLED TRUE
