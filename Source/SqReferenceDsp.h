@@ -484,7 +484,7 @@ namespace SqRef
         if (! f.hatFast.empty()) { std::vector<float> tmp (f.hatFast); hatFastT = 0.3f * detail::percentile (tmp, 0.995f) + 1e-6f; }
         // ---- attacks from the fine band energies: peak in [t - 15 ms, t + 30 ms] (later for swung off-steps) over the
         //      floor in [t - 70 ms, t - 15 ms]. A held 808 under a kick, or a pad under a snare, only raises the floor.
-        struct Att { float peak = 0, riseDb = 0, sharpDb = 0; };
+        struct Att { float peak = 0, riseDb = 0, sharpDb = 0, shoulderDb = -99.0f; };
         const double fr = f.hatFastRate > 0 ? f.hatFastRate : analysisRate / 64.0;
         auto attack = [&] (const std::vector<float>& e, double t, double after, double sharpSec) -> Att
         {
@@ -500,6 +500,13 @@ namespace SqRef
             // how fast it got there: a hit jumps, a swell or two notes beating creep up
             const int back = juce::jmax (1, (int) (sharpSec * fr));
             a.sharpDb = (float) (10.0 * std::log10 ((pk + 1e-12) / (e[(size_t) juce::jmax (0, ip - back)] + 1e-12)));
+            // shoulder: how much is still there 8-20 ms after the peak. A clap is three bursts over ~20 ms, so it is
+            // still near its peak; a hat or a stick click has already fallen away.
+            {
+                const int s0 = juce::jlimit (0, n - 1, ip + (int) (0.008 * fr)), s1 = juce::jlimit (0, n - 1, ip + (int) (0.020 * fr));
+                double sum = 0; int cnt = 0; for (int i = s0; i <= s1; ++i) { sum += e[(size_t) i]; ++cnt; }
+                a.shoulderDb = (float) (10.0 * std::log10 (((cnt ? sum / cnt : 0.0) + 1e-15) / (pk + 1e-15)));
+            }
             return a;
         };
         auto refOf = [&] (const std::vector<float>& e) { if (e.empty()) return 1e-9f; std::vector<float> t2 (e); return juce::jmax (1e-12f, detail::percentile (t2, 0.995f)); };
@@ -551,7 +558,17 @@ namespace SqRef
                 const auto& sf = feats[b][(size_t) i];
                 const bool kickHit = sf.k.riseDb >= 6.0f && sf.k.sharpDb >= 4.0f && dbRel (sf.k.peak, refK) > -22.0f;
                 const bool hatHit = sf.h.riseDb >= 6.0f && sf.h.sharpDb >= 4.0f && dbRel (sf.h.peak, refH) > -32.0f;
-                bool snareHit = sf.s.riseDb >= 6.0f && sf.s.sharpDb >= 4.0f && dbRel (sf.s.peak, refS) > -18.0f;
+                // A snare JUMPS, and the sharpness test finds it. A CLAP does not: it is three bursts spread over
+                // about 20 ms, so inside the 10 ms sharpness window it climbs rather than jumps, and a muffled one
+                // was being thrown out even when it was the loudest thing in the band - measured, the two claps in
+                // a busy mix scored +0.94 and +0.41 dB against the band's own reference and were rejected for
+                // sharpness of 1.99 and 2.96 against a threshold of 4, leaving that mix with no backbeat at all.
+                // So there is a second way in, and it is the clap's own shape: loud in the band, a big rise, and
+                // still near its peak 8-20 ms later. A hat or a stick click has fallen away by then (a hat decaying
+                // at 120/s is 7 dB down), which is why widening the sharpness window instead let hats in.
+                const bool jumps = sf.s.sharpDb >= 4.0f;
+                const bool claps = dbRel (sf.s.peak, refS) > -6.0f && sf.s.riseDb >= 20.0f && sf.s.shoulderDb > -4.0f;
+                bool snareHit = sf.s.riseDb >= 6.0f && (jumps || claps) && dbRel (sf.s.peak, refS) > -18.0f;
                 // when the quiet group is mostly hats spilling into 1-5 kHz, the quiet hits are not snares (bar by bar this
                 // matters: a hat whose own attack was missed, or a pad's beating, would otherwise be written as a snare)
                 if (snareHit && quietNeedsBody && std::log (sf.s.peak + 1e-15f) < splitX) snareHit = false;
