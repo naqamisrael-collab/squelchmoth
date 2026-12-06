@@ -174,6 +174,24 @@ int main()
             { "brazilian favela tamborzao",     "baile-funk" },
             { "techno",                         "techno" },
             { "warehouse hypnotic driving",     "techno" },
+            // batch 4
+            { "trance",                         "trance" },
+            { "uplifting euphoric breakdown",   "trance" },
+            { "hardstyle",                      "hardstyle" },
+            { "reverse bass hard dance",        "hardstyle" },
+            { "sexy drill",                     "drill-sexy" },
+            { "flirty soulful drill",           "drill-sexy" },
+            { "country trap",                   "country-trap" },
+            { "banjo dobro twang",              "country-trap" },
+            { "afro drill",                     "drill-afro" },
+            { "drumless",                       "drumless" },
+            { "no drums loop only",             "drumless" },
+            { "jazz rap",                       "jazz-rap" },
+            { "jazzhop vibraphone upright",     "jazz-rap" },
+            { "cloud rap",                      "cloud-rap" },
+            { "hazy washed ethereal",           "cloud-rap" },
+            { "emo rap",                        "emo-rap" },
+            { "sad guitar loop melancholy",     "emo-rap" },
         };
         juce::String bad; int right = 0;
         for (auto& w : table)
@@ -181,6 +199,32 @@ int main()
             auto* r = Atlas::find (w.request);
             if (r != nullptr && r->id == w.id) ++right;
             else bad << "\"" << w.request << "\" -> " << (r != nullptr ? r->id : juce::String ("nothing")) << " (wanted " << w.id << "). ";
+        }
+        // source strength must be stated, and a weak single source must be called weak in the record's own words
+        {
+            juce::String wrong; int weak = 0, strong = 0;
+            for (auto& r : Atlas::records())
+            {
+                if (! r.researched) continue;
+                const auto words = Atlas::describe (r);
+                if (r.weakSource)
+                {
+                    ++weak;
+                    if (! words.contains ("Source strength: WEAK") || ! words.contains ("unverified"))
+                        wrong << r.id << " does not call its weak source weak. ";
+                    if (r.sources > 1) wrong << r.id << " is marked weak but claims more than one source. ";
+                }
+                else if (r.sources >= 2)
+                {
+                    ++strong;
+                    if (! words.contains (juce::String (r.sources) + " independent sources"))
+                        wrong << r.id << " does not report its source count. ";
+                }
+            }
+            check (wrong.isEmpty() && weak > 0 && strong > 0,
+                   juce::String (strong) + " records report two or more independent sources and "
+                   + juce::String (weak) + " say in their own words that their one source is weak and unverified"
+                   + (wrong.isEmpty() ? juce::String() : " -- " + wrong));
         }
         check (bad.isEmpty(), juce::String (right) + " of " + juce::String ((int) (sizeof (table) / sizeof (Want)))
                + " plain requests reach the record they must" + (bad.isEmpty() ? juce::String() : " -- " + bad));

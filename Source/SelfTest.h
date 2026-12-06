@@ -2381,6 +2381,18 @@ inline int runSelfTest()
             check ((int) fjv["bpm_low"] == 140 && (bool) fjv["researched"] && fjv["form"].isArray(),
                    "atlas get json: the record as data (" + fjv["id"].toString() + ", " + fjv["bpm_low"].toString() + "-" + fjv["bpm_high"].toString() + " BPM)");
 
+            // 2.0: how well founded a record is must reach the owner through the tool, not just the header
+            const auto weak = call ("atlas", R"({"action":"get","id":"drumless"})");
+            check (weak.contains ("Source strength: WEAK") && weak.contains ("unverified")
+                   && weak.contains ("NO TEMPO AT ALL"),
+                   "atlas get drumless: a record whose only source is uncited says so, and says its tempo is ours");
+            const auto strong = call ("atlas", R"({"action":"get","id":"trance"})");
+            check (strong.contains ("2 independent sources") && strong.contains ("125-150"),
+                   "atlas get trance: a record read from two independent sources reports that count");
+            const auto wj = call ("atlas", R"({"action":"get","id":"drumless","json":true})");
+            const auto wjv = juce::JSON::parse (wj);
+            check (wjv["source_weak"] && (int) wjv["sources_read"] == 1,
+                   "atlas get json: source strength is in the data too, not only the words");
             const auto missing = call ("atlas", R"({"action":"get","id":"no-such-style"})", false);
             check (missing.contains ("No record") && missing.contains ("action list"),
                    "atlas get: an unknown id is refused and says where the ids are");
