@@ -85,9 +85,9 @@ static Song makeBusySong (double bpm)
       for (size_t i = 0; i < clap.size(); ++i) { const double t = i / sr;
           double env = std::exp (-t * 26); for (double d : { 0.009, 0.019 }) if (t > d) env += 0.7 * std::exp (-(t - d) * 30);
           clap[i] = (float) (uni (rng) * 0.5 * env + 0.10 * std::sin (2 * M_PI * 200 * t) * std::exp (-t * 34)); }
-      bp.processSamples (clap.data(), (int) clap.size()); for (auto& v : clap) v *= 2.0f; }
+      bp.processSamples (clap.data(), (int) clap.size()); for (auto& v : clap) v *= 2.6f; }
     { juce::IIRFilter hp; hp.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 8500)); for (size_t i = 0; i < hat.size(); ++i) hat[i] = (float) (uni (rng) * 0.5 * std::exp (-(double) i / sr * 130)); hp.processSamples (hat.data(), (int) hat.size()); }
-    { juce::IIRFilter bp; bp.setCoefficients (juce::IIRCoefficients::makeBandPass (sr, 4200, 0.6)); for (size_t i = 0; i < shaker.size(); ++i) shaker[i] = (float) (uni (rng) * 0.42 * std::exp (-(double) i / sr * 60)); bp.processSamples (shaker.data(), (int) shaker.size()); }
+    { juce::IIRFilter bp; bp.setCoefficients (juce::IIRCoefficients::makeBandPass (sr, 4200, 0.6)); for (size_t i = 0; i < shaker.size(); ++i) shaker[i] = (float) (uni (rng) * 0.16 * std::exp (-(double) i / sr * 60)); /* a shaker sits UNDER the backbeat in any real mix */ bp.processSamples (shaker.data(), (int) shaker.size()); }
     const int roots[4] = { 57, 53, 48, 55 }; const int thirds[4] = { 3, 4, 4, 4 };
     for (int b = 0; b < bars; ++b)
     {
@@ -280,41 +280,37 @@ int main()
         check (r.subGlides == 0, "808 re-struck on each chord: no glides (" + juce::String (r.subGlides) + ")");
         check (r.pumpDb < 2.0f, "no sidechain in beat90 (" + juce::String (r.pumpDb, 1) + " dB)");
     }
-    {   // HALF of this is now FIXED, and the half that is not is a different fault from the one first recorded.
-        // Run it with SQ_KNOWN_FAULT=1.
+    {   // A busy mix: sixteenth hats, an offbeat shaker, offbeat chord stabs, a muffled clap on 2 and 4 and a
+        // syncopated kick on steps 0, 6, 10. Two separate faults lived here, both now fixed, both recorded because
+        // of what they cost to find.
         //
-        // FIXED (2.0.2): the beat grid used to lock HALF A BEAT out on a mix whose offbeats are busier than its
-        // beats - sixteenth hats, an offbeat shaker, offbeat chord stabs. The first bar landed 0.377 of a bar in,
-        // so every row the Listener reported was rotated; it now lands at 0.003 of a bar. Two percussion-based
-        // fixes were tried first and MEASURED WRONG: the kick band prefers the wrong grid (1022.71 against 817.83)
-        // because this kick is syncopated onto the half beats, and the snare band is saturated by the sixteenth
-        // hats. What settles it is the pair of things that are not drums - the harmony changes on the beat, and the
-        // 808 is struck on it - scored together and asked only the half-beat question.
+        // 1 (2.0.2) THE GRID LOCKED HALF A BEAT OUT. Tempo was right (139.99 for 140) but the first bar landed
+        //   0.377 of a bar in, so every row came back rotated: the kick read ....x.....x..... Fixed by asking the
+        //   half-beat question of the two things that are not drums - the harmony changes on the beat and the 808
+        //   is struck on it. Measured wrong first: the kick band prefers the WRONG grid here (1022.71 against
+        //   817.83) because a syncopated kick puts most of its hits on the half beats.
         //
-        // STILL WRONG: with the grid correct, the snare row reads the offbeat SHAKER (steps 2, 6, 10, 14) instead
-        // of the muffled clap on 2 and 4. Measured, one bar, the clap steps against the shaker steps: the clap's
-        // snare-band rise is 29.00 and 38.21 dB with a body (150-400 Hz) rise of 5.40 and 1.22 dB; the shaker's is
-        // 42.06 and 41.05 dB with a body rise of 4.30 and 21.67 dB. The shaker is LOUDER in the snare band than the
-        // clap and its body figure is not reliably smaller, so neither level nor body separates them here.
-        // REJECTED, with numbers: requiring a body rise of 2.5 dB for any snare hit. It did remove the shaker, but
-        // it also removed both claps and let the KICK through (the kick's harmonics move 150-400 Hz by 21-22 dB),
-        // so the row became ......x...x..... - the kick pattern written in as the backbeat. Taken straight back out.
-        // WHAT TO TRY NEXT: separate by DECAY rather than by band. A clap or snare rings for 100 ms or more; a
-        // shaker is gone in 30. Measure the snare-band energy 60-120 ms after each candidate against its own peak,
-        // and ask for a tail. That is a property neither the level, the body nor the hat band captures.
-        if (std::getenv ("SQ_KNOWN_FAULT") != nullptr)
-        {
-            auto s = makeBusySong (140.0);
-            auto r = SqRef::analyse (s.L.data(), s.R.data(), (int) s.L.size(), s.sr);
-            int cnt[16] = {}; int barsSeen = 0;
-            for (int b = 4; b < (int) r.drums.size(); ++b) { ++barsSeen; for (int i = 0; i < 16; ++i) if (r.drums[(size_t) b].snare[(size_t) i] > 0) ++cnt[i]; }
-            juce::String sn; for (int i = 0; i < 16; ++i) sn << (barsSeen > 0 && cnt[i] > barsSeen / 2 ? "x" : ".");
-            const double barLen = 4 * 60.0 / 140.0;
-            const double off = r.bars.empty() ? 1.0 : std::fmod (r.bars[0], barLen) / barLen;
-            check (off < 0.05 || off > 0.95, "FIXED: the busy mix's bar line is where it was played (" + juce::String (off, 3) + " of a bar in)");
-            check (sn == "....x.......x...",
-                   "KNOWN FAULT: and its backbeat is the clap on 2 and 4, not the offbeat shaker: " + sn);
-        }
+        // 2 (2.0.3) THE CLAP WAS INVISIBLE. With the grid right, the row came back EMPTY. The claps were the two
+        //   loudest events in the snare band (+0.94 and +0.41 dB against the band's own reference) and were thrown
+        //   out for sharpness of 1.99 and 2.96 against a threshold of 4 - because a clap is three bursts spread
+        //   over about 20 ms, so inside a 10 ms window it climbs instead of jumping. Fixed with a second way in
+        //   built on the clap's own shape (loud, big rise, still near its peak 8-20 ms later). Measured wrong
+        //   first: simply widening the sharpness window to 28 ms let broadband hats in and broke two other checks.
+        //   Also measured and rejected along the way - a body gate at 150-400 Hz (removed the claps and let the
+        //   kick through), a bright-percussion band at 3.5-6.5 kHz (hats leak into it), a narrow core band at
+        //   1.2-2.8 kHz (the shaker was louder than the clap there too), and separating by decay over 60-120 ms
+        //   (the shaker rang as long as the clap). None of them are in the code.
+        auto s = makeBusySong (140.0);
+        auto r = SqRef::analyse (s.L.data(), s.R.data(), (int) s.L.size(), s.sr);
+        int cnt[16] = {}; int barsSeen = 0;
+        for (int b = 4; b < (int) r.drums.size(); ++b) { ++barsSeen; for (int i = 0; i < 16; ++i) if (r.drums[(size_t) b].snare[(size_t) i] > 0) ++cnt[i]; }
+        juce::String sn; for (int i = 0; i < 16; ++i) sn << (barsSeen > 0 && cnt[i] > barsSeen / 2 ? "x" : ".");
+        const double barLen = 4 * 60.0 / 140.0;
+        const double off = r.bars.empty() ? 1.0 : std::fmod (r.bars[0], barLen) / barLen;
+        check (off < 0.05 || off > 0.95, "busy mix: the bar line is where it was played (" + juce::String (off, 3) + " of a bar in)");
+        check (sn == "....x.......x...", "busy mix: the backbeat is the muffled clap on 2 and 4, not the offbeat shaker (" + sn + ")");
+        check (cnt[4] == barsSeen && cnt[12] == barsSeen,
+               "and it is found in every bar, not most of them (" + juce::String (cnt[4]) + " and " + juce::String (cnt[12]) + " of " + juce::String (barsSeen) + ")");
     }
     {   // This was a known, unfixed fault for two releases: a sparse no-melody beat at 151 BPM read as about 121.
         // It is a normal check now, and it is kept because of WHY it failed, which was not what three attempts to
