@@ -2358,6 +2358,77 @@ inline int runSelfTest()
             check (miss.contains ("No file at"), "sample tool: a missing file is refused");
         }
 
+        // --- 2.1: takes - rank the takes on a track, and propose a comp phrase by phrase ---
+        {
+            call ("new_session", R"({"name":"Takes"})");
+            call ("add_track", R"({"kind":"audio","name":"Lead Vox"})");
+            auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sm_takes");
+            dir.createDirectory();
+            const double sr = 48000.0;
+            // three takes of the same four-phrase line: one sung true, one 45 cents flat, one true but clipped
+            auto writeTake = [&] (const juce::String& fileName, double centsOff, bool clip) -> juce::String
+            {
+                const double noteLen = 0.5, gapLen = 0.6;
+                const int notes[12] = { 60, 62, 64,  65, 64, 62,  67, 65, 64,  60, 64, 67 };
+                juce::AudioBuffer<float> buf (1, (int) (sr * (4 * (3 * noteLen + gapLen) + 0.5))); buf.clear();
+                juce::Random rnd (11);
+                for (int i = 0; i < buf.getNumSamples(); ++i) buf.setSample (0, i, (rnd.nextFloat() * 2.0f - 1.0f) * 0.0003f);
+                double t = 0.2, ph = 0;
+                for (int p = 0; p < 4; ++p)
+                {
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const double f = 440.0 * std::pow (2.0, (notes[p * 3 + k] + centsOff / 100.0 - 69.0) / 12.0);
+                        const int a = (int) (t * sr), len = (int) (noteLen * sr);
+                        for (int i = 0; i < len && a + i < buf.getNumSamples(); ++i)
+                        {
+                            const double tt = i / sr;
+                            ph += 2.0 * juce::MathConstants<double>::pi * f / sr;
+                            const double env = juce::jmin (1.0, tt / 0.02) * juce::jmin (1.0, (noteLen - tt) / 0.05);
+                            const double v = std::sin (ph) + 0.4 * std::sin (2 * ph) + 0.2 * std::sin (3 * ph) + 0.1 * std::sin (4 * ph);
+                            buf.addSample (0, a + i, (float) (v * 0.17 * env));
+                        }
+                        t += noteLen;
+                    }
+                    t += gapLen;
+                }
+                if (clip) for (int i = 0; i < buf.getNumSamples(); ++i) buf.setSample (0, i, juce::jlimit (-1.0f, 1.0f, buf.getSample (0, i) * 7.0f));
+                auto file = dir.getChildFile (fileName);
+                juce::WavAudioFormat fmt;
+                if (auto os = std::unique_ptr<juce::OutputStream> (file.createOutputStream()))
+                    if (auto w = std::unique_ptr<juce::AudioFormatWriter> (fmt.createWriterFor (os.get(), sr, 1, 24, {}, 0)))
+                    { os.release(); w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples()); }
+                return file.getFullPathName().replace ("\\", "/");
+            };
+            const auto t1 = writeTake ("take 1 true.wav", 2.0, false);
+            const auto t2 = writeTake ("take 2 flat.wav", -45.0, false);
+            const auto t3 = writeTake ("take 3 clipped.wav", 2.0, true);
+            call ("import_audio", R"({"track":"Lead Vox","path":")" + t1 + R"(","start_seconds":0})");
+            call ("import_audio", R"({"track":"Lead Vox","path":")" + t2 + R"(","start_seconds":10})");
+            call ("import_audio", R"({"track":"Lead Vox","path":")" + t3 + R"(","start_seconds":20})");
+
+            const auto rank = call ("takes", R"({"track":"Lead Vox","action":"rank"})");
+            check (rank.contains ("3 takes") && rank.contains ("cents from the nearest note") && rank.contains ("room between phrases"),
+                   "takes rank: every take is measured, with its figures named");
+            const auto first = rank.fromFirstOccurrenceOf ("1. \"", false, false).upToFirstOccurrenceOf ("\"", false, false);
+            check (first.contains ("true"), "takes rank: the take sung in tune and not clipped comes first (" + first + ")");
+            check (rank.contains ("CLIPPED"), "takes rank: the clipped take is called clipped, not merely ranked lower");
+            check (rank.contains ("cannot measure"), "takes rank: it says plainly that it cannot measure whether a take means it");
+            const auto flatLine = rank.fromFirstOccurrenceOf ("take 2 flat", false, false).upToFirstOccurrenceOf ("steadiness", false, false);
+            check (flatLine.contains ("cents"), "takes rank: the flat take reports its own tuning figure");
+
+            const auto comp = call ("takes", R"({"track":"Lead Vox","action":"comp"})");
+            check (comp.contains ("Phrase 1") && comp.contains ("Phrase 4") && comp.contains ("Nothing has been edited"),
+                   "takes comp: a phrase-by-phrase plan over four phrases, and it says it changed nothing");
+            check (comp.contains ("ahead by") || comp.contains ("barely ahead"),
+                   "takes comp: each choice carries its margin over the runner-up");
+
+            const auto none = call ("takes", R"({"track":"Lead Vox 2"})", false);
+            check (none.contains ("No track") || none.contains ("not found") || none.contains ("Unknown"),
+                   "takes: an unknown track is refused rather than measured");
+            dir.deleteRecursively();
+        }
+
         // --- 1.96: the Atlas - style records, the resolver, and a measured gate ---
         {
             const auto cnt = call ("atlas", R"({"action":"count"})");

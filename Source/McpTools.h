@@ -10,6 +10,7 @@
 #include "LaneCanvas.h"
 #include "Mastering.h"
 #include "TrackOps.h"
+#include "TakeRank.h"
 #include "Performance.h"
 #include "TrackMixControls.h"
 #include "EQChart.h"
@@ -461,6 +462,7 @@ private:
         registerReferenceTools();
         registerArchitectTools();
         registerAtlasTools();
+        registerTakesTools();
         registerSplitTools();
         registerNotesTools();
         registerFrameTools();
@@ -501,6 +503,7 @@ private:
     #include "McpToolsReference.h"
     #include "McpToolsArchitect.h"
     #include "McpToolsAtlas.h"
+    #include "McpToolsTakes.h"
     #include "McpToolsSplit.h"
     #include "McpToolsNotes.h"
     #include "McpToolsFrame.h"
