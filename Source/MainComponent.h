@@ -40,6 +40,7 @@
 #include "Capacity.h"
 #include "SupportReport.h"
 #include "LibraryWindow.h"
+#include "AtlasWindow.h"
 #include "BounceExport.h"
 
 class MainComponent : public juce::Component,
@@ -447,6 +448,7 @@ public:
         if (mods.isCtrlDown() && shift && ! mods.isAltDown() && code == 'S') { toggleWindow ("search", true); return true; }   // 1.68: command search (before Save sees the S)
         if (mods.isAltDown() && ! cmd && ! shift && (code == '\'' || k.getTextCharacter() == '\'')) { toggleWindow ("tasks", ! isWindowVisible ("tasks")); return true; }   // 1.77: Task Manager (the original's key)
         if (mods.isAltDown() && ! cmd && ! shift && (code == 'L' || k.getTextCharacter() == 'l')) { toggleWindow ("library", ! isWindowVisible ("library")); return true; }   // 1.90: Reference Library (Cmd+Shift+L is Loop Playback)
+        if (mods.isAltDown() && ! cmd && ! shift && (code == 'A' || k.getTextCharacter() == 'a')) { toggleWindow ("atlas", ! isWindowVisible ("atlas")); return true; }      // 1.98: the Atlas (Cmd+A is Select All)
         if (mods.isAltDown() && ! cmd && ! shift && (code == '=' || k.getTextCharacter() == '=')) { toggleWindow ("eventlist", ! isWindowVisible ("eventlist")); return true; }   // 1.67: MIDI Event List
         if (cmd && shift && code == 'P') { toggleWindow ("capture", ! isWindowVisible ("capture")); return true; }
         if (cmd && shift && code == 'T') { toggleConsoleMode(); return true; }
@@ -890,6 +892,7 @@ public:
             m.addItem (933, "MIDI Event List  (" SQ_OPT "+=)", true, isWindowVisible ("eventlist"));
             m.addItem (935, "Task Manager - what is running in the background  (" SQ_OPT "+')", true, isWindowVisible ("tasks"));
             m.addItem (936, "Reference Library - your music, measured and sampled  (" SQ_OPT "+L)", true, isWindowVisible ("library"));
+            m.addItem (937, "The Atlas - how each style is built  (" SQ_OPT "+A)", true, isWindowVisible ("atlas"));
             m.addItem (932, "Capture - measure a unit, keep a model  (" SQ_CMD "+Shift+P)", true, isWindowVisible ("capture"));
             m.addItem (924, "Cut Lab - audio editor  (" SQ_CMD "+Shift+E)", true, cutLab != nullptr && cutLab->isVisible());
             m.addItem (926, "Score - notation  (" SQ_CMD "+" SQ_OPT "+N)", hasEdit, isWindowVisible ("score"));
@@ -1250,6 +1253,7 @@ public:
         else if (id == 934) toggleWindow ("search", true);
         else if (id == 935) toggleWindow ("tasks", ! isWindowVisible ("tasks"));
         else if (id == 936) toggleWindow ("library", ! isWindowVisible ("library"));
+        else if (id == 937) toggleWindow ("atlas", ! isWindowVisible ("atlas"));
         else if (id == 933) toggleWindow ("eventlist", ! isWindowVisible ("eventlist"));
         else if (id == 932) toggleWindow ("capture", ! isWindowVisible ("capture"));
         else if (id == 931) toggleWindow ("video", ! isWindowVisible ("video"));
@@ -1675,6 +1679,12 @@ private:
             auto c = new LibraryContent(); attachLibrary (*c, tools, session);
             c->refreshViews = repaintViews;
             w = std::make_unique<SqWindow> ("Reference Library", name); w->setContentOwned (c, true);
+        }
+        else if (name == "atlas")
+        {
+            auto c = new AtlasContent(); attachAtlas (*c, tools, session);
+            c->refreshViews = repaintViews;
+            w = std::make_unique<SqWindow> ("The Atlas", name); w->setContentOwned (c, true);
         }
         else if (name == "search")
         {
