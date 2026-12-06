@@ -257,6 +257,33 @@ namespace SqRef
     {
         if (r.beats.size() < 8) return;
         auto frameOf = [&] (double t) { return juce::jlimit (0, f.count - 1, (int) std::lround ((t - onsetLag) * analysisRate / hop - (double) fftSize / (2 * hop))); };
+
+        // --- is the grid half a beat out? -------------------------------------------------------------------
+        // On a mix whose offbeats are busier than its beats - sixteenth hats, an offbeat shaker, offbeat chord
+        // stabs - the tracker can lock onto the "and", and then EVERY row the Listener reports is rotated, which
+        // reads as a snare in the wrong place rather than as a timing fault. Neither percussion band can settle it:
+        // a syncopated kick puts most of its hits on the half beats (measured: the kick band preferred the wrong
+        // grid 1022.71 to 817.83), and sixteenth hats saturate the snare band. Two things do know where the beat
+        // is, and neither is a drum: the harmony changes on the beat, and the 808 is struck on it.
+        if (r.bpm > 0)
+        {
+            const double per = 60.0 / r.bpm;
+            auto evidence = [&] (double t)
+            {
+                const int fr = frameOf (t), pr = frameOf (t - per);
+                double cd = 0; for (int p = 0; p < 12; ++p) cd += std::abs (f.chroma[(size_t) fr][(size_t) p] - f.chroma[(size_t) pr][(size_t) p]);
+                // the sub's own attack: its level here against the quietest moment just before it
+                double here = 0, floorE = 1e30;
+                for (int d = 0; d <= 2; ++d) { const int i = juce::jlimit (0, f.count - 1, fr + d); here = std::max (here, (double) f.eSub[(size_t) i]); }
+                for (int d = -4; d <= -1; ++d) { const int i = juce::jlimit (0, f.count - 1, fr + d); floorE = std::min (floorE, (double) f.eSub[(size_t) i]); }
+                const double rise = juce::jlimit (0.0, 24.0, 10.0 * std::log10 ((here + 1e-12) / (floorE + 1e-12)));
+                return cd + 0.5 * rise;
+            };
+            double onGrid = 0, offGrid = 0;
+            for (auto t : r.beats) { onGrid += evidence (t); offGrid += evidence (t + per / 2); }
+            if (offGrid > 1.2 * onGrid)                       // a clear preference, not a coin toss
+                for (auto& t : r.beats) t += per / 2;
+        }
         std::array<double, 4> sc {};
         for (size_t b = 0; b < r.beats.size(); ++b)
         {
