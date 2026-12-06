@@ -161,7 +161,10 @@ namespace SqRef
 
     //==========================================================================
     /** Tempo from the onset envelope's autocorrelation, weighted towards 75-160 BPM (where hip-hop / R&B / pop live), with
-        half / double candidates reported. */
+        half / double candidates reported. The comb asks whether two beats, the bar and the half-beat agree with a
+        candidate, which is what separates a syncopated kick from the metre it is syncopated against: a sparse beat
+        whose kick clusters sit three sixteenths apart has no simple period of its own, and uniform sixteenth hats
+        support every multiple of a sixteenth, so the beat period alone cannot decide. The bar can. */
     inline void estimateTempo (const std::vector<float>& onset, double frameRate, Result& r)
     {
         const int n = (int) onset.size();
@@ -171,8 +174,13 @@ namespace SqRef
         const float mean = std::accumulate (onset.begin(), onset.end(), 0.0f) / (float) n;
         for (int i = 0; i < n; ++i) o[(size_t) i] = juce::jmax (0.0f, onset[(size_t) i] - mean);
         const int minLag = (int) std::floor (frameRate * 60.0 / 200.0), maxLag = (int) std::ceil (frameRate * 60.0 / 55.0);
-        std::vector<double> ac ((size_t) maxLag + 2, 0.0);
-        for (int lag = minLag; lag <= maxLag + 1 && lag < n; ++lag) { double s = 0; for (int i = lag; i < n; ++i) s += (double) o[(size_t) i] * o[(size_t) (i - lag)]; ac[(size_t) lag] = s / (n - lag); }
+        // Out to FOUR times the slowest lag, and down from lag 1, because the comb below asks about two beats, the
+        // bar, and the half-lag. Those questions were being answered with silence: ac only ran from minLag to maxLag,
+        // so acAt(2*lag), acAt(4*lag) and acAt(lag/2) read zero outside that window and the comb that is supposed to
+        // make this estimate metre-aware was scoring the beat period alone.
+        const int acMax = juce::jmin (n - 1, 4 * maxLag + 2);
+        std::vector<double> ac ((size_t) acMax + 2, 0.0);
+        for (int lag = 1; lag <= acMax && lag < n; ++lag) { double s = 0; for (int i = lag; i < n; ++i) s += (double) o[(size_t) i] * o[(size_t) (i - lag)]; ac[(size_t) lag] = s / (n - lag); }
         // comb-enhanced score: a tempo whose 2x and 4x lags also agree scores higher (meter-aware), with a perceptual prior
         auto acAt = [&] (double lag) { const int a = (int) lag; if (a < 1 || a + 1 >= (int) ac.size()) return 0.0; const double fr = lag - a; return ac[(size_t) a] * (1 - fr) + ac[(size_t) a + 1] * fr; };
         double best = 0, bestLag = 0;
@@ -181,7 +189,8 @@ namespace SqRef
         {
             const double bpm = 60.0 * frameRate / lag;
             const double prior = std::exp (-0.5 * std::pow (std::log2 (bpm / 110.0) / 0.9, 2.0));
-            const double s = (acAt (lag) + 0.5 * acAt (2 * lag) + 0.25 * acAt (4 * lag) + 0.3 * acAt (lag / 2)) * prior;
+            // the bar now weighs as much as the beat: it is what tells a syncopated kick from the metre it sits in
+            const double s = (acAt (lag) + 0.5 * acAt (2 * lag) + 1.0 * acAt (4 * lag) + 0.3 * acAt (lag / 2)) * prior;
             scored.push_back ({ s, bpm });
             if (s > best) { best = s; bestLag = lag; }
         }

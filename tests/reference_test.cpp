@@ -236,33 +236,29 @@ int main()
         check (r.subGlides == 0, "808 re-struck on each chord: no glides (" + juce::String (r.subGlides) + ")");
         check (r.pumpDb < 2.0f, "no sidechain in beat90 (" + juce::String (r.pumpDb, 1) + " dB)");
     }
-    {   // A KNOWN, UNFIXED FAULT, kept here so the next attempt starts in three seconds instead of the 28 minutes
-        // the full self-test takes. Run it with SQ_KNOWN_FAULT=1. It does not count against this test, because the
-        // program does not claim to read this beat right - the Atlas gate lists it as the record that fails.
+    {   // This was a known, unfixed fault for two releases: a sparse no-melody beat at 151 BPM read as about 121.
+        // It is a normal check now, and it is kept because of WHY it failed, which was not what three attempts to
+        // fix it assumed. The record's kick row (x..x..x...x..x..) puts its hits 3, 3, 4, 3, 3 sixteenths apart, so
+        // the kick has no simple period of its own, and uniform sixteenth hats support EVERY multiple of a
+        // sixteenth - 121 BPM is five of them. Neither the kick nor the hats can decide, and weighting the estimate
+        // towards the snare and hat bands (the obvious next move, written down here at the time) was measured and
+        // changed nothing: 0.0392 against 0.0335 for the WRONG tempo in that envelope too.
         //
-        // What is wrong: a sparse no-melody beat at 151 BPM reads as about 121. MEASURED at the true tempo the comb
-        // score is 0.0798 against 0.0922 at the wrong one, and the perceptual prior (centred on 110 BPM) widens
-        // that gap to 0.0702 against 0.0913. So the prior is not the cause, only an aggravation.
-        // WHY: the record's own kick row (x..x..x...x..x..) puts its hits 3, 3, 4, 3, 3 sixteenths apart, so the
-        // kick's strongest period is three sixteenths, which is not a simple fraction of the bar. A person hears
-        // 151 from the hats and the snare on beat 3 - the metrical frame - not from the kick.
-        // TRIED AND REJECTED, with numbers: re-scoring candidates by how much onset lands on a beat grid
-        // ("coverage x strength"). It fixes this beat exactly (151.04) but reads 140 as 70, 92 as 61 and 124 as 83,
-        // and the ratio between the best-supported tempo and the comb's own is 3.2 to 12.1 where the comb is RIGHT
-        // against 4.7 where it is wrong - so no threshold separates them. Reverted whole.
-        // WHAT TO TRY NEXT: weight the onset envelope towards the snare and hat bands when estimating tempo, since
-        // those carry the metre while the kick carries the syncopation, and require the answer to be supported by
-        // both that envelope and the broadband one.
-        if (std::getenv ("SQ_KNOWN_FAULT") != nullptr)
-        {
-            auto s = makeSparseSong (151.0);
-            auto r = SqRef::analyse (s.L.data(), s.R.data(), (int) s.L.size(), s.sr);
-            const double ratio = r.bpm > 0 ? r.bpm / 151.0 : 0.0;
-            const bool rightOctave = std::abs (ratio - 1.0) < 0.02 || std::abs (ratio - 0.5) < 0.02 || std::abs (ratio - 2.0) < 0.04;
-            check (r.ok && rightOctave,
-                   "KNOWN FAULT: a sparse 151 BPM beat (syncopated kick clusters, snare on 3 only, drums out every "
-                   "4th bar, a long gliding 808) reads as 151 or its half or double: " + juce::String (r.bpm, 2) + " BPM");
-        }
+        // The actual cause was dead code. The comb that is supposed to make the estimate metre-aware asks whether
+        // two beats, the bar and the half-beat also agree with a candidate - but the autocorrelation was only
+        // computed between the fastest and slowest tempo's lags, so every one of those questions outside that window
+        // was answered with a zero. The bar term had never once fired. Computing the autocorrelation out to four
+        // times the slowest lag, and down from lag 1, makes all three real; the bar then separates 151 (bar term
+        // 0.0611 against a beat term of 0.0572) from 121 (0.0445 against 0.0629), and weighting the bar equal to the
+        // beat reads 151.04. A weight sweep over w2 x w4 x wHalf found a BROAD plateau - 31 of 90 settings pass all
+        // 29 checks - so this is not a number balanced on a knife edge.
+        auto s = makeSparseSong (151.0);
+        auto r = SqRef::analyse (s.L.data(), s.R.data(), (int) s.L.size(), s.sr);
+        const double ratio = r.bpm > 0 ? r.bpm / 151.0 : 0.0;
+        const bool rightOctave = std::abs (ratio - 1.0) < 0.02 || std::abs (ratio - 0.5) < 0.02 || std::abs (ratio - 2.0) < 0.04;
+        check (r.ok && rightOctave,
+               "a sparse 151 BPM beat (syncopated kick clusters, snare on 3 only, drums out every 4th bar, a long "
+               "gliding 808) reads as 151 or its half or double: " + juce::String (r.bpm, 2) + " BPM");
     }
     std::printf ("\n== %d passed, %d failed ==\n", passed, failed);
     return failed == 0 ? 0 : 1;
