@@ -67,6 +67,50 @@ static Song makeSong (double bpm, double swing, bool rolls, bool hats16 = false,
     return s;
 }
 
+/** A BUSY mix: 16th hats, an offbeat shaker, a muffled clap on 2 and 4 (little body, like a plugg clap), chord
+    stabs on the offbeats and a loud 808. This is the arrangement that saturates the snare row on a real rendered
+    mix - everything up there is broadband, so a snare-band onset detector hears a hit on nearly every sixteenth.
+    The row that should come back is still ....x.......x... */
+static Song makeBusySong (double bpm)
+{
+    Song s; const double sr = s.sr; const double beat = 60.0 / bpm, bar = 4 * beat, step = beat / 4;
+    const int bars = 24; const int n = (int) (sr * (bars * bar + 1.0));
+    s.L.assign ((size_t) n, 0.0f); s.R.assign ((size_t) n, 0.0f);
+    std::mt19937 rng (11); std::uniform_real_distribution<float> uni (-1.0f, 1.0f);
+    auto add = [&] (double t, const std::vector<float>& v, float pL = 1, float pR = 1) { const int a = (int) (t * sr); for (size_t i = 0; i < v.size() && a + (int) i < n; ++i) { s.L[(size_t) a + i] += v[i] * pL; s.R[(size_t) a + i] += v[i] * pR; } };
+    std::vector<float> kick ((size_t) (sr * 0.3)), clap ((size_t) (sr * 0.14)), hat ((size_t) (sr * 0.028)), shaker ((size_t) (sr * 0.05));
+    { double ph = 0; for (size_t i = 0; i < kick.size(); ++i) { const double t = i / sr; const double f = 48 + 100 * std::exp (-t * 32); ph += 2 * M_PI * f / sr; kick[i] = (float) (0.9 * std::sin (ph) * std::exp (-t * 10)); } }
+    // a muffled clap: three quick bursts, band-limited, with only a little 200 Hz body
+    { juce::IIRFilter bp; bp.setCoefficients (juce::IIRCoefficients::makeBandPass (sr, 1800, 0.7));
+      for (size_t i = 0; i < clap.size(); ++i) { const double t = i / sr;
+          double env = std::exp (-t * 26); for (double d : { 0.009, 0.019 }) if (t > d) env += 0.7 * std::exp (-(t - d) * 30);
+          clap[i] = (float) (uni (rng) * 0.5 * env + 0.10 * std::sin (2 * M_PI * 200 * t) * std::exp (-t * 34)); }
+      bp.processSamples (clap.data(), (int) clap.size()); for (auto& v : clap) v *= 2.0f; }
+    { juce::IIRFilter hp; hp.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 8500)); for (size_t i = 0; i < hat.size(); ++i) hat[i] = (float) (uni (rng) * 0.5 * std::exp (-(double) i / sr * 130)); hp.processSamples (hat.data(), (int) hat.size()); }
+    { juce::IIRFilter bp; bp.setCoefficients (juce::IIRCoefficients::makeBandPass (sr, 4200, 0.6)); for (size_t i = 0; i < shaker.size(); ++i) shaker[i] = (float) (uni (rng) * 0.42 * std::exp (-(double) i / sr * 60)); bp.processSamples (shaker.data(), (int) shaker.size()); }
+    const int roots[4] = { 57, 53, 48, 55 }; const int thirds[4] = { 3, 4, 4, 4 };
+    for (int b = 0; b < bars; ++b)
+    {
+        const int ci = b % 4; const bool intro = b < 4;
+        for (int st = 0; st < 16; ++st) add (b * bar + st * step, hat, 1.0f, 0.75f);                 // 16th hats
+        for (int st = 2; st < 16; st += 4) add (b * bar + st * step, shaker, 0.75f, 1.0f);           // offbeat shaker
+        if (intro) continue;
+        for (int st : { 0, 6, 10 }) add (b * bar + st * step, kick);
+        for (int st : { 4, 12 }) add (b * bar + st * step, clap);                                    // the backbeat
+        for (int st : { 3, 7, 11, 15 })                                                              // chord stabs on the offbeats
+        {
+            std::vector<float> stab ((size_t) (sr * step * 1.2));
+            for (int tone : { 0, thirds[ci], 7 })
+                for (int h = 1; h <= 3; ++h) { const double f = mtof (roots[ci] + tone) * h; for (size_t i = 0; i < stab.size(); ++i) stab[i] += (float) (0.09 / h * std::sin (2 * M_PI * f * i / sr) * std::exp (-(double) i / sr * 11)); }
+            add (b * bar + st * step, stab, 0.9f, 1.0f);
+        }
+        std::vector<float> sub ((size_t) (sr * bar * 0.9)); double ph = 0;
+        for (size_t i = 0; i < sub.size(); ++i) { const double t = i / sr; ph += 2 * M_PI * mtof (roots[ci] - 24) / sr; sub[i] = (float) (0.5 * std::tanh (1.6 * std::sin (ph)) * std::exp (-t * 0.7) * juce::jmin (1.0, t / 0.005)); }
+        add (b * bar, sub);
+    }
+    return s;
+}
+
 /** The self-test's beat (SelfTest.h 1.15 section): 90 BPM, D minor, broadband-noise hats on 8ths, 808 re-struck each bar. */
 static Song makeBeat90()
 {
@@ -235,6 +279,40 @@ int main()
         check (h == "x.x.x.x.x.x.x.x.", "and are read as 8th hats (" + h + ")");
         check (r.subGlides == 0, "808 re-struck on each chord: no glides (" + juce::String (r.subGlides) + ")");
         check (r.pumpDb < 2.0f, "no sidechain in beat90 (" + juce::String (r.pumpDb, 1) + " dB)");
+    }
+    {   // A KNOWN, UNFIXED FAULT, with its measurements, kept so the next attempt starts in three seconds. Run it
+        // with SQ_KNOWN_FAULT=1. It does not count against this test, because the program does not claim to read
+        // this mix right.
+        //
+        // WHAT IS WRONG: on a mix whose offbeats are busier than its beats - sixteenth hats, an offbeat shaker,
+        // offbeat chord stabs - the beat grid locks HALF A BEAT off. Measured: tempo is read correctly (139.99 for
+        // 140), but the first bar lands 0.377 of a bar in, which is 1.5 beats, so every row the Listener reports is
+        // rotated. The kick played x.....x...x..... comes back as ....x.....x....., and the backbeat on 2 and 4
+        // comes back as a hit on every quarter. It reads as a snare in the wrong place; it is really a timing fault.
+        //
+        // WHY IT IS HARD: the obvious fix is to let the kick decide the phase, since a listener hears the kick as
+        // the beat. MEASURED, and it is wrong: this kick is syncopated (steps 0, 6, 10), so two of its three hits
+        // land on the HALF beats, and the kick band prefers the WRONG grid - 1022.71 against 817.83. The snare band
+        // cannot vote either: sixteenth hats and a shaker put broadband energy through 1.2-6 kHz on every step, so
+        // it is saturated. A shell-band gate (250-700 Hz, where a snare rings and a hat does not) was implemented
+        // and measured: it changed the row not at all. Both were taken back out rather than left in looking useful.
+        //
+        // WHAT TO TRY NEXT: the two things that do know where bar 1 is on this material are the harmonic change
+        // (chords change on the bar line) and the 808 restrike. Score the four beat phases AND the two half-beat
+        // phases together on chroma change plus sub-band restrike, rather than deciding the half-beat question from
+        // a percussion band at all. Until then, note that this is also the most likely cause of the Atlas gate
+        // reporting a backbeat that is "not where written" on a rendered mix.
+        if (std::getenv ("SQ_KNOWN_FAULT") != nullptr)
+        {
+            auto s = makeBusySong (140.0);
+            auto r = SqRef::analyse (s.L.data(), s.R.data(), (int) s.L.size(), s.sr);
+            int cnt[16] = {}; int barsSeen = 0;
+            for (int b = 4; b < (int) r.drums.size(); ++b) { ++barsSeen; for (int i = 0; i < 16; ++i) if (r.drums[(size_t) b].snare[(size_t) i] > 0) ++cnt[i]; }
+            juce::String sn; for (int i = 0; i < 16; ++i) sn << (barsSeen > 0 && cnt[i] > barsSeen / 2 ? "x" : ".");
+            check (sn == "....x.......x...",
+                   "KNOWN FAULT: a busy mix (16th hats, offbeat shaker, offbeat chord stabs, muffled clap on 2 and 4) "
+                   "reads the backbeat where it was played: " + sn);
+        }
     }
     {   // This was a known, unfixed fault for two releases: a sparse no-melody beat at 151 BPM read as about 121.
         // It is a normal check now, and it is kept because of WHY it failed, which was not what three attempts to
