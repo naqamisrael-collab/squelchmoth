@@ -280,28 +280,28 @@ int main()
         check (r.subGlides == 0, "808 re-struck on each chord: no glides (" + juce::String (r.subGlides) + ")");
         check (r.pumpDb < 2.0f, "no sidechain in beat90 (" + juce::String (r.pumpDb, 1) + " dB)");
     }
-    {   // A KNOWN, UNFIXED FAULT, with its measurements, kept so the next attempt starts in three seconds. Run it
-        // with SQ_KNOWN_FAULT=1. It does not count against this test, because the program does not claim to read
-        // this mix right.
+    {   // HALF of this is now FIXED, and the half that is not is a different fault from the one first recorded.
+        // Run it with SQ_KNOWN_FAULT=1.
         //
-        // WHAT IS WRONG: on a mix whose offbeats are busier than its beats - sixteenth hats, an offbeat shaker,
-        // offbeat chord stabs - the beat grid locks HALF A BEAT off. Measured: tempo is read correctly (139.99 for
-        // 140), but the first bar lands 0.377 of a bar in, which is 1.5 beats, so every row the Listener reports is
-        // rotated. The kick played x.....x...x..... comes back as ....x.....x....., and the backbeat on 2 and 4
-        // comes back as a hit on every quarter. It reads as a snare in the wrong place; it is really a timing fault.
+        // FIXED (2.0.2): the beat grid used to lock HALF A BEAT out on a mix whose offbeats are busier than its
+        // beats - sixteenth hats, an offbeat shaker, offbeat chord stabs. The first bar landed 0.377 of a bar in,
+        // so every row the Listener reported was rotated; it now lands at 0.003 of a bar. Two percussion-based
+        // fixes were tried first and MEASURED WRONG: the kick band prefers the wrong grid (1022.71 against 817.83)
+        // because this kick is syncopated onto the half beats, and the snare band is saturated by the sixteenth
+        // hats. What settles it is the pair of things that are not drums - the harmony changes on the beat, and the
+        // 808 is struck on it - scored together and asked only the half-beat question.
         //
-        // WHY IT IS HARD: the obvious fix is to let the kick decide the phase, since a listener hears the kick as
-        // the beat. MEASURED, and it is wrong: this kick is syncopated (steps 0, 6, 10), so two of its three hits
-        // land on the HALF beats, and the kick band prefers the WRONG grid - 1022.71 against 817.83. The snare band
-        // cannot vote either: sixteenth hats and a shaker put broadband energy through 1.2-6 kHz on every step, so
-        // it is saturated. A shell-band gate (250-700 Hz, where a snare rings and a hat does not) was implemented
-        // and measured: it changed the row not at all. Both were taken back out rather than left in looking useful.
-        //
-        // WHAT TO TRY NEXT: the two things that do know where bar 1 is on this material are the harmonic change
-        // (chords change on the bar line) and the 808 restrike. Score the four beat phases AND the two half-beat
-        // phases together on chroma change plus sub-band restrike, rather than deciding the half-beat question from
-        // a percussion band at all. Until then, note that this is also the most likely cause of the Atlas gate
-        // reporting a backbeat that is "not where written" on a rendered mix.
+        // STILL WRONG: with the grid correct, the snare row reads the offbeat SHAKER (steps 2, 6, 10, 14) instead
+        // of the muffled clap on 2 and 4. Measured, one bar, the clap steps against the shaker steps: the clap's
+        // snare-band rise is 29.00 and 38.21 dB with a body (150-400 Hz) rise of 5.40 and 1.22 dB; the shaker's is
+        // 42.06 and 41.05 dB with a body rise of 4.30 and 21.67 dB. The shaker is LOUDER in the snare band than the
+        // clap and its body figure is not reliably smaller, so neither level nor body separates them here.
+        // REJECTED, with numbers: requiring a body rise of 2.5 dB for any snare hit. It did remove the shaker, but
+        // it also removed both claps and let the KICK through (the kick's harmonics move 150-400 Hz by 21-22 dB),
+        // so the row became ......x...x..... - the kick pattern written in as the backbeat. Taken straight back out.
+        // WHAT TO TRY NEXT: separate by DECAY rather than by band. A clap or snare rings for 100 ms or more; a
+        // shaker is gone in 30. Measure the snare-band energy 60-120 ms after each candidate against its own peak,
+        // and ask for a tail. That is a property neither the level, the body nor the hat band captures.
         if (std::getenv ("SQ_KNOWN_FAULT") != nullptr)
         {
             auto s = makeBusySong (140.0);
@@ -309,9 +309,11 @@ int main()
             int cnt[16] = {}; int barsSeen = 0;
             for (int b = 4; b < (int) r.drums.size(); ++b) { ++barsSeen; for (int i = 0; i < 16; ++i) if (r.drums[(size_t) b].snare[(size_t) i] > 0) ++cnt[i]; }
             juce::String sn; for (int i = 0; i < 16; ++i) sn << (barsSeen > 0 && cnt[i] > barsSeen / 2 ? "x" : ".");
+            const double barLen = 4 * 60.0 / 140.0;
+            const double off = r.bars.empty() ? 1.0 : std::fmod (r.bars[0], barLen) / barLen;
+            check (off < 0.05 || off > 0.95, "FIXED: the busy mix's bar line is where it was played (" + juce::String (off, 3) + " of a bar in)");
             check (sn == "....x.......x...",
-                   "KNOWN FAULT: a busy mix (16th hats, offbeat shaker, offbeat chord stabs, muffled clap on 2 and 4) "
-                   "reads the backbeat where it was played: " + sn);
+                   "KNOWN FAULT: and its backbeat is the clap on 2 and 4, not the offbeat shaker: " + sn);
         }
     }
     {   // This was a known, unfixed fault for two releases: a sparse no-melody beat at 151 BPM read as about 121.
