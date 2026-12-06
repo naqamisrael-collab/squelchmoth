@@ -103,6 +103,44 @@ static Song makeBeat90()
     return s;
 }
 
+/** 1.99: a SPARSE beat, the kind the Atlas calls no-melody: no pad, no lead, syncopated kick clusters, a snare
+    on beat 3 only, 16th hats, a long gliding 808 - and every fourth bar the drums drop out entirely, which is the
+    style's own habit. This is the shape whose tempo the tracker read wrongly (151 built, about 121 heard). */
+static Song makeSparseSong (double bpm)
+{
+    Song s; const double sr = s.sr; const double beat = 60.0 / bpm, bar = 4 * beat, step = beat / 4;
+    const int bars = 32; const int n = (int) (sr * (bars * bar + 1.0));
+    s.L.assign ((size_t) n, 0.0f); s.R.assign ((size_t) n, 0.0f);
+    std::mt19937 rng (11); std::uniform_real_distribution<float> uni (-1.0f, 1.0f);
+    auto add = [&] (double t, const std::vector<float>& v, float panL = 1, float panR = 1) { const int a = (int) (t * sr); for (size_t i = 0; i < v.size() && a + (int) i < n; ++i) { s.L[(size_t) a + i] += v[i] * panL; s.R[(size_t) a + i] += v[i] * panR; } };
+    std::vector<float> kick ((size_t) (sr * 0.30)), snare ((size_t) (sr * 0.16)), hat ((size_t) (sr * 0.025));
+    { double ph = 0; for (size_t i = 0; i < kick.size(); ++i) { const double t = i / sr; const double f = 48 + 120 * std::exp (-t * 32); ph += 2 * M_PI * f / sr; kick[i] = (float) (0.9 * std::sin (ph) * std::exp (-t * 11)); } }
+    { juce::IIRFilter bp; bp.setCoefficients (juce::IIRCoefficients::makeBandPass (sr, 2400, 0.8)); for (size_t i = 0; i < snare.size(); ++i) { const double t = i / sr; snare[i] = (float) (uni (rng) * 0.7 * std::exp (-t * 24) + 0.3 * std::sin (2 * M_PI * 210 * t) * std::exp (-t * 32)); } bp.processSamples (snare.data(), (int) snare.size()); for (auto& v : snare) v *= 2.2f; }
+    { juce::IIRFilter hp; hp.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 8000)); for (size_t i = 0; i < hat.size(); ++i) hat[i] = (float) (uni (rng) * 0.4 * std::exp (-(double) i / sr * 130)); hp.processSamples (hat.data(), (int) hat.size()); }
+    const int roots[4] = { 53, 53, 51, 48 };                      // two chords a loop, as the record has it
+    for (int b = 0; b < bars; ++b)
+    {
+        const bool dropped = (b % 4) == 3;                        // the drums leave at the end of every phrase
+        const int ci = b % 4;
+        if (! dropped)
+        {
+            for (int st : { 0, 3, 6, 10, 13 }) add (b * bar + st * step, kick);     // a syncopated cluster
+            add (b * bar + 8 * step, snare);                                        // beat 3 only
+            for (int st = 0; st < 16; ++st) add (b * bar + st * step, hat, 1.0f, 0.75f);
+        }
+        std::vector<float> sub ((size_t) (sr * bar * 0.98)); double ph = 0;          // the 808 is the hook: it runs through the dropped bar too
+        for (size_t i = 0; i < sub.size(); ++i)
+        {
+            const double t = i / sr; double m = roots[ci] - 24;
+            if (t > bar * 0.6) m += juce::jmin (3.0, (t - bar * 0.6) / 0.07 * 3.0);
+            ph += 2 * M_PI * mtof (m) / sr; sub[i] = (float) (0.6 * std::tanh (1.8 * std::sin (ph)) * std::exp (-t * 0.5) * juce::jmin (1.0, t / 0.004));
+        }
+        add (b * bar, sub);
+    }
+    for (auto& v : s.L) v *= 0.7f; for (auto& v : s.R) v *= 0.7f;
+    return s;
+}
+
 int main()
 {
     std::printf ("== Reference Listener ==\n");
@@ -197,6 +235,34 @@ int main()
         check (h == "x.x.x.x.x.x.x.x.", "and are read as 8th hats (" + h + ")");
         check (r.subGlides == 0, "808 re-struck on each chord: no glides (" + juce::String (r.subGlides) + ")");
         check (r.pumpDb < 2.0f, "no sidechain in beat90 (" + juce::String (r.pumpDb, 1) + " dB)");
+    }
+    {   // A KNOWN, UNFIXED FAULT, kept here so the next attempt starts in three seconds instead of the 28 minutes
+        // the full self-test takes. Run it with SQ_KNOWN_FAULT=1. It does not count against this test, because the
+        // program does not claim to read this beat right - the Atlas gate lists it as the record that fails.
+        //
+        // What is wrong: a sparse no-melody beat at 151 BPM reads as about 121. MEASURED at the true tempo the comb
+        // score is 0.0798 against 0.0922 at the wrong one, and the perceptual prior (centred on 110 BPM) widens
+        // that gap to 0.0702 against 0.0913. So the prior is not the cause, only an aggravation.
+        // WHY: the record's own kick row (x..x..x...x..x..) puts its hits 3, 3, 4, 3, 3 sixteenths apart, so the
+        // kick's strongest period is three sixteenths, which is not a simple fraction of the bar. A person hears
+        // 151 from the hats and the snare on beat 3 - the metrical frame - not from the kick.
+        // TRIED AND REJECTED, with numbers: re-scoring candidates by how much onset lands on a beat grid
+        // ("coverage x strength"). It fixes this beat exactly (151.04) but reads 140 as 70, 92 as 61 and 124 as 83,
+        // and the ratio between the best-supported tempo and the comb's own is 3.2 to 12.1 where the comb is RIGHT
+        // against 4.7 where it is wrong - so no threshold separates them. Reverted whole.
+        // WHAT TO TRY NEXT: weight the onset envelope towards the snare and hat bands when estimating tempo, since
+        // those carry the metre while the kick carries the syncopation, and require the answer to be supported by
+        // both that envelope and the broadband one.
+        if (std::getenv ("SQ_KNOWN_FAULT") != nullptr)
+        {
+            auto s = makeSparseSong (151.0);
+            auto r = SqRef::analyse (s.L.data(), s.R.data(), (int) s.L.size(), s.sr);
+            const double ratio = r.bpm > 0 ? r.bpm / 151.0 : 0.0;
+            const bool rightOctave = std::abs (ratio - 1.0) < 0.02 || std::abs (ratio - 0.5) < 0.02 || std::abs (ratio - 2.0) < 0.04;
+            check (r.ok && rightOctave,
+                   "KNOWN FAULT: a sparse 151 BPM beat (syncopated kick clusters, snare on 3 only, drums out every "
+                   "4th bar, a long gliding 808) reads as 151 or its half or double: " + juce::String (r.bpm, 2) + " BPM");
+        }
     }
     std::printf ("\n== %d passed, %d failed ==\n", passed, failed);
     return failed == 0 ? 0 : 1;
