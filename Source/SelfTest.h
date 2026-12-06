@@ -2481,6 +2481,53 @@ inline int runSelfTest()
                    + gatePassed.joinIntoString (", ") + ") -- " + gateNotes.joinIntoString ("; "));
         }
 
+        // --- 1.98: the Atlas window ---
+        {
+            call ("new_session", R"({"name":"Atlas Window"})");
+            AtlasContent win;
+            attachAtlas (win, tools, *session);
+
+            win.showAll();
+            check (win.numShown() == (int) Atlas::records().size() && win.message().contains ("style records"),
+                   "atlas window: every record is listed (" + juce::String (win.numShown()) + ")");
+            check (win.shownDetails().contains ("Tempo") && win.shownDetails().contains ("Learnt from:"),
+                   "atlas window: the first record's own figures are shown beside the list");
+
+            win.setSearch ("cowbell drift");
+            win.find();
+            check (win.selected() != nullptr && win.selected()->id == "phonk-drift" && win.numShown() > 1,
+                   "atlas window: words reach the record that plays them, with the rest of its family under it ("
+                   + (win.selected() != nullptr ? win.selected()->id : juce::String ("nothing")) + ", "
+                   + juce::String (win.numShown()) + " shown)");
+            check (win.shownDetails().contains ("Where the sources disagreed:"),
+                   "atlas window: the record says where the sources it was written from disagreed");
+
+            const int tracksBefore = session->getTracks().size();
+            const auto built = win.build();
+            check (built.contains ("Atlas record: phonk-drift") && built.contains ("Written: tracks")
+                   && session->getTracks().size() > tracksBefore,
+                   "atlas window: Build writes the beat through build_beat, from the chosen record ("
+                   + juce::String (session->getTracks().size() - tracksBefore) + " tracks added)");
+
+            win.setSearch ("uk garage shuffle");
+            win.find();
+            check (win.selected() != nullptr && win.selected()->id == "garage-2step",
+                   "atlas window: a second search moves to its record");
+
+            {
+                win.setSize (940, 620); win.showAll(); win.select (0);
+                auto img = win.createComponentSnapshot (win.getLocalBounds(), true, 2.0f);
+                auto shot = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("main_atlas.png"); shot.deleteFile();
+                juce::PNGImageFormat png; if (auto os = shot.createOutputStream()) png.writeImageToStream (img, *os);
+                check (img.getWidth() == 1880 && shot.existsAsFile(), "atlas window: it draws offscreen (picture at " + shot.getFullPathName() + ")");
+            }
+
+            // NOT machine-tested, and it cannot be from here: show_window refuses with "UI not available" before it
+            // ever looks at the name, so headless it answers the same for a name it knows and one it does not. The
+            // Atlas is registered in that tool's name list and its aliases (styles, stylerecords, records,
+            // styleatlas) by hand; the same limit applies to every other window's show_window route.
+        }
+
         // --- 1.95: the capacity test says only what it measured ---
         {
             const double c0 = Capacity::processCpuSeconds();

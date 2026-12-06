@@ -706,10 +706,15 @@ namespace Atlas
           << "Palette: " << r.card.chordPreset << " / " << r.card.padPreset << " / " << r.card.leadPreset << " / " << r.card.counterPreset << ".\n"
           << "Arrangement: ";
         juce::StringArray f; for (auto& sec : r.card.form) f.add (juce::String (sec.name) + " " + juce::String (sec.bars));
-        s << f.joinIntoString (", ") << ".\n"
-          << "Loudness: " << number (r.traits.lufs, 1) << (r.traits.lufs > unknown ? " LUFS" : "")
-          << ", ceiling " << number (r.traits.truePeakDb, 1) << (r.traits.truePeakDb > unknown ? " dBTP" : "")
-          << ", low end mono below " << number (r.traits.monoBelowHz, 0) << (r.traits.monoBelowHz > unknown ? " Hz" : "") << ".\n"
+        s << f.joinIntoString (", ") << ".\n";
+        {   // only the loudness figures a source actually gave; "not stated" is said once, not three times
+            juce::StringArray loud;
+            if (r.traits.lufs > unknown)        loud.add (juce::String (r.traits.lufs, 1) + " LUFS");
+            if (r.traits.truePeakDb > unknown)  loud.add ("ceiling " + juce::String (r.traits.truePeakDb, 1) + " dBTP");
+            if (r.traits.monoBelowHz > unknown) loud.add ("low end mono below " + juce::String (r.traits.monoBelowHz, 0) + " Hz");
+            s << "Loudness: " << (loud.isEmpty() ? juce::String ("no source read for this record gave one") : loud.joinIntoString (", ")) << ".\n";
+        }
+        s 
           << "Learnt from: " << r.learnt << (r.researched ? "" : " (no sources were read for this record; it is "
                                                                "Squelchmoth's own earlier style card, brought into the Atlas unchanged)") << "\n";
         if (r.conflict.isNotEmpty()) s << "Where the sources disagreed: " << r.conflict << "\n";
