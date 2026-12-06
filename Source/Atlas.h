@@ -429,7 +429,7 @@ namespace Atlas
             }
             {   // Brazilian phonk: the drift cowbell over the rolling tamborzao groove.
                 auto r = basedOn ("phonk-brazilian", "phonk", "2020s",
-                                  "brazilian phonk funk tamborzao baile rolling", "Modern Trap", "P12 s4 Brazilian phonk");
+                                  "brazilian phonk tamborzao rolling drift", "Modern Trap", "P12 s4 Brazilian phonk");
                 r.card.bpmLo = 128; r.card.bpmHi = 140; r.card.halfTime = false; r.card.swing = 0.5;
                 r.card.kit = "Baile Funk";
                 r.card.kicks = { "x..x..x.x..x..x.", "x..x..x.x..xx.x.", "x..x.xx.x..x..x." };
@@ -628,6 +628,233 @@ namespace Atlas
                              "here. The wobble - one bass note worked rhythmically by an oscillator on volume, "
                              "distortion or filter - has NO rate stated anywhere and is not built; this record gives "
                              "the pocket, the space and the sub, not the wobble. No loudness figure was stated.";
+                v.push_back (r);
+            }
+
+            // ---- batch 3: the families a verbatim source card covered (P12 section 6) ---------------------
+            {   // Trap soul: slow, minor, sevenths and ninths on an electric piano, a soft kick under a long
+                // tuned 808, snare on 2 and 4 with a room tail, 8th hats that roll only in the chorus.
+                auto r = basedOn ("trap-soul", "r&b", "2010s",
+                                  "trap soul slow singer moody rhodes late night", "R&B", "P12 s6 trap soul");
+                r.card.bpmLo = 60; r.card.bpmHi = 90; r.card.halfTime = false; r.card.swing = 0.56;
+                r.card.kit = "R&B Velvet";
+                r.card.kicks = { "x.........x.....", "x...............", "x.........x...x." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = false; r.card.rim = "......g.....g...";
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.3;
+                r.card.openHat = "..............x."; r.card.perc = "................";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.45; r.card.octaveProb = 0.15;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = true; r.card.chordRhythm = 0;
+                r.card.chordPreset = "Electric Piano Tremolo"; r.card.padPreset = "Warm Analog Pad Dark";
+                r.card.leadPreset = "Glass Bell Long"; r.card.counterPreset = "Vocal Keys";
+                r.card.melodyDensity = 0.6;
+                r.card.form = { { "Intro", 8 }, { "Verse", 16 }, { "Hook", 16 }, { "Verse", 16 }, { "Bridge", 8 }, { "Hook", 16 }, { "Outro", 8 } };
+                r.card.lufs = -13.0;
+                r.traits.chordsPerLoop = 4; r.traits.lufs = -13.0; r.traits.truePeakDb = -1.0;
+                r.conflict = "tempo: 60-85 in one source, 60-90 in two others - 60-90 taken. Hats: the same source "
+                             "says 'never the rolling triplets of fast trap' in its own steps and then gives triplet "
+                             "rolls every fourth beat of the chorus - the rolls are kept at a low rate, which is both. "
+                             "Keys: three sources give three different lists (B and F minor; C, A, D and F minor; "
+                             "C, A and D minor); the record stays minor without naming a key. Swing is given as "
+                             "20-25 % in a program's own units, which is not this program's unit, so 0.56 is OURS.";
+                v.push_back (r);
+            }
+            {   // Grime: 140, half-time kick and snare under 8th hats, two chords or a flat-second vamp, space
+                // left for a voice.
+                auto r = basedOn ("grime", "bass", "2000s",
+                                  "grime 140 eski square wave london mc cold", "House", "P12 s6 grime");
+                r.card.bpmLo = 138; r.card.bpmHi = 142; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Grime Concrete";
+                r.card.kicks = { "x.......x.......", "x.....x.x.......", "x.......x...x..." };
+                r.card.snare = "........x......."; r.card.clapLayer = false; r.card.rim = "....g.......g...";
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.2;
+                r.card.openHat = "..............x."; r.card.perc = "......r.......r.";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.2; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Dark Bell"; r.card.padPreset = "Dark Drone";
+                r.card.leadPreset = "Lead Synth"; r.card.counterPreset = "Glass Bell Short";
+                r.card.melodyDensity = 0.45;
+                r.traits.chordsPerLoop = 2;
+                r.conflict = "one source card: 140 BPM, E or D minor, half-time kick and snare, 8th hats, a chime "
+                             "lead, the vamps i-bVII and i-bII (phrygian), and 'leave space for MCs'. The flat "
+                             "second is not a chord degree the Architect writes from. A second, unverified listing "
+                             "on the same site adds F minor; only the verbatim card was used.";
+                v.push_back (r);
+            }
+            {   // Latin trap: trap drums under a flamenco-leaning minor cadence.
+                auto r = basedOn ("latin-trap", "latin", "2010s",
+                                  "latin trap spanish reggaeton rap flamenco cadence", "Modern Trap", "P12 s6 Latin trap");
+                r.card.bpmLo = 80; r.card.bpmHi = 130; r.card.halfTime = false; r.card.swing = 0.5;
+                r.card.kit = "Dembow Heat";
+                r.card.kicks = { "x.......x.......", "x.......x.....x.", "x.....x.x......." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.5;
+                r.card.openHat = "..............x."; r.card.perc = "..r...r...r...r.";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.45; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Harp Nylon"; r.card.padPreset = "Warm Analog Pad Dark";
+                r.card.leadPreset = "Plucked Guitar"; r.card.counterPreset = "Tight Pluck";
+                r.card.melodyDensity = 0.7;
+                r.traits.chordsPerLoop = 3;
+                r.conflict = "one source card: 80-130 BPM, B, F# or G minor, 16th hat rolls, kick on 1 and 3, snare "
+                             "on 2 and 4, an 808 slide, and the vamps i-bVII-bVI and the flamenco cadence. The "
+                             "flamenco cadence's major V is not something the Architect builds in a minor key, so "
+                             "this record gets the pocket and the nylon palette, not that cadence.";
+                v.push_back (r);
+            }
+            {   // Afro house: four-on-the-floor under shakers, congas and a Dorian vamp.
+                auto r = basedOn ("afro-house", "club", "2010s",
+                                  "afro house dorian conga shaker talking drum amapiano", "House", "P12 s6 Afro house");
+                r.card.bpmLo = 120; r.card.bpmHi = 130; r.card.halfTime = false; r.card.swing = 0.54;
+                r.card.kit = "Afro Sun";
+                r.card.kicks = { "x...x...x...x...", "x...x...x...x..x" };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "..r.r...r.r...r.";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.2;
+                r.card.openHat = "..x...x...x...x."; r.card.perc = "..s.s..s..s.s..s";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.2; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Marimba"; r.card.padPreset = "Warm Analog Pad Wide";
+                r.card.leadPreset = "Marimba Kalimba"; r.card.counterPreset = "Table Pluck Glass";
+                r.card.melodyDensity = 0.7;
+                r.card.form = { { "Intro", 16 }, { "Verse", 16 }, { "Hook", 16 }, { "Breakdown", 8 }, { "Hook", 16 }, { "Outro", 16 } };
+                r.traits.chordsPerLoop = 2;
+                r.conflict = "one source card: 120-130 BPM, A, D or F minor, a four-on-the-floor kick with 16th "
+                             "shakers, a conga pair and a talking drum, and a Dorian vamp (i-IV) with a raised sixth. "
+                             "The Architect writes natural minor, so the record keeps the vamp's shape and the "
+                             "percussion, not the raised sixth. No loudness figure was given.";
+                v.push_back (r);
+            }
+            {   // Dancehall: the dembow, off-beat stabs, a Dorian-leaning minor.
+                auto r = basedOn ("dancehall", "latin", "2000s",
+                                  "dancehall dembow riddim island bounce", "Reggaeton", "P12 s6 dancehall");
+                r.card.bpmLo = 68; r.card.bpmHi = 90; r.card.halfTime = false; r.card.swing = 0.5;
+                r.card.kit = "Dembow Heat";
+                r.card.kicks = { "x.....x.x.....x.", "x.....x.x...x..." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = false; r.card.rim = "...r...r...r...r";
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.2;
+                r.card.openHat = "......x.......x."; r.card.perc = "..s...s...s...s.";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.15; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Organ Stab"; r.card.padPreset = "Warm Analog Pad";
+                r.card.leadPreset = "Plucked Guitar Muted"; r.card.counterPreset = "Tight Pluck";
+                r.card.melodyDensity = 0.6;
+                r.traits.chordsPerLoop = 3;
+                r.conflict = "one source card: 68-90 BPM, minor and Dorian in A, D, G or B, the dembow pattern with "
+                             "off-beat stabs, and the vamps i-bVII-bVI-V and i7-IV7. The same site places the dembow "
+                             "accent on the 'e' of beat 2 and on beat 4 in one card and on steps 7 and 15 in another, "
+                             "which do not agree; the row here follows the first. No loudness figure was given.";
+                v.push_back (r);
+            }
+            {   // Hyperpop: clipped four-on-the-floor, constant 16th hats, 32nd fills, a bright major loop.
+                auto r = basedOn ("hyperpop", "pop", "2020s",
+                                  "hyperpop bright clipped glitch maximal sugar", "House", "P12 s6 hyperpop");
+                r.card.bpmLo = 140; r.card.bpmHi = 175; r.card.halfTime = false; r.card.swing = 0.5;
+                r.card.kit = "Hyperpop Pink";
+                r.card.kicks = { "x...x...x...x...", "x...x...x...x.x.", "x...x..xx...x..." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.6;
+                r.card.openHat = "..............x."; r.card.perc = "................";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.3; r.card.octaveProb = 0.3;
+                r.card.minorKey = false; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Future Pluck"; r.card.padPreset = "Glass Pad Shimmer";
+                r.card.leadPreset = "Lead Synth"; r.card.counterPreset = "Glass Bell Short";
+                r.card.melodyDensity = 1.1;
+                r.card.form = { { "Intro", 8 }, { "Verse", 16 }, { "Hook", 16 }, { "Verse", 8 }, { "Hook", 16 }, { "Outro", 8 } };
+                r.traits.chordsPerLoop = 4;
+                r.conflict = "one source card: 140-175 BPM, C or G major and A or E minor, a clipped "
+                             "four-on-the-floor with constant 16th hats and 32nd fills, and the loops I-V-vi-IV and "
+                             "vi-IV-I-V. Major is taken, which is where I-V-vi-IV lives. The card's defining vocal "
+                             "treatment (auto-tune at the fastest retune) is a VOCAL setting, not a beat trait, and "
+                             "is not built here.";
+                v.push_back (r);
+            }
+            {   // Gospel: tambourine on every 8th, clap on 2 and 4, the plagal cadence and the suspended dominant.
+                auto r = basedOn ("gospel", "soul", "1990s",
+                                  "gospel church choir organ praise amen cadence", "Neo-Soul", "P12 s6 gospel");
+                r.card.bpmLo = 60; r.card.bpmHi = 160; r.card.halfTime = false; r.card.swing = 0.56;
+                r.card.kit = "Gospel Live";
+                r.card.kicks = { "x.......x.......", "x.....x.x.......", "x.......x...x..." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.25;
+                r.card.openHat = "................"; r.card.perc = "t.t.t.t.t.t.t.t.";
+                r.card.sub = false; r.card.longSub = false; r.card.glideProb = 0.1; r.card.octaveProb = 0.15;
+                r.card.minorKey = false; r.card.sevenths = true; r.card.ninths = true; r.card.chordRhythm = 0;
+                r.card.chordPreset = "Organ Rotary"; r.card.padPreset = "Choir Ooh";
+                r.card.leadPreset = "Electric Piano"; r.card.counterPreset = "Horn Section";
+                r.card.melodyDensity = 0.8;
+                r.card.form = { { "Intro", 8 }, { "Verse", 16 }, { "Hook", 16 }, { "Verse", 16 }, { "Bridge", 8 }, { "Hook", 16 }, { "Outro", 8 } };
+                r.traits.chordsPerLoop = 4;
+                r.conflict = "one source card: 60-160 BPM, Bb or Eb major or D minor, tambourine on every 8th and "
+                             "clap on 2 and 4, the IV-I plagal cadence and the Vsus4-V7-I resolution. The card calls "
+                             "a key change before the final chorus mandatory; the Architect does not change key "
+                             "inside a beat, so that is a gap this record names. A played bass, not an 808.";
+                v.push_back (r);
+            }
+            {   // Drum and bass: batch 2 refused this for want of figures; a verbatim card now gives them.
+                auto r = basedOn ("drum-and-bass", "bass", "1990s",
+                                  "drum and bass dnb jungle 174 rolling break reese", "House", "P12 s6 drum and bass");
+                r.card.bpmLo = 160; r.card.bpmHi = 180; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Hive 909";
+                r.card.kicks = { "x.........x.....", "x.......x.x.....", "x.........x...x." };
+                r.card.snare = "........x......."; r.card.clapLayer = false; r.card.rim = "..g...g.....g...";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.5;
+                r.card.openHat = "......x........."; r.card.perc = "....r.......r...";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.25; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Dark Drone"; r.card.padPreset = "Whisper Pad";
+                r.card.leadPreset = "Glass Bell Short"; r.card.counterPreset = "Eerie Keys";
+                r.card.melodyDensity = 0.4;
+                r.card.form = { { "Intro", 16 }, { "Verse", 16 }, { "Hook", 32 }, { "Breakdown", 16 }, { "Hook", 32 }, { "Outro", 16 } };
+                r.traits.chordsPerLoop = 2;
+                r.conflict = "one source card: 160-180 BPM, D, A or F minor, chopped break patterns with a rolling "
+                             "kick and snare and 32nd hat fills, a two-chord minor loop or i-bVII-bVI, a reese bass "
+                             "tuned to the root and a sine sub. Squelchmoth has no break to chop and no reese, so "
+                             "this record carries the pocket, the roll and the sub, NOT the break itself - that is "
+                             "the gap. Batch 2 wrote no record at all for this family because the pages read then "
+                             "gave a tempo range and nothing else.";
+                v.push_back (r);
+            }
+            {   // Baile funk: the tamborzao on a triplet grid with a distorted 808.
+                auto r = basedOn ("baile-funk", "latin", "2010s",
+                                  "baile funk brazilian favela tamborzao triplet", "Reggaeton", "P12 s6 baile funk");
+                r.card.bpmLo = 130; r.card.bpmHi = 160; r.card.halfTime = false; r.card.swing = 0.5;
+                r.card.kit = "Baile Funk";
+                r.card.kicks = { "x..x..x.x..x..x.", "x..x..x.x..xx.x.", "x..x.xx.x..x..x." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "..r...r...r...r.";
+                r.card.hatRate = 8; r.card.tripletHats = true; r.card.rollProb = 0.3;
+                r.card.openHat = "......x.......x."; r.card.perc = "..s...s...s...s.";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.25; r.card.octaveProb = 0.25;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Organ Stab"; r.card.padPreset = "Warm Analog Pad";
+                r.card.leadPreset = "Synth Vox"; r.card.counterPreset = "Tight Pluck";
+                r.card.melodyDensity = 0.6;
+                r.traits.chordsPerLoop = 2;
+                r.conflict = "one source card: 130-160 BPM, A or D minor or G major, the tamborzao triplet kick with "
+                             "an open-hat shimmer and a distorted 808, on a triplet grid rather than straight 16ths, "
+                             "and the loops i-bVII-bVI-bVII and a major I-IV-V bounce. The Architect's rows are a "
+                             "16-step grid, so the triplet feel here is carried by triplet hats, not by a triplet "
+                             "grid - a real difference from what the card describes.";
+                v.push_back (r);
+            }
+            {   // Techno: the kick is the record. Minimal clap, phrygian stabs, often no harmony at all.
+                auto r = basedOn ("techno", "club", "1990s",
+                                  "techno warehouse driving minimal hypnotic", "House", "P12 s6 techno");
+                r.card.bpmLo = 130; r.card.bpmHi = 150; r.card.halfTime = false; r.card.swing = 0.5;
+                r.card.kit = "Techno Steel";
+                r.card.kicks = { "x...x...x...x...", "x...x...x...x..x" };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "..r...r...r...r.";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.15;
+                r.card.openHat = "..x...x...x...x."; r.card.perc = "................";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.15; r.card.octaveProb = 0.1;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Dark Drone"; r.card.padPreset = "Warm Analog Pad Dark";
+                r.card.leadPreset = "Tight Pluck"; r.card.counterPreset = "Lead Synth";
+                r.card.melodyDensity = 0.3;
+                r.card.form = { { "Intro", 16 }, { "Verse", 32 }, { "Hook", 32 }, { "Breakdown", 16 }, { "Hook", 32 }, { "Outro", 16 } };
+                r.traits.chordsPerLoop = 1;
+                r.conflict = "one source card: 130-150 BPM, A minor, E phrygian or D minor, a four-on-the-floor kick "
+                             "with a minimal clap, phrygian stabs or minimal pads or no harmony at all, and a kick "
+                             "built from a click transient, a tuned body and a sub sweep. The Architect always writes "
+                             "some harmony, so 'no harmony' is a setting this record cannot reach.";
                 v.push_back (r);
             }
             return v;

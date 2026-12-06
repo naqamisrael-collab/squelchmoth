@@ -153,6 +153,27 @@ int main()
             { "dubstep",                        "dubstep" },
             { "half time dubstep sub bass",     "dubstep" },
             { "g-funk west coast",              "west-coast" },
+            // batch 3
+            { "trap soul",                      "trap-soul" },
+            { "slow moody rhodes singer",       "trap-soul" },
+            { "grime",                          "grime" },
+            { "eski london mc",                 "grime" },
+            { "latin trap",                     "latin-trap" },
+            { "spanish rap flamenco",           "latin-trap" },
+            { "afro house",                     "afro-house" },
+            { "amapiano conga shaker",          "afro-house" },
+            { "dancehall",                      "dancehall" },
+            { "dembow riddim island",           "dancehall" },
+            { "hyperpop",                       "hyperpop" },
+            { "clipped glitch maximal",         "hyperpop" },
+            { "gospel",                         "gospel" },
+            { "church choir praise organ",      "gospel" },
+            { "drum and bass",                  "drum-and-bass" },
+            { "dnb 174 rolling",                "drum-and-bass" },
+            { "baile funk",                     "baile-funk" },
+            { "brazilian favela tamborzao",     "baile-funk" },
+            { "techno",                         "techno" },
+            { "warehouse hypnotic driving",     "techno" },
         };
         juce::String bad; int right = 0;
         for (auto& w : table)
