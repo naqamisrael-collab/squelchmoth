@@ -1,5 +1,5 @@
 SQUELCHMOTH END USER LICENCE AGREEMENT
-Version 1.9 - 2026
+Version 2.0 - 2026
 
 Squelchmoth is created and owned by Rich Noise Audio ("the Licensor").
 Copyright (c) 2026 Rich Noise Audio. All rights reserved.
@@ -46,7 +46,9 @@ for you. The connection is off until you turn it on, uses a private link you con
 time. Your use of Claude is governed by Anthropic's own terms. See the Privacy Policy for what is sent.
 
 7. UPDATES AND SUPPORT
-Updates within the same major version are included with your licence. The Licensor is not obliged to provide updates
+Every update is included with your licence, major versions included. A licence key carries the product you
+bought and nothing else: it holds no version number and no expiry date, so a key bought today unlocks the same
+features in the versions released after it. The Licensor is not obliged to provide updates
 or support but intends to fix reported problems.
 
 8. PURCHASES AND REFUNDS
