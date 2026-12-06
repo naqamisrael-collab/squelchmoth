@@ -371,6 +371,265 @@ namespace Atlas
                              "is not a chord degree it builds from.";
                 v.push_back (r);
             }
+
+            // ---- the phonk family, written from sources (P12 section 4) -----------------------------------
+            {   // Memphis phonk: the slow, swung, tape-hissed root of the family. Snare on beat 3, a restrained
+                // 808 following the kick, a held low pad, pitched-down chops, vinyl crackle.
+                auto r = basedOn ("phonk-memphis", "phonk", "1990s",
+                                  "memphis phonk classic tape hiss swung vinyl dusty", "Modern Trap", "P12 s4 Memphis phonk");
+                r.card.bpmLo = 120; r.card.bpmHi = 145; r.card.halfTime = true; r.card.swing = 0.54;
+                r.card.kit = "Memphis Tape";
+                r.card.kicks = { "x.....x.........", "x....xx...x.....", "x.....x...x....." };
+                r.card.snare = "........x......."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 8; r.card.tripletHats = true; r.card.rollProb = 0.3;
+                r.card.openHat = "..............xx"; r.card.perc = "..............c.";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.25; r.card.octaveProb = 0.1;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 0;
+                r.card.chordPreset = "Warm Analog Pad Dark"; r.card.padPreset = "Whisper Pad";
+                r.card.leadPreset = "Music Box"; r.card.counterPreset = "Choir Ooh";
+                r.card.melodyDensity = 0.5;
+                r.card.form = { { "Intro", 8 }, { "Hook", 16 }, { "Verse", 16 }, { "Hook", 16 }, { "Breakdown", 8 }, { "Hook", 16 }, { "Outro", 8 } };
+                r.card.lufs = -11.0;
+                r.traits.chordsPerLoop = 3; r.traits.lufs = -11.0; r.traits.truePeakDb = -1.0;
+                r.traits.rollsPerEightBars = 2.0;
+                r.conflict = "tempo: four sources put it at 120-145 and one at 80-100 - 120-145 taken, since four "
+                             "agree and the fifth gives no half-time reading to reconcile. Backbeat: one source puts "
+                             "the snare on beat 3, two others on 2 and 4 - beat 3 taken, from the source that also "
+                             "describes the half-time chassis. Swing: one source gives 5-10 % in its own program's "
+                             "units, which is not this program's unit; 0.54 is the nearest honest reading of a slight "
+                             "swing. Loudness: -10 to -12 LUFS in one source, -10 to -8 for all phonk in another.";
+                v.push_back (r);
+            }
+            {   // Drift phonk: faster, four-on-the-floor, the cowbell riff carrying the hook in place of hats,
+                // a hard distorted 808 with fast pitch drops, two chords looping.
+                auto r = basedOn ("phonk-drift", "phonk", "2020s",
+                                  "drift phonk cowbell aggressive gym distorted fast", "Modern Trap", "P12 s4 drift phonk");
+                r.card.bpmLo = 140; r.card.bpmHi = 160; r.card.halfTime = false; r.card.swing = 0.5;
+                r.card.kit = "Phonk Cowbell";
+                r.card.kicks = { "x...x...x...x...", "x...x...x...x..x", "x...x..xx...x..." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.35;
+                r.card.openHat = "..............x."; r.card.perc = "c.c.c.c.c.c.c.c.";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.5; r.card.octaveProb = 0.4;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Dark Bell"; r.card.padPreset = "Warm Analog Pad Dark";
+                r.card.leadPreset = "Lead Synth"; r.card.counterPreset = "Glass Bell Short";
+                r.card.melodyDensity = 0.6;
+                r.card.form = { { "Intro", 8 }, { "Hook", 16 }, { "Breakdown", 8 }, { "Hook", 16 }, { "Verse", 8 }, { "Hook", 16 }, { "Outro", 4 } };
+                r.card.lufs = -8.0;
+                r.traits.chordsPerLoop = 2; r.traits.lufs = -8.0; r.traits.truePeakDb = -1.0;
+                r.traits.glidesPerLoop = 3.0;
+                r.conflict = "tempo: 90-120, 110-160, 130-150, 140-155, 140-160 and 140-165 across six sources - "
+                             "140-160 taken, the band three of them share. Feel: one source programs it half-time at "
+                             "70-80, another says it is four-on-the-floor with half-time only in a switch section - "
+                             "four-on-the-floor taken, which is what the drum grid in that source shows. The cowbell "
+                             "replaces the hi-hat (one source), which is why the percussion row carries the eighths. "
+                             "Loudness: -7 to -9 LUFS in one source, -10 to -8 in another.";
+                v.push_back (r);
+            }
+            {   // Brazilian phonk: the drift cowbell over the rolling tamborzao groove.
+                auto r = basedOn ("phonk-brazilian", "phonk", "2020s",
+                                  "brazilian phonk funk tamborzao baile rolling", "Modern Trap", "P12 s4 Brazilian phonk");
+                r.card.bpmLo = 128; r.card.bpmHi = 140; r.card.halfTime = false; r.card.swing = 0.5;
+                r.card.kit = "Baile Funk";
+                r.card.kicks = { "x..x..x.x..x..x.", "x..x..x.x..xx.x.", "x..x.xx.x..x..x." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "..r...r...r...r.";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.3;
+                r.card.openHat = "................"; r.card.perc = "c...c...c...c...";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.3; r.card.octaveProb = 0.3;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Dark Bell"; r.card.padPreset = "Warm Analog Pad Dark";
+                r.card.leadPreset = "Synth Vox"; r.card.counterPreset = "Glass Bell Short";
+                r.card.melodyDensity = 0.6;
+                r.traits.chordsPerLoop = 2;
+                r.conflict = "only one source gives it figures (about 130 BPM and up, the tamborzao groove, cowbells "
+                             "and vocal shouts, a distorted punchy 808); a second names the fusion with no numbers. "
+                             "The tamborzao row itself is OURS, written from the words 'rolling groove' - no source "
+                             "read for this record spells the pattern out. Key, arrangement and mix: not stated.";
+                v.push_back (r);
+            }
+            {   // Russian phonk: harmonic minor with a dominant resolution, brass stabs, choir.
+                auto r = basedOn ("phonk-russian", "phonk", "2020s",
+                                  "russian phonk choir brass cinematic harmonic", "Modern Trap", "P12 s4 Russian phonk");
+                r.card.bpmLo = 140; r.card.bpmHi = 150; r.card.halfTime = false; r.card.swing = 0.5;
+                r.card.kit = "Phonk Cowbell";
+                r.card.kicks = { "x...x...x...x...", "x...x...x...x..x" };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.3;
+                r.card.openHat = "..............x."; r.card.perc = "c.c.c.c.c.c.c.c.";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.4; r.card.octaveProb = 0.3;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Horn Section"; r.card.padPreset = "Choir Ooh";
+                r.card.leadPreset = "Strings Dark"; r.card.counterPreset = "Synth Brass Soft";
+                r.card.melodyDensity = 0.7;
+                r.card.lufs = -8.5;
+                r.traits.chordsPerLoop = 4; r.traits.lufs = -8.5;
+                r.conflict = "one source gives 140-150 BPM, harmonic minor with a dominant-seventh resolution, brass "
+                             "stabs or cinematic strings and choir samples. The Architect builds natural minor with "
+                             "sevenths on, because the raised seventh of the harmonic minor is not a chord degree it "
+                             "writes from - so this record gets the palette and the cadence weight, not the scale.";
+                v.push_back (r);
+            }
+            {   // Dark / horror phonk: the cowbell buried rather than upfront, reversed pads, a flat-second colour.
+                auto r = basedOn ("phonk-dark", "phonk", "2020s",
+                                  "dark phonk horror evil buried reversed sinister", "Modern Trap", "P12 s4 dark phonk");
+                r.card.bpmLo = 130; r.card.bpmHi = 145; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Phonk Cowbell";
+                r.card.kicks = { "x.....x...x.....", "x.....x..x....x." };
+                r.card.snare = "........x......."; r.card.clapLayer = false; r.card.rim = "................";
+                r.card.hatRate = 8; r.card.tripletHats = true; r.card.rollProb = 0.25;
+                r.card.openHat = "................"; r.card.perc = "c...c...c...c...";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.3; r.card.octaveProb = 0.15;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 0;
+                r.card.chordPreset = "Warm Analog Pad Dark"; r.card.padPreset = "Whisper Pad";
+                r.card.leadPreset = "Eerie Keys"; r.card.counterPreset = "Dark Drone";
+                r.card.melodyDensity = 0.4;
+                r.traits.chordsPerLoop = 2;
+                r.conflict = "one source: 130-145 BPM, C or F minor, the cowbell slower and buried rather than "
+                             "upfront, reversed pads, a flat-second dissonance. The flat second is not a chord degree "
+                             "the Architect writes from, so the darkness here is in the palette and the held chords.";
+                v.push_back (r);
+            }
+            {   // Cinematic phonk: orchestral samples over the phonk chassis.
+                auto r = basedOn ("phonk-cinematic", "phonk", "2020s",
+                                  "cinematic phonk orchestral epic strings film", "Modern Trap", "P12 s4 cinematic phonk");
+                r.card.bpmLo = 135; r.card.bpmHi = 145; r.card.halfTime = true; r.card.swing = 0.5;
+                r.card.kit = "Phonk Cowbell";
+                r.card.kicks = { "x.....x...x.....", "x.....x...x..x.." };
+                r.card.snare = "........x......."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.3;
+                r.card.openHat = "..............x."; r.card.perc = "c...c...c...c...";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.35; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = false; r.card.chordRhythm = 0;
+                r.card.chordPreset = "Strings Dark"; r.card.padPreset = "Choir Ooh";
+                r.card.leadPreset = "Horn Section"; r.card.counterPreset = "Strings";
+                r.card.melodyDensity = 0.6;
+                r.traits.chordsPerLoop = 4;
+                r.conflict = "one source: 135-145 BPM, D or B minor, orchestral samples. Its drums, 808 habits and "
+                             "mix are not stated separately from phonk in general and are inherited.";
+                v.push_back (r);
+            }
+            {   // Raver / hardphonk: the fastest of them, where a hardstyle kick takes the 808's place.
+                auto r = basedOn ("phonk-raver", "phonk", "2020s",
+                                  "raver phonk hardphonk rave hardstyle kick hard fast", "Modern Trap", "P12 s4 raver phonk");
+                r.card.bpmLo = 145; r.card.bpmHi = 165; r.card.halfTime = false; r.card.swing = 0.5;
+                r.card.kit = "Rage Red";
+                r.card.kicks = { "x...x...x...x...", "x...x...x...x.x.", "x...x..xx...x..." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.3;
+                r.card.openHat = "..............x."; r.card.perc = "c.c.c.c.c.c.c.c.";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.5; r.card.octaveProb = 0.3;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Lead Synth"; r.card.padPreset = "Glass Pad Shimmer";
+                r.card.leadPreset = "Lead Synth"; r.card.counterPreset = "Future Pluck";
+                r.card.melodyDensity = 0.5;
+                r.card.lufs = -7.5;
+                r.traits.chordsPerLoop = 2; r.traits.lufs = -7.5;
+                r.conflict = "one source: 145-165 BPM, A or E minor, a hardstyle kick (a sine pitch sweep with "
+                             "distortion) with the 808 replaced by that kick's sub. Squelchmoth has no hardstyle "
+                             "kick instrument, so this record keeps a short 808 under a hard kit - the sound is "
+                             "close but it is NOT the kick the source describes, and that is the gap to close.";
+                v.push_back (r);
+            }
+
+            // ---- garage and the bass styles, written from sources (P12 section 5) -------------------------
+            {   // 2-step garage: the shuffle is the style. Kick on 1 and the offbeat after 3, snare on 2 and 4
+                // with quiet extra snares, open hats offset from the kick, pitched-up vocal chops, jazzy sevenths.
+                auto r = basedOn ("garage-2step", "garage", "1990s",
+                                  "2 step uk garage shuffle swung chops rhodes london", "House", "P12 s5 2-step garage");
+                r.card.bpmLo = 128; r.card.bpmHi = 138; r.card.halfTime = false; r.card.swing = 0.58;
+                r.card.kit = "Garage Swing";
+                r.card.kicks = { "x.........x.....", "x..x......x.....", "x.........x...x." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = ".......g.g......";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.2;
+                r.card.openHat = "..x...x...x...x."; r.card.perc = ".r.......r...r..";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.2; r.card.octaveProb = 0.25;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = true; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Electric Piano Tremolo"; r.card.padPreset = "Synth Strings 80s";
+                r.card.leadPreset = "Synth Vox"; r.card.counterPreset = "Table Pluck Vocal";
+                r.card.melodyDensity = 1.0;
+                r.card.form = { { "Intro", 16 }, { "Verse", 16 }, { "Hook", 16 }, { "Breakdown", 8 }, { "Hook", 16 }, { "Outro", 8 } };
+                r.traits.chordsPerLoop = 4;
+                r.conflict = "tempo: 125-138, 128-135 and 130-138 across three sources - 128-138 taken. Swing: the "
+                             "only figure any source gives is '58 % shuffle' in one program's own units, which is NOT "
+                             "this program's unit (the off-16th position in its 8th); 0.58 is set as the nearest "
+                             "honest reading and a second source says plainly that no universal setting exists. The "
+                             "kick is on 1 and the offbeat after 3, which three sources agree on; the extra quiet "
+                             "snares and the open-hat offsets come from one source's step list. No source gives any "
+                             "loudness figure for garage at all.";
+                v.push_back (r);
+            }
+            {   // Speed garage: the four-on-the-floor kick kept, with a rolling reese bass over it.
+                auto r = basedOn ("garage-speed", "garage", "1990s",
+                                  "speed garage bassline reese rolling four on the floor", "House", "P12 s5 speed garage");
+                r.card.bpmLo = 128; r.card.bpmHi = 138; r.card.halfTime = false; r.card.swing = 0.55;
+                r.card.kit = "Garage Swing";
+                r.card.kicks = { "x...x...x...x...", "x...x...x...x..x" };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.2;
+                r.card.openHat = "..x...x...x...x."; r.card.perc = "......r.......r.";
+                r.card.sub = true; r.card.longSub = false; r.card.glideProb = 0.35; r.card.octaveProb = 0.3;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Organ Stab"; r.card.padPreset = "Warm Analog Pad Wide";
+                r.card.leadPreset = "Synth Vox"; r.card.counterPreset = "Future Pluck";
+                r.card.melodyDensity = 0.8;
+                r.traits.chordsPerLoop = 3;
+                r.conflict = "tempo: one source puts its origin at 130 BPM; two others say only that it is faster "
+                             "than 2-step and give no number - the garage band is kept. Its defining traits in the "
+                             "sources are the four-on-the-floor kick, an aggressive reese bass, reverse-warped "
+                             "basslines and ragga vocals; Squelchmoth has no reese or ragga sound, so what this "
+                             "record carries is the kick, the roll and the harmony, not those two sounds.";
+                v.push_back (r);
+            }
+            {   // Future garage: the 2-step skeleton played late and loose, warm filtered bass, dark atmospheres,
+                // vinyl crackle, pitched vocal chops.
+                auto r = basedOn ("garage-future", "garage", "2010s",
+                                  "future garage atmospheric late hats dark ambient moody", "House", "P12 s5 future garage");
+                r.card.bpmLo = 130; r.card.bpmHi = 140; r.card.halfTime = false; r.card.swing = 0.56;
+                r.card.kit = "Garage Swing";
+                r.card.kicks = { "x.........x.....", "x.........x...x." };
+                r.card.snare = "....x.......x..."; r.card.clapLayer = false; r.card.rim = ".......g........";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.15;
+                r.card.openHat = "...x......x....."; r.card.perc = "..............r.";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.25; r.card.octaveProb = 0.15;
+                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = true; r.card.chordRhythm = 0;
+                r.card.chordPreset = "Glass Pad"; r.card.padPreset = "Whisper Pad";
+                r.card.leadPreset = "Synth Vox"; r.card.counterPreset = "Vox Pad";
+                r.card.melodyDensity = 0.5;
+                r.card.form = { { "Intro", 16 }, { "Verse", 16 }, { "Hook", 16 }, { "Bridge", 8 }, { "Hook", 16 }, { "Outro", 16 } };
+                r.traits.chordsPerLoop = 4;
+                r.conflict = "one source: 130-140 BPM, a four-to-the-floor or 2-step beat with off-the-grid hi-hats, "
+                             "the swing being 'late' or humanised hats between the kick and the snare, warm filtered "
+                             "reese bass, re-pitched vocals, dark pads, field recordings and vinyl crackle. The late "
+                             "hats are an amount no source states, so 0.56 is OURS. Key, chords and mix: not stated.";
+                v.push_back (r);
+            }
+            {   // Dubstep: half-time felt at 140, the clap every third beat, minimal, sub-bass led, one bass note
+                // worked rhythmically, minor or phrygian, dissonance allowed.
+                auto r = basedOn ("dubstep", "bass", "2000s",
+                                  "dubstep wobble sub bass drop half time 140 minimal", "House", "P12 s5 dubstep");
+                r.card.bpmLo = 132; r.card.bpmHi = 142; r.card.halfTime = true; r.card.swing = 0.52;
+                r.card.kit = "Grime Concrete";
+                r.card.kicks = { "x...............", "x.............x.", "x......x........" };
+                r.card.snare = "........x......."; r.card.clapLayer = true; r.card.rim = "................";
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.2;
+                r.card.openHat = "..............x."; r.card.perc = "......r.........";
+                r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.3; r.card.octaveProb = 0.2;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.chordPreset = "Dark Drone"; r.card.padPreset = "Warm Analog Pad Dark";
+                r.card.leadPreset = "Lead Synth"; r.card.counterPreset = "Eerie Keys";
+                r.card.melodyDensity = 0.35;
+                r.card.form = { { "Intro", 16 }, { "Hook", 32 }, { "Bridge", 16 }, { "Hook", 32 }, { "Outro", 16 } };
+                r.traits.chordsPerLoop = 2;
+                r.conflict = "tempo: 132-142 with most releases at 140 (one source); another simply says 140. Feel: "
+                             "one source calls 140 half-time, another says listeners hear a double-time rhythm at "
+                             "the same tempo - half-time taken, which is where the snare on beat 3 belongs. The "
+                             "backbeat: one source says a clap or snare 'every third beat in a bar', which is beat 3 "
+                             "here. The wobble - one bass note worked rhythmically by an oscillator on volume, "
+                             "distortion or filter - has NO rate stated anywhere and is not built; this record gives "
+                             "the pocket, the space and the sub, not the wobble. No loudness figure was stated.";
+                v.push_back (r);
+            }
             return v;
         }();
         return all;

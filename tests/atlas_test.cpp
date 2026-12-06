@@ -132,6 +132,26 @@ int main()
             { "neo-soul",                       "neo-soul" },
             { "slow jam for a singer",          "r-b" },
             { "house four on the floor",        "house" },
+            { "memphis phonk",                  "phonk-memphis" },
+            { "classic phonk tape hiss",        "phonk-memphis" },
+            { "drift phonk",                    "phonk-drift" },
+            { "cowbell drift",                  "phonk-drift" },
+            { "aggressive gym phonk",           "phonk-drift" },
+            { "brazilian phonk",                "phonk-brazilian" },
+            { "tamborzao funk phonk",           "phonk-brazilian" },
+            { "russian phonk choir",            "phonk-russian" },
+            { "dark horror phonk",              "phonk-dark" },
+            { "cinematic phonk orchestral",     "phonk-cinematic" },
+            { "raver phonk hardstyle",          "phonk-raver" },
+            { "hardphonk",                      "phonk-raver" },
+            { "2 step garage",                  "garage-2step" },
+            { "uk garage shuffle",              "garage-2step" },
+            { "garage chops rhodes",            "garage-2step" },
+            { "speed garage reese",             "garage-speed" },
+            { "future garage atmospheric",      "garage-future" },
+            { "moody future garage",            "garage-future" },
+            { "dubstep",                        "dubstep" },
+            { "half time dubstep sub bass",     "dubstep" },
             { "g-funk west coast",              "west-coast" },
         };
         juce::String bad; int right = 0;
@@ -160,7 +180,9 @@ int main()
         static const char* names[] = {
             "melo", "metro boomin", "zaytoven", "wheezy", "tay keith", "mustard", "timbaland", "pharrell",
             "kanye", "carti", "uzi", "durk", "pop smoke", "central cee", "headie", "fivio", "sosa", "keef",
-            "gunna", "fl studio", "ableton", "logic pro", "pro tools", "cubase", "omnisphere", "kontakt",
+            "gunna", "three 6", "zirk", "tommy wright", "playa fly", "young chop", "todd edwards", "kode9",
+            "fl studio", "ableton", "logic pro", "pro tools", "cubase", "omnisphere", "kontakt", "serum",
+            "regroove", "monotone", "wurlitzer",
             "splice", "tracklib", "beatstars", "youtube", "spotify", "soundcloud" };
         juce::String leaked;
         for (auto& r : rs)
