@@ -2439,6 +2439,7 @@ inline int runSelfTest()
                 // snare) and not on a fill-heavy bar (whose rows match nothing on purpose). A record is played
                 // right if at least one of the beat's sections holds its drum grammar.
                 juce::String heardSnare, heardKick; double bestKickMatch = 0.0; int bestSection = -1;
+                int snareHits = 0, snareSection = -1; double snareSectionMatch = 0.0;
                 if (secs.isArray())
                     for (int i = 0; i < secs.size(); ++i)
                     {
@@ -2452,15 +2453,27 @@ inline int runSelfTest()
                             int same = 0; for (int k = 0; k < 16; ++k) if ((want[k] != '.') == (kickRow[k] != '.')) ++same;
                             match = juce::jmax (match, same / 16.0);
                         }
-                        if (match > bestKickMatch) { bestKickMatch = match; bestSection = i; heardKick = kickRow; heardSnare = secs[i]["snare"].toString(); }
+                        if (match > bestKickMatch) { bestKickMatch = match; bestSection = i; heardKick = kickRow; }
+                        // the backbeat is judged on the section that HAS one. The section whose kick row matches best
+                        // is often the intro, where no snare is played at all, so reading the snare from it measured
+                        // the arrangement rather than the backbeat. Take the section with the most snare hits, and
+                        // among equals the one whose kick matches best.
+                        const auto snareRow = secs[i]["snare"].toString();
+                        int hits = 0; for (int k = 0; k < snareRow.length(); ++k) if (snareRow[k] != '.') ++hits;
+                        if (snareRow.length() == 16 && (hits > snareHits || (hits == snareHits && match > snareSectionMatch)))
+                        { snareHits = hits; snareSectionMatch = match; heardSnare = snareRow; snareSection = i; }
                     }
 
-                // The backbeat is REPORTED, not gated. Measured on a rendered mix, the Listener's snare read does
-                // not reliably reproduce the row that was written: on a drill beat the section whose kick row
-                // matches best is the intro, which has no snare at all; on a plugg beat (muffled claps, no sharp
-                // snare) and on a sparse Detroit beat the row that comes back is not the written one. That is a
-                // limit of snare-band separation on a full mix, not of the record, and it is open - see the 1.96
-                // notes. Gating on it would mean gating on a measurement that is not yet trustworthy.
+                // The backbeat is REPORTED, not gated, and here is exactly how far the measurement can be trusted.
+                // Reading it from the section whose KICK matched best used to mean reading it from the intro, where
+                // no snare is played at all: two of the five records reported an empty row. Judging it on the
+                // section that actually has a backbeat took it from one of five "where written" to three of five.
+                // It is still not gated, and the reason is now known rather than guessed: on an offbeat-heavy mix
+                // the beat grid itself can lock half a beat out, which rotates every row the Listener reports. That
+                // is reproduced and measured in tests/reference_test.cpp behind SQ_KNOWN_FAULT=1 - the kick band
+                // prefers the WRONG grid there (1022.71 against 817.83) because the kick is syncopated, and the
+                // snare band is saturated by sixteenth hats. Gating on a rotated row would gate on a timing fault
+                // wearing a drum-row costume.
                 auto hitNear = [&] (int step) { for (int d = -1; d <= 1; ++d) { const int i = step + d; if (i >= 0 && i < heardSnare.length() && heardSnare[i] != '.') return true; } return false; };
                 const bool backbeatWhereWritten = heardSnare.length() == 16 && (rec->card.halfTime ? hitNear (8) : (hitNear (4) || hitNear (12)));
                 const bool hatOk = hatsPerBeat >= 1.0 && hatsPerBeat <= 8.0;
@@ -2471,7 +2484,7 @@ inline int runSelfTest()
                 if (all) { ++gatePass; gatePassed.add (g.id); }
                 gateNotes.add (juce::String (g.id) + ": built " + juce::String (builtBpm, 0) + " heard " + juce::String (heardBpm, 1) + " BPM"
                                + heardAt + juce::String (tempoOk ? "" : " TEMPO")
-                               + ", section " + juce::String (bestSection + 1) + " backbeat " + (heardSnare.isEmpty() ? juce::String ("not read") : heardSnare)
+                               + ", section " + juce::String (bestSection + 1) + " backbeat (from section " + juce::String (snareSection + 1) + ") " + (heardSnare.isEmpty() ? juce::String ("not read") : heardSnare)
                                + juce::String (backbeatWhereWritten ? " (where written)" : " (not where written - reported, not gated)")
                                + ", hats " + juce::String (hatsPerBeat, 1) + "/beat against 1/" + juce::String (rec->card.hatRate) + juce::String (hatOk ? "" : " HATS")
                                + ", kick row " + juce::String (bestKickMatch * 100.0, 0) + " % of the record's nearest" + juce::String (kickOk ? "" : " KICK")
