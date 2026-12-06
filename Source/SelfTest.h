@@ -2388,7 +2388,7 @@ inline int runSelfTest()
             // THE GATE: build three records, render the mix, and hear it back with the Listener. What is checked
             // is the record against the measurement, not the record against itself.
             struct Want { const char* id; };
-            static const Want gates[] = { { "drill-uk" }, { "pluggnb" }, { "trap-detroit" } };
+            static const Want gates[] = { { "drill-uk" }, { "pluggnb" }, { "trap-detroit" }, { "phonk-drift" }, { "garage-2step" } };
             int gatePass = 0; juce::StringArray gateNotes, gatePassed;
             for (auto& g : gates)
             {
