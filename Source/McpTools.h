@@ -12,6 +12,7 @@
 #include "TrackOps.h"
 #include "TakeRank.h"
 #include "MasterCompare.h"
+#include "VoiceCheck.h"
 #include "Performance.h"
 #include "TrackMixControls.h"
 #include "EQChart.h"
@@ -465,6 +466,7 @@ private:
         registerAtlasTools();
         registerTakesTools();
         registerMasterReportTools();
+        registerVoiceCheckTools();
         registerSplitTools();
         registerNotesTools();
         registerFrameTools();
@@ -507,6 +509,7 @@ private:
     #include "McpToolsAtlas.h"
     #include "McpToolsTakes.h"
     #include "McpToolsMasterReport.h"
+    #include "McpToolsVoiceCheck.h"
     #include "McpToolsSplit.h"
     #include "McpToolsNotes.h"
     #include "McpToolsFrame.h"
