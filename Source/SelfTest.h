@@ -2662,7 +2662,13 @@ inline int runSelfTest()
                 // snare band is saturated by sixteenth hats. Gating on a rotated row would gate on a timing fault
                 // wearing a drum-row costume.
                 auto hitNear = [&] (int step) { for (int d = -1; d <= 1; ++d) { const int i = step + d; if (i >= 0 && i < heardSnare.length() && heardSnare[i] != '.') return true; } return false; };
-                const bool backbeatWhereWritten = heardSnare.length() == 16 && (rec->card.halfTime ? hitNear (8) : (hitNear (4) || hitNear (12)));
+                // A row with a hit on half the grid is not a backbeat, it is the snare band hearing everything else
+                // in the mix. Reading "where written" off such a row flatters the measurement: of five records,
+                // three passed on rows like x.x.x.x.x.x.x.x. - a hit on every 8th - which would match a backbeat
+                // written anywhere. Count the hits first and say plainly when the row cannot be read.
+                int heardHits = 0; for (int i = 0; i < heardSnare.length(); ++i) if (heardSnare[i] != '.') ++heardHits;
+                const bool rowReadable = heardSnare.length() == 16 && heardHits >= 1 && heardHits <= 6;
+                const bool backbeatWhereWritten = rowReadable && (rec->card.halfTime ? hitNear (8) : (hitNear (4) || hitNear (12)));
                 const bool hatOk = hatsPerBeat >= 1.0 && hatsPerBeat <= 8.0;
                 const bool subOk = ! rec->card.sub || subShare > 0.05;
                 const bool kickOk = bestKickMatch >= 0.6;
@@ -2672,7 +2678,9 @@ inline int runSelfTest()
                 gateNotes.add (juce::String (g.id) + ": built " + juce::String (builtBpm, 0) + " heard " + juce::String (heardBpm, 1) + " BPM"
                                + heardAt + juce::String (tempoOk ? "" : " TEMPO")
                                + ", section " + juce::String (bestSection + 1) + " backbeat (from section " + juce::String (snareSection + 1) + ") " + (heardSnare.isEmpty() ? juce::String ("not read") : heardSnare)
-                               + juce::String (backbeatWhereWritten ? " (where written)" : " (not where written - reported, not gated)")
+                               + (! rowReadable ? " (" + juce::String (heardHits) + " hits in 16 - too dense to read as a backbeat)"
+                                                : backbeatWhereWritten ? juce::String (" (where written)")
+                                                                       : juce::String (" (not where written)"))
                                + ", hats " + juce::String (hatsPerBeat, 1) + "/beat against 1/" + juce::String (rec->card.hatRate) + juce::String (hatOk ? "" : " HATS")
                                + ", kick row " + juce::String (bestKickMatch * 100.0, 0) + " % of the record's nearest" + juce::String (kickOk ? "" : " KICK")
                                + ", sub share " + juce::String (subShare, 2) + juce::String (subOk ? "" : " SUB")
