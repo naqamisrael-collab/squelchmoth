@@ -2358,6 +2358,51 @@ inline int runSelfTest()
             check (miss.contains ("No file at"), "sample tool: a missing file is refused");
         }
 
+        // --- 2.2: master_report - what mastering did to the song, measured ---
+        {
+            auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sm_master");
+            dir.createDirectory();
+            const double sr = 48000.0; const int n = (int) (sr * 20.0);
+            juce::AudioBuffer<float> mix (2, n), mastered (2, n);
+            juce::Random rnd (9);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / sr;
+                const double sect = std::fmod (t, 8.0) < 4.0 ? 0.45 : 1.0;          // quiet half, loud half
+                double v = 0.08 * std::sin (2.0 * juce::MathConstants<double>::pi * 55.0 * t)
+                         + 0.05 * std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * t);
+                const double inBeat = std::fmod (t, 0.5);
+                if (inBeat < 0.09) { const double e = std::exp (-inBeat * 45.0); v += 0.55 * std::sin (2.0 * juce::MathConstants<double>::pi * (45 + 90 * e) * t) * e; }
+                if (inBeat < 0.01) v += (rnd.nextFloat() * 2.0f - 1.0f) * 0.05;
+                mix.setSample (0, i, (float) (v * sect)); mix.setSample (1, i, (float) (v * sect * 0.98));
+                const float g = (float) juce::Decibels::decibelsToGain (9.0);
+                mastered.setSample (0, i, std::tanh (mix.getSample (0, i) * g * 1.2f) * 0.85f);
+                mastered.setSample (1, i, std::tanh (mix.getSample (1, i) * g * 1.2f) * 0.85f);
+            }
+            auto write = [&] (const juce::String& name, const juce::AudioBuffer<float>& b)
+            {
+                auto f = dir.getChildFile (name);
+                juce::WavAudioFormat fmt;
+                if (auto os = std::unique_ptr<juce::OutputStream> (f.createOutputStream()))
+                    if (auto w = std::unique_ptr<juce::AudioFormatWriter> (fmt.createWriterFor (os.get(), sr, 2, 24, {}, 0)))
+                    { os.release(); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+                return f.getFullPathName().replace ("\\", "/");
+            };
+            const auto mixPath = write ("the mix.wav", mix), masterPath = write ("the master.wav", mastered);
+            const auto rep = call ("master_report", R"({"before":")" + mixPath + R"(","after":")" + masterPath + R"("})");
+            check (rep.contains ("LOUDNESS") && rep.contains ("LUFS") && rep.contains ("dBTP"),
+                   "master_report: loudness and ceiling, before and after");
+            check (rep.contains ("DYNAMICS") && rep.contains ("crest"),
+                   "master_report: the dynamics given up for the loudness");
+            check (rep.contains ("TONE") && rep.contains ("STEREO"),
+                   "master_report: where the tone moved and what happened to the stereo picture");
+            check (rep.contains ("does NOT say is whether it is better") && rep.contains ("SAME loudness"),
+                   "master_report: it refuses to call it better and says to match loudness first");
+            const auto missing = call ("master_report", R"({"before":"/no/such/file.wav","after":")" + masterPath + R"("})", false);
+            check (missing.contains ("No file at"), "master_report: a missing file is named, not guessed at");
+            dir.deleteRecursively();
+        }
+
         // --- 2.1: takes - rank the takes on a track, and propose a comp phrase by phrase ---
         {
             call ("new_session", R"({"name":"Takes"})");
