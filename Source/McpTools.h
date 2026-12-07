@@ -11,6 +11,7 @@
 #include "Mastering.h"
 #include "TrackOps.h"
 #include "TakeRank.h"
+#include "MasterCompare.h"
 #include "Performance.h"
 #include "TrackMixControls.h"
 #include "EQChart.h"
@@ -463,6 +464,7 @@ private:
         registerArchitectTools();
         registerAtlasTools();
         registerTakesTools();
+        registerMasterReportTools();
         registerSplitTools();
         registerNotesTools();
         registerFrameTools();
@@ -504,6 +506,7 @@ private:
     #include "McpToolsArchitect.h"
     #include "McpToolsAtlas.h"
     #include "McpToolsTakes.h"
+    #include "McpToolsMasterReport.h"
     #include "McpToolsSplit.h"
     #include "McpToolsNotes.h"
     #include "McpToolsFrame.h"
