@@ -26,7 +26,7 @@ DEMO_TYPES = re.findall(r'"(\w+)"', re.search(r'StringArray demo \{(.*?)\};', ed
 DEMO_TRACKS = int(re.search(r'demoMaxTracks = (\d+)', ed).group(1))
 PACK_CODE = {'vocal': 'VOCAL', 'color': 'COLOR', 'mastering': 'MASTER', 'instruments': 'INSTR', 'beat': 'BEAT', 'creative': 'CREATIVE'}
 AW_COUNT = 186
-N_CHECKS = 2548          # the self-test's own count on the 2.0.0 build; raise it when a release raises it
+N_CHECKS = 2591          # the self-test's own count on the 2.0.0 build; raise it when a release raises it
 N_TOOLS = len(set(re.findall(r'^\s*add \("([a-z_0-9]+)"', ''.join(open(os.path.join(SRC, f)).read() for f in os.listdir(SRC) if f.startswith('McpTools')), re.M)))
 atlas_src = open(os.path.join(SRC, 'Atlas.h')).read()
 N_RECORDS = len(re.findall(r'(?:basedOn|fromCard) \("', atlas_src))
@@ -147,6 +147,32 @@ def tiles():
 
 CLAUDE_HTML = '\n<section class="band claudeband" id="claude"><div class="wrap">\n  <header class="sh wide"><div class="eyebrow">Claude or ChatGPT at the console</div><h2>Talk to your session like you\'d talk to your engineer.</h2>\n    <p>Squelchmoth was built to be run by AI, and you choose who: Claude or ChatGPT. Either one reaches the same {N_TOOLS} tools and every menu command: tracks, clips, MIDI, every plug-in parameter in its own units, sends, automation, the mastering window and every export. You describe the sound. Your assistant makes the moves, checks the meters and tells you what it changed. Every action lands in the log, and Undo takes back anything you don\'t like.</p></header>\n  <div class="asks">{asks}</div>\n  {claudefig}\n  <div class="split claudesplit">\n    <div><h3>Two ways to work with your AI</h3>\n      <ol class="steps"><li><strong>Squelchmoth Chat, right in the app.</strong> Press <strong>CHAT</strong>, flip the switch to <strong>Claude</strong> or <strong>ChatGPT</strong>, paste that company\'s API key once, and type. It works in the open session and shows every move as it goes. Switch mid-conversation and the other one picks up with the whole chat so far. Usage is billed by Anthropic or OpenAI to your own API account.</li><li><strong>Or from claude.ai or chatgpt.com.</strong> Press <strong>Connect Claude</strong>, copy the private link, and add it as a custom connector in claude.ai, or as a Developer mode app in ChatGPT. Then ask from any chat.</li><li>Either way, Undo takes back anything you don\'t like, and every action lands in the log.</li></ol></div>\n    <div><h3>Built for trust</h3>\n      <ul class="ticks"><li>Works with your own VST3 and Audio Unit plug-ins: Claude reads their parameters and sets them by name</li><li>Uses your own Claude, ChatGPT, Anthropic or OpenAI account. Your music stays on your computer, and your API keys never leave it.</li><li>The activity log names who made each move: you, Claude or ChatGPT</li><li>Locked features stay locked for the AI too, and it tells you what would unlock them</li></ul></div>\n  </div>\n</div></section>\n'
 ASKS_HTML = '<article class="ask"><p class="say">“Make the lead vocal sit on top: bright, no harsh S&#x27;s, a little room.”</p><p class="does"><span class="k">Claude</span> Puts Hush De-Ess on the vocal, lifts the high shelf on Prism EQ, raises the fader 1.5 dB, sends 15 dB under to the reverb bus, then reads the meters back to you.</p></article><article class="ask"><p class="say">“Glue the drums and make the kick punch through the 808.”</p><p class="does"><span class="k">ChatGPT</span> Adds Pupa Buss Comp to the drums, Snap Transient on the kick and a cut on the 808 where the kick lives, then compares the levels before and after.</p></article><article class="ask"><p class="say">“Tune the hook to A minor and keep it natural.”</p><p class="does"><span class="k">Claude</span> Opens Moth Tune on the vocal, sets A minor, slows the retune and keeps the vibrato.</p><span class=chip>Needs Vocal Suite</span></article><article class="ask"><p class="say">“Make me a beat like this.” <span class=chip>drop an instrumental on the chat</span></p><p class="does"><span class="k">Claude</span> Listens to it first: tempo, key, swing, the arrangement bar by bar, the drum grid, hat rolls, the 808 line and the mix balance. Then it builds original drums, chords, 808 and melody in that feel, bounces, compares against the reference and fixes the gaps.</p></article><article class="ask"><p class="say">“Give me a 140 BPM drill beat with sliding 808s.”</p><p class="does"><span class="k">ChatGPT</span> Sets the tempo, rolls a drill pattern in Beat Lab and writes an 808 line with glides in the piano roll.</p></article><article class="ask"><p class="say">“Sweep a filter into the drop at bar 17.”</p><p class="does"><span class="k">Claude</span> Inserts Veil Filter on the music bus and draws cutoff automation from bar 13 to bar 17.</p></article><article class="ask"><p class="say">“Master the EP for streaming: −14 LUFS, −1 dB true peak.”</p><p class="does"><span class="k">ChatGPT</span> Builds the album in the Mastering window, sets the limiter target, measures every song and exports tagged release files.</p><span class=chip>Needs Mastering Suite</span></article><article class="ask"><p class="say">“Bounce stems for my mix engineer.”</p><p class="does"><span class="k">Claude</span> Exports one file per track, same length and start, named after the tracks.</p></article><article class="ask"><p class="say">“Is anything clipping? Show me the mixer.”</p><p class="does"><span class="k">ChatGPT</span> Analyses the mix, names the tracks that peak too hot and sends you a screenshot of the Mix window.</p></article>'
+MEASURE_HTML = ('\n<section class="band" id="measure"><div class="wrap">\n'
+  '  <header class="sh wide"><div class="eyebrow">It measures</div><h2>The three questions that cost you a session, answered with numbers.</h2>\n'
+  '    <p>Every DAW records. These answer the questions you actually get stuck on &mdash; and each one ends by telling you '
+  'what it could not measure, because the part a meter cannot see is usually the part that decides it.</p></header>\n'
+  '  <div class="fgrid">\n'
+  '    <div class="fcard"><h3>Which take?</h3><p>Sing it five times and the ear has drifted by take three. Squelchmoth '
+  'measures every take &mdash; how far the pitch sits from the note, how steady it holds, clipping, how loud the room is '
+  '<em>between</em> phrases, how even the phrases are, how far each one starts from the beat &mdash; ranks them, and then goes '
+  'phrase by phrase and names which take sang each one best, with the margin over the runner-up so you can see which '
+  'choices are real. One word and it builds the comp; one Undo takes it back.</p></div>\n'
+  '    <div class="fcard"><h3>Is the master actually better?</h3><p>It came back louder, and louder sounds better for ten '
+  'seconds. Point Squelchmoth at the mix and the master and it reports the trade: the loudness gained, the dynamics given '
+  'up, where the tone moved band by band, what happened to the stereo picture, and how much low end disappears in mono. '
+  'It flags a ceiling that will distort on Spotify, a crest collapse, and a correlation that will thin out on a phone &mdash; '
+  'then tells you to play both at the same loudness before you decide.</p></div>\n'
+  '    <div class="fcard"><h3>What key should this singer be in?</h3><p>Twenty seconds of going up and down the range, '
+  'before the session. It reports the range it heard, the part of it where the voice is loudest and steadiest, the room\'s '
+  'noise floor, mains hum, whether the room is ringing, plosives and sibilance &mdash; then names the keys that put the '
+  '<em>hook</em> in the strong part of the voice, with room left above for the last chorus. That is a different question '
+  'from which keys can be reached, and it is the one that saves the afternoon.</p></div>\n'
+  '  </div>\n'
+  '  <p class="fine">None of the three will tell you something is good. They tell you what changed and what it cost, and '
+  'they say so plainly: whether a take means it, and whether a master is the record you wanted, are not things a number '
+  'knows.</p>\n'
+  '</div></section>\n')
+
 ATLAS_HTML = ('\n<section class="band" id="atlas"><div class="wrap">\n'
   '  <header class="sh wide"><div class="eyebrow">The Atlas</div><h2>Ask for a style in words. Get a beat built from a written record.</h2>\n'
   '    <p>{N_RECORDS} style records, {N_SOURCED} of them written from sources read for that record alone. A record is not a '
@@ -223,6 +249,7 @@ def index():
 
 {{CLAUDE}}
 {{ATLAS}}
+{{MEASURE}}
 <section class="band"><div class="wrap">
   <header class="sh"><div class="eyebrow">Choose your Squelchmoth</div><h2>Start free. Buy the program once. Add only what you need.</h2></header>
   {tiles()}
@@ -261,7 +288,7 @@ def index():
   <h2>Make the next record in Squelchmoth.</h2>
   <div class="cta">{buy('CORE', f'Buy Squelchmoth — {P["CORE"]["price"]}')}<a class="btn ghost" data-buy="DEMO" href="download.html">Try the free Demo</a></div>
 </div></section>'''
-    body = body.replace('{ATLAS}', ATLAS_HTML).replace('{CLAUDE}', CLAUDE_HTML.replace('{asks}', ASKS_HTML).replace('{claudefig}', claudefig).replace('{N_TOOLS}', str(N_TOOLS))).replace('{FEAT}', FEAT_HTML).replace('{COMP}', COMP_HTML)
+    body = body.replace('{MEASURE}', MEASURE_HTML).replace('{ATLAS}', ATLAS_HTML).replace('{CLAUDE}', CLAUDE_HTML.replace('{asks}', ASKS_HTML).replace('{claudefig}', claudefig).replace('{N_TOOLS}', str(N_TOOLS))).replace('{FEAT}', FEAT_HTML).replace('{COMP}', COMP_HTML)
     body = body.replace('{N_TOOLS}', str(N_TOOLS)).replace('{N_CHECKS}', f'{N_CHECKS:,}').replace('{N_RECORDS}', str(N_RECORDS)).replace('{N_SOURCED}', str(N_SOURCED)).replace('{N_SIG}', str(N_SIG)).replace('{AW_COUNT}', str(AW_COUNT)).replace('{CORE_PRICE}', P['CORE']['price'])
     return page('index.html', 'Squelchmoth — mix by talking to Claude or ChatGPT. The all-in-one studio for Mac and Windows', f'Record, produce, mix and master on macOS and Windows. {N_SIG} Signature plug-ins, 27 kits, album mastering and Claude or ChatGPT control. Free Demo; full program {P["CORE"]["price"]}.', body)
 
