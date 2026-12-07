@@ -2423,6 +2423,24 @@ inline int runSelfTest()
             check (comp.contains ("ahead by") || comp.contains ("barely ahead"),
                    "takes comp: each choice carries its margin over the runner-up");
 
+            // apply: the same three takes as one clip's take list, comped phrase by phrase
+            call ("add_track", R"({"kind":"audio","name":"Comp Vox"})");
+            call ("import_audio", R"({"track":"Comp Vox","path":")" + t2 + R"(","start_seconds":0})");
+            call ("playlists", R"({"track":"Comp Vox","action":"add_take","path":")" + t1 + R"("})");
+            const auto applyRefused = call ("takes", R"({"track":"Lead Vox","action":"apply"})", false);
+            check (applyRefused.contains ("separate clips") && applyRefused.contains ("add_take"),
+                   "takes apply: separate clips are refused with the one step that would make them compable");
+            const auto rank2 = call ("takes", R"({"track":"Comp Vox","action":"rank"})");
+            check (rank2.contains ("2 takes") && rank2.contains ("take 1") && rank2.contains ("take 2"),
+                   "takes rank: a clip's own take list is read as the takes (" + rank2.upToFirstOccurrenceOf ("\n", false, false) + ")");
+            const auto applied = call ("takes", R"({"track":"Comp Vox","action":"apply"})");
+            check (applied.contains ("Comped") && applied.contains ("phrase 1") && applied.contains ("Undo"),
+                   "takes apply: the comp is built and it says Undo takes it back");
+            const auto after = call ("playlists", R"({"track":"Comp Vox","action":"list"})");
+            check (after.contains ("take 2"), "takes apply: the better take now plays where it won (" + after + ")");
+            check (applied.contains ("cannot judge"), "takes apply: it still says what it cannot judge");
+            call ("undo", R"({})");
+
             const auto none = call ("takes", R"({"track":"Lead Vox 2"})", false);
             check (none.contains ("No track") || none.contains ("not found") || none.contains ("Unknown"),
                    "takes: an unknown track is refused rather than measured");

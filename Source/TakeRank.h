@@ -44,6 +44,7 @@ namespace TakeRank
         double levelSpreadDb = 0;           // loudest phrase minus quietest: how even the performance is
         double timingMs = 0;                // median |phrase start - nearest grid line|, -1 when no grid was given
         double score = 0;
+        double timelineOffset = 0;   // where this take sits on the timeline, so a comp can be applied to it
         juce::Array<Phrase> phrases;
     };
 
@@ -198,8 +199,12 @@ namespace TakeRank
             CompChoice c; c.phrase = p; c.take = -1; c.score = -1e9;
             for (int i = 0; i < takes.size(); ++i)
             {
-                if (p >= takes[i].phrases.size()) continue;
-                const auto& ph = takes[i].phrases.getReference (p);
+                // getReference, never takes[i]: juce::Array::operator[] hands back a COPY, so a reference taken
+                // into it dangles the moment the expression ends - which read the score correctly and then took the
+                // phrase's start and end out of freed memory.
+                const auto& take = takes.getReference (i);
+                if (p >= take.phrases.size()) continue;
+                const auto& ph = take.phrases.getReference (p);
                 if (ph.score > c.score) { c.runnerUp = c.score; c.take = i; c.score = ph.score; c.start = ph.start; c.end = ph.end; }
                 else if (ph.score > c.runnerUp) c.runnerUp = ph.score;
             }
