@@ -2358,6 +2358,59 @@ inline int runSelfTest()
             check (miss.contains ("No file at"), "sample tool: a missing file is refused");
         }
 
+        // --- 2.3: voice_check - the singer and the room, before the session ---
+        {
+            auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sm_voice");
+            dir.createDirectory();
+            const double sr = 48000.0;
+            // a singer walking C3 to A4 and back, loudest in the middle, with 60 Hz hum under it
+            juce::Array<float> samples;
+            { double ph = 0; juce::Random rnd (3);
+              auto note = [&] (int midi)
+              {
+                  const double f = 440.0 * std::pow (2.0, (midi - 69) / 12.0);
+                  const double easy = 1.0 - juce::jmin (1.0, std::abs (midi - 58.5) / 11.0);
+                  const double amp = (0.10 + 0.22 * easy) / 1.8;
+                  const int len = (int) (sr * 0.45);
+                  for (int i = 0; i < len; ++i)
+                  {
+                      const double t = i / sr; ph += 2.0 * juce::MathConstants<double>::pi * f / sr;
+                      const double env = juce::jmin (1.0, t / 0.03) * juce::jmin (1.0, (0.45 - t) / 0.06);
+                      const double v = std::sin (ph) + 0.45 * std::sin (2 * ph) + 0.22 * std::sin (3 * ph);
+                      samples.add ((float) (v * amp * env));
+                  }
+                  for (int i = 0; i < (int) (sr * 0.08); ++i) samples.add (0.0f);
+              };
+              for (int m = 48; m <= 69; ++m) note (m);
+              for (int m = 69; m >= 48; --m) note (m);
+              for (int i = 0; i < samples.size(); ++i)
+                  samples.setUnchecked (i, samples[i] + (float) (0.015 * std::sin (2.0 * juce::MathConstants<double>::pi * 60.0 * i / sr))
+                                                      + (rnd.nextFloat() * 2.0f - 1.0f) * 0.0004f);
+            }
+            juce::AudioBuffer<float> buf (1, samples.size());
+            for (int i = 0; i < samples.size(); ++i) buf.setSample (0, i, samples[i]);
+            auto wav = dir.getChildFile ("warm up.wav");
+            { juce::WavAudioFormat fmt;
+              if (auto os = std::unique_ptr<juce::OutputStream> (wav.createOutputStream()))
+                  if (auto w = std::unique_ptr<juce::AudioFormatWriter> (fmt.createWriterFor (os.get(), sr, 1, 24, {}, 0)))
+                  { os.release(); w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples()); } }
+            const auto path = wav.getFullPathName().replace ("\\", "/");
+            const auto vc = call ("voice_check", R"({"path":")" + path + R"("})");
+            // the top of the warm-up was A4 and the bottom C3; the tracker is allowed a semitone at the edges, so
+            // the check is on the shape of the answer and on the top note, not on an exact low note
+            check (vc.contains ("range") && vc.contains ("A4") && vc.contains ("strongest") && vc.contains ("semitones")
+                   && ! vc.contains ("B1"),                       // B1 is 60 Hz: the hum must not be read as a sung note
+                   "voice_check: the range it heard and the strong part of it, with the mains hum kept out of it");
+            check (vc.contains ("Keys that put the hook where this voice is strong") && vc.contains ("not the keys this voice can reach"),
+                   "voice_check: keys chosen for where the big note lands, said plainly");
+            check (vc.contains ("60 Hz hum") || vc.contains ("hum"), "voice_check: the mains hum under the take is found");
+            check (vc.contains ("in this room, on this day"),
+                   "voice_check: it says the range is what it heard today, not a verdict on the singer");
+            const auto short1 = call ("voice_check", R"({"path":")" + path + R"(x"})", false);
+            check (short1.contains ("No file at"), "voice_check: a missing file is named");
+            dir.deleteRecursively();
+        }
+
         // --- 2.2: master_report - what mastering did to the song, measured ---
         {
             auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sm_master");
