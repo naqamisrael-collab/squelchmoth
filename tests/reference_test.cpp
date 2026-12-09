@@ -336,6 +336,65 @@ int main()
                "a sparse 151 BPM beat (syncopated kick clusters, snare on 3 only, drums out every 4th bar, a long "
                "gliding 808) reads as 151 or its half or double: " + juce::String (r.bpm, 2) + " BPM");
     }
+    {   // REAL renders, not synthetic ones. tests/fixtures holds five beats Squelchmoth itself built and bounced
+        // during a self-test (SQUELCH_TEST_KEEP_RENDERS=<folder>), each with the rows its record WRITES in a .txt
+        // beside it. The Listener reads a synthetic busy mix perfectly and a real one badly, and until now the only
+        // way to see that was a 28-minute self-test; this turns it into three seconds, with ground truth attached.
+        auto dir = juce::File ("tests/fixtures");
+        if (! dir.isDirectory()) dir = juce::File::getCurrentWorkingDirectory().getChildFile ("tests/fixtures");
+        auto wavs = dir.findChildFiles (juce::File::findFiles, false, "gate_*.wav");
+        wavs.sort();
+        if (wavs.isEmpty())
+            std::printf ("  (no fixtures in %s - run the self-test with SQUELCH_TEST_KEEP_RENDERS to make them)\n",
+                         dir.getFullPathName().toRawUTF8());
+        int tempoRight = 0, rowsRead = 0;
+        juce::String rowReport;
+        for (auto& w : wavs)
+        {
+            auto truth = w.withFileExtension ("txt").loadFileAsString();
+            const auto id = truth.fromFirstOccurrenceOf ("record ", false, false).upToFirstOccurrenceOf ("\n", false, false).trim();
+            const double builtBpm = truth.fromFirstOccurrenceOf ("built ", false, false).getDoubleValue();
+            const auto writtenSnare = truth.fromFirstOccurrenceOf ("snare ", false, false).upToFirstOccurrenceOf ("\n", false, false).trim();
+            const bool halfTime = truth.contains ("half_time yes");
+
+            juce::AudioFormatManager fm; fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (w));
+            if (rd == nullptr) { std::printf ("  (could not read %s)\n", w.getFileName().toRawUTF8()); continue; }
+            const int n = (int) rd->lengthInSamples;
+            juce::AudioBuffer<float> buf ((int) juce::jmax (1u, rd->numChannels), n);
+            rd->read (&buf, 0, n, 0, true, true);
+            std::vector<float> L ((size_t) n), R ((size_t) n);
+            for (int i = 0; i < n; ++i) { L[(size_t) i] = buf.getSample (0, i); R[(size_t) i] = buf.getNumChannels() > 1 ? buf.getSample (1, i) : buf.getSample (0, i); }
+            auto r = SqRef::analyse (L.data(), R.data(), n, rd->sampleRate);
+
+            const double ratio = r.bpm > 0 && builtBpm > 0 ? r.bpm / builtBpm : 0.0;
+            const bool octaveOk = std::abs (ratio - 1.0) < 0.03 || std::abs (ratio - 0.5) < 0.03 || std::abs (ratio - 2.0) < 0.06;
+            if (octaveOk) ++tempoRight;
+
+            int cnt[16] = {}; int bars = 0;
+            for (int b = 1; b < (int) r.drums.size(); ++b) { ++bars; for (int i = 0; i < 16; ++i) if (r.drums[(size_t) b].snare[(size_t) i] > 0) ++cnt[i]; }
+            juce::String heard; int hits = 0;
+            for (int i = 0; i < 16; ++i) { const bool on = bars > 0 && cnt[i] > bars / 2; heard << (on ? "x" : "."); if (on) ++hits; }
+            const bool readable = hits >= 1 && hits <= 6;
+            if (readable) ++rowsRead;
+            rowReport << "       " << id.paddedRight (' ', 14) << " built " << juce::String (builtBpm, 0)
+                      << " heard " << juce::String (r.bpm, 1) << (octaveOk ? "  " : " TEMPO ")
+                      << " snare " << heard << " (" << juce::String (hits) << " hits) against " << writtenSnare
+                      << (halfTime ? "  half-time" : "") << "\n";
+        }
+        if (! wavs.isEmpty())
+        {
+            std::printf ("%s", rowReport.toRawUTF8());
+            check (tempoRight == wavs.size(),
+                   "every real render's tempo is read right, or at its half or double (" + juce::String (tempoRight)
+                   + " of " + juce::String (wavs.size()) + ")");
+            // The rows are REPORTED, not gated. On a real mix the snare band hears the hats, the 808 and the leads,
+            // and four band-based fixes and one cross-bar vote have already been measured and rejected. The figure
+            // below is the thing to move; when it reaches the full count, turn this into a check.
+            std::printf ("  NOTE %d of %d rows are sparse enough to read as a backbeat at all - this is the open fault\n",
+                         rowsRead, wavs.size());
+        }
+    }
     std::printf ("\n== %d passed, %d failed ==\n", passed, failed);
     return failed == 0 ? 0 : 1;
 }

@@ -1,0 +1,8 @@
+record trap-detroit
+bpm 140-160 built 151.00
+half_time yes
+snare ........x.......
+hat_rate 16
+kick x..x..x...x..x..
+kick x.xx..x...xx....
+kick x..x.xx...x..x.x
