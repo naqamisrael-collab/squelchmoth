@@ -2603,6 +2603,25 @@ inline int runSelfTest()
                 wav.deleteFile();
                 call ("bounce", juce::String (R"({"path":")") + wav.getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":33})");
                 if (! wav.existsAsFile()) { gateNotes.add (juce::String (g.id) + ": the mix did not render"); continue; }
+                // SQUELCH_TEST_KEEP_RENDERS=<folder>: keep this render, with the rows the record WRITES beside it.
+                // The Listener's drum reading fails on a full Squelchmoth mix and not on a synthetic one, and until
+                // now the only way to see that failure was a 28-minute self-test. A kept render turns it into a
+                // three-second fixture for tests/reference_test.cpp, with its own ground truth attached.
+                if (auto* keepDir = std::getenv ("SQUELCH_TEST_KEEP_RENDERS"))
+                {
+                    juce::File out (keepDir);
+                    out.createDirectory();
+                    wav.copyFileTo (out.getChildFile ("gate_" + juce::String (g.id) + ".wav"));
+                    juce::String truth;
+                    truth << "record " << juce::String (g.id) << "\n"
+                          << "bpm " << juce::String (rec->card.bpmLo) << "-" << juce::String (rec->card.bpmHi)
+                          << " built " << juce::String (builtBpm, 2) << "\n"
+                          << "half_time " << (rec->card.halfTime ? "yes" : "no") << "\n"
+                          << "snare " << rec->card.snare << "\n"
+                          << "hat_rate " << juce::String (rec->card.hatRate) << "\n";
+                    for (auto* row : rec->card.kicks) truth << "kick " << row << "\n";
+                    out.getChildFile ("gate_" + juce::String (g.id) + ".txt").replaceWithText (truth);
+                }
                 const auto heard = call ("analyze_reference", juce::String (R"({"file":")") + wav.getFullPathName().replace ("\\", "/") + R"("})");
                 const auto hj = juce::JSON::parse (heard.fromFirstOccurrenceOf ("BLUEPRINT JSON:", false, false));
 
