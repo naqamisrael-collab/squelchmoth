@@ -94,7 +94,7 @@ namespace SqRef
         std::vector<float> eKick, eSnare, eHat, eSub, eMid, eAll;         // band energies (linear)
         std::vector<std::array<float, 12>> chroma, bassChroma;
         std::vector<float> hatFast; double hatFastRate = 0;   // fine-grained high-band onset curve (2.9 ms) for rolls
-        std::vector<float> eK, eB, eS, eH;                     // fine band energies (2.9 ms blocks): kick 35-120, body 150-400, snare 1-5k, hat 6k+
+        std::vector<float> eK, eB, eS, eH, eC;                 // fine band energies (2.9 ms blocks): kick 35-120, body 150-400, snare 1-5k, hat 6k+, clap 2.7-7.4k
         std::vector<float> tonalness;                                     // chroma peakiness (melodic content)
         std::vector<float> sustainMid;                                    // slowly varying mid energy (pads)
     };
@@ -509,10 +509,30 @@ namespace SqRef
             }
             return a;
         };
+        // ---- the backbeat measure. Thresholds on the snare band were exhausted on real mixes: measured on the
+        //      failing passage, the two real claps were the QUIETEST steps in the 1-5 kHz band (24 dB under the
+        //      band's own reference) while an 808 blooming into the band sat 28 dB above them, and no threshold on
+        //      rise, sharpness, level or shoulder could tell them apart. So this asks a different question, in a
+        //      band chosen by measurement rather than by ear: how much does mean log energy in 2.7-7.4 kHz rise in
+        //      the 15 ms after the step over the 8-30 ms before it, less whatever the kick band rose by at the same
+        //      moment. The subtraction is what removes the 808 and kick bleed, and it is only meaningful because
+        //      both terms are dB of the same quantity.
+        auto riseDbOf = [&] (const std::vector<float>& e, double t) -> float
+        {
+            if (e.empty()) return 0.0f;
+            const int n = (int) e.size();
+            const int a0 = juce::jlimit (0, n - 1, (int) (t * fr)), a1 = juce::jlimit (0, n - 1, (int) ((t + 0.015) * fr));
+            const int b0 = juce::jlimit (0, n - 1, (int) ((t - 0.030) * fr)), b1 = juce::jlimit (0, n - 1, (int) ((t - 0.008) * fr));
+            float pk = 0; for (int i = a0; i <= a1; ++i) pk = juce::jmax (pk, e[(size_t) i]);
+            double sum = 0; int cnt = 0; for (int i = b0; i <= b1; ++i) { sum += 10.0 * std::log10 ((double) e[(size_t) i] + 1e-20); ++cnt; }
+            const double before = cnt ? sum / cnt : -200.0;
+            return (float) (10.0 * std::log10 ((double) pk + 1e-20) - before);
+        };
+        auto backbeatDb = [&] (double t) { return riseDbOf (f.eC, t) - juce::jmax (0.0f, riseDbOf (f.eK, t)); };
         auto refOf = [&] (const std::vector<float>& e) { if (e.empty()) return 1e-9f; std::vector<float> t2 (e); return juce::jmax (1e-12f, detail::percentile (t2, 0.995f)); };
         const float refK = refOf (f.eK), refS = refOf (f.eS), refH = refOf (f.eH);
         auto dbRel = [] (float pk, float ref) { return (float) (10.0 * std::log10 ((pk + 1e-15) / ref)); };
-        struct StepFeat { Att k, b, s, h; };
+        struct StepFeat { Att k, b, s, h, c; float backDb = -99.0f; };
         std::vector<std::array<StepFeat, 16>> feats;
         std::vector<float> candX; std::vector<char> candHat;
         for (size_t b = 0; b + 1 < r.bars.size(); ++b)
@@ -522,7 +542,8 @@ namespace SqRef
             for (int i = 0; i < 16; ++i)
             {
                 const double t = r.bars[b] + i * step, after = i % 2 == 1 ? juce::jmax (0.03, step * 0.55) : 0.03;
-                row[(size_t) i] = { attack (f.eK, t, after, 0.035), attack (f.eB, t, after, 0.015), attack (f.eS, t, after, 0.010), attack (f.eH, t, after, 0.008) };
+                row[(size_t) i] = { attack (f.eK, t, after, 0.035), attack (f.eB, t, after, 0.015), attack (f.eS, t, after, 0.010), attack (f.eH, t, after, 0.008), attack (f.eC, t, after, 0.010), 0.0f };
+                row[(size_t) i].backDb = backbeatDb (t);
                 const auto& sf = row[(size_t) i];
                 if (sf.s.riseDb >= 6.0f && sf.s.sharpDb >= 4.0f && dbRel (sf.s.peak, refS) > -18.0f) { candX.push_back (std::log (sf.s.peak + 1e-15f)); candHat.push_back (sf.h.riseDb >= 6.0f ? 1 : 0); }
             }
@@ -545,6 +566,24 @@ namespace SqRef
             int nq = 0, nqHat = 0; for (size_t i = 0; i < candX.size(); ++i) if (candX[i] < splitX) { ++nq; nqHat += candHat[i]; }
             quietNeedsBody = hi - lo > 1.6f && nq > 0 && nqHat > 0.7f * nq;
         }
+        // the median ACROSS bars of the continuous measure, step by step - not a vote of per-bar decisions, which was
+        // measured and refuted (a false hit that survives a majority vote is the mix's own repeating content). The
+        // median of the measure is robust to the bars where the backbeat is absent or buried, and 8 dB sits on a plateau:
+        // offline, every band from 2.45 to 7.4 kHz and every kick weight from 0.75 to 1.0 read all five real renders
+        // exactly at thresholds from 7.5 to 9.5 dB, and in the engine 7.0 to 8.0 all pass every reference check.
+        constexpr float backT = 8.0f;
+        std::array<float, 16> backMed {};
+        for (int i = 0; i < 16; ++i)
+        {
+            std::vector<float> col; col.reserve (feats.size());
+            for (auto& rowF : feats) col.push_back (rowF[(size_t) i].backDb);
+            backMed[(size_t) i] = col.empty() ? -99.0f : detail::percentile (col, 0.5f);
+        }
+        // a backbeat occupies two to four of the sixteen steps, so it has to stand out from the row's upper quartile
+        // level as well as clear the absolute threshold. Without this, broadband hats on every 8th raise every even
+        // step over the threshold and the row stops meaning anything.
+        float backFloor = -99.0f;
+        { std::vector<float> col (backMed.begin(), backMed.end()); backFloor = detail::percentile (col, 0.75f) + 2.0f; }
         auto vel = [&] (float pk, float ref) { return juce::jlimit (0.1f, 1.0f, 1.0f + dbRel (pk, ref) / 24.0f); };
         // swing: where does the off-16th land inside each 8th? (search 0.5..0.75 of the 8th)
         double swingSum = 0, swingW = 0; int offEvents = 0, offSlots = 0;
@@ -572,6 +611,39 @@ namespace SqRef
                 // when the quiet group is mostly hats spilling into 1-5 kHz, the quiet hits are not snares (bar by bar this
                 // matters: a hat whose own attack was missed, or a pad's beating, would otherwise be written as a snare)
                 if (snareHit && quietNeedsBody && std::log (sf.s.peak + 1e-15f) < splitX) snareHit = false;
+                // where the backbeat lands is decided by the measure above; the snare-band tests still decide how
+                // loud it was and still admit a one-off fill hit on a step the backbeat does not occupy.
+                if (! f.eC.empty())
+                {
+                    // WHAT it is: the clap's shape in its own band - still near its peak 8-20 ms later. A hat has
+                    // fallen away by then, which is why the band on its own let broadband hats into the row.
+                    // ...and the snare band must have moved at all in THIS bar. Without that last clause the clap
+                    // route fired through the bars where the snare is not playing - an intro or a break - writing
+                    // 36 hits where 32 were played, all of them on the right steps. The row was right and the
+                    // transcript was wrong, which only the hit count catches.
+                    // ...and the bar has to have a snare-band event at all. The level test the snare route uses is
+                    // -18 dB against the band's own reference, which is exactly what hid the phonk clap at -23.8;
+                    // -30 dB still admits it and still excludes a bar where the snare is simply not playing. Without
+                    // this the clap route fired through the intro and the break of a render, writing 36 hits where
+                    // 32 were played, every one on the right step - the row was right and the transcript was wrong,
+                    // which only a hit count catches, never a row.
+                    // ...and the bar has to be one of the bars that carry this step: within 8 dB of what the step
+                    // reads across the whole passage. Measured: on a render whose first eight bars have no snare,
+                    // one of them still gave a clap-shaped transient at the backbeat step, and the clap route wrote
+                    // a 33rd hit where 32 were played - the row was right and the transcript was wrong, which only a
+                    // hit count catches. 4 dB was too tight (it dropped the clap in 6 of 20 bars of a busy mix).
+                    const bool carried = sf.backDb >= juce::jmax (backT, backMed[(size_t) i] - 8.0f);
+                    const bool clapShape = carried && sf.c.shoulderDb > -4.6f
+                                        && sf.s.riseDb >= 6.0f && dbRel (sf.s.peak, refS) > -30.0f;
+                    // WHERE the backbeat is: the per-step median of the measure across the whole passage.
+                    const bool onBack = backMed[(size_t) i] >= backT && backMed[(size_t) i] >= backFloor;
+                    // On a backbeat step, a bar where the snare band agrees counts even if the clap measure is up
+                    // to 6 dB softer than the threshold, and the clap shape on its own is enough. Off a backbeat step a
+                    // fill hit has to satisfy BOTH, or every bar collects strays. Letting the 6 dB allowance apply to
+                    // the clap route as well wrote 36 snares where 32 were played.
+                    snareHit = onBack ? ((snareHit && sf.backDb >= backT - 6.0f) || clapShape)
+                                      : (snareHit && clapShape);
+                }
                 db.kick[(size_t) i] = kickHit ? vel (sf.k.peak, refK) : 0.0f;
                 db.snare[(size_t) i] = snareHit ? vel (sf.s.peak, refS) : 0.0f;
                 db.hat[(size_t) i] = hatHit ? vel (sf.h.peak, refH) : 0.0f;
@@ -929,14 +1001,19 @@ namespace SqRef
             auto fb = mk (C::makeHighPass (analysisRate, 150.0), C::makeLowPass (analysisRate, 400.0));
             auto fs = mk (C::makeHighPass (analysisRate, 1000.0), C::makeLowPass (analysisRate, 5000.0));
             auto fh = mk (C::makeHighPass (analysisRate, 6000.0), C::makeHighPass (analysisRate, 6000.0));
+            // the band where a clap or snare actually stands clear of a tuned 808, chords and leads. Found by
+            // measuring, on five real renders, which frequencies separate the steps where the backbeat was
+            // written from the steps where it was not: 2.7-7.4 kHz separates them at d' = 3.4, the 1-5 kHz
+            // snare band does not separate them at all.
+            auto fc = mk (C::makeHighPass (analysisRate, 2700.0), C::makeLowPass (analysisRate, 7400.0));
             juce::dsp::IIR::Filter<float> fk2; fk2.coefficients = C::makeLowPass (analysisRate, 120.0);
             const int blk = 64; const int nb = (int) m22.size() / blk;
             f.hatFast.assign ((size_t) juce::jmax (0, nb), 0.0f); f.hatFastRate = analysisRate / blk;
-            for (auto* v : { &f.eK, &f.eB, &f.eS, &f.eH }) v->assign ((size_t) juce::jmax (0, nb), 0.0f);
+            for (auto* v : { &f.eK, &f.eB, &f.eS, &f.eH, &f.eC }) v->assign ((size_t) juce::jmax (0, nb), 0.0f);
             float prev = 0;
             for (int bI = 0; bI < nb; ++bI)
             {
-                double ek = 0, eb = 0, es = 0, eh = 0;
+                double ek = 0, eb = 0, es = 0, eh = 0, ec = 0;
                 for (int i = 0; i < blk; ++i)
                 {
                     const float x = m22[(size_t) (bI * blk + i)];
@@ -944,9 +1021,10 @@ namespace SqRef
                     const float bo = fb[1].processSample (fb[0].processSample (x));
                     const float sn = fs[1].processSample (fs[0].processSample (x));
                     const float hh = fh[1].processSample (fh[0].processSample (x));
-                    ek += k * k; eb += bo * bo; es += sn * sn; eh += hh * hh;
+                    const float cl = fc[1].processSample (fc[0].processSample (x));
+                    ek += k * k; eb += bo * bo; es += sn * sn; eh += hh * hh; ec += cl * cl;
                 }
-                f.eK[(size_t) bI] = (float) (ek / blk); f.eB[(size_t) bI] = (float) (eb / blk); f.eS[(size_t) bI] = (float) (es / blk); f.eH[(size_t) bI] = (float) (eh / blk);
+                f.eK[(size_t) bI] = (float) (ek / blk); f.eB[(size_t) bI] = (float) (eb / blk); f.eS[(size_t) bI] = (float) (es / blk); f.eH[(size_t) bI] = (float) (eh / blk); f.eC[(size_t) bI] = (float) (ec / blk);
                 const float lv = std::log1p (1.0e4f * (float) (eh / blk));
                 f.hatFast[(size_t) bI] = juce::jmax (0.0f, lv - prev); prev = lv;
             }

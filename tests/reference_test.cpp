@@ -347,7 +347,7 @@ int main()
         if (wavs.isEmpty())
             std::printf ("  (no fixtures in %s - run the self-test with SQUELCH_TEST_KEEP_RENDERS to make them)\n",
                          dir.getFullPathName().toRawUTF8());
-        int tempoRight = 0, rowsRead = 0;
+        int tempoRight = 0, rowsRead = 0, rowsPlaced = 0;
         juce::String rowReport;
         const char* only = std::getenv ("SQ_FIXTURE");            // SQ_FIXTURE=pluggnb to work on one of them
         for (auto& w : wavs)
@@ -380,10 +380,72 @@ int main()
             for (int i = 0; i < 16; ++i) { const bool on = bars > 0 && cnt[i] > bars / 2; heard << (on ? "x" : "."); if (on) ++hits; }
             const bool readable = hits >= 1 && hits <= 6;
             if (readable) ++rowsRead;
+            // When the Listener reads HALF the built tempo its bar spans two musical bars, so each read step
+            // covers two written sixteenths and the written row has to be folded before it can be compared at all.
+            // Comparing the raw rows made those reads look wrong by construction - the measurement, not the
+            // Listener. The record's own half_time flag is NOT this: that says the genre is written in a half-time
+            // feel, in which case the written row is already in the song's grid and must not be folded. Keying off
+            // the flag instead of the tempo ratio mis-scored three of the five rows.
+            const bool readHalf = ratio > 0.4 && ratio < 0.6;
+            juce::String expect;
+            for (int i = 0; i < 16; ++i)
+            {
+                bool on = false;
+                if (readHalf) { for (int k = 0; k < 2; ++k) { const int w2 = (2 * i + k) % 16; if (writtenSnare[w2] == 'x') on = true; } }
+                else on = writtenSnare[i] == 'x';
+                expect << (on ? "x" : ".");
+            }
+            // placed right = every hit the written row calls for is heard, with no more than one stray
+            int missing = 0, stray = 0;
+            for (int i = 0; i < 16; ++i)
+            {
+                if (expect[i] == 'x' && heard[i] != 'x') ++missing;
+                if (expect[i] != 'x' && heard[i] == 'x') ++stray;
+            }
+            if (readable && missing == 0 && stray <= 1) ++rowsPlaced;
+            // how far the row would have to rotate to sit where it was written: isolates placement from detection
+            int bestRot = -1;
+            for (int rot = 0; rot < 16 && bestRot < 0; ++rot)
+            {
+                bool all = true;
+                for (int i = 0; i < 16; ++i) if (expect[i] == 'x' && heard[(i + rot) % 16] != 'x') all = false;
+                if (all) bestRot = rot;
+            }
             rowReport << "       " << id.paddedRight (' ', 14) << " built " << juce::String (builtBpm, 0)
                       << " heard " << juce::String (r.bpm, 1) << (octaveOk ? "  " : " TEMPO ")
                       << " snare " << heard << " (" << juce::String (hits) << " hits) against " << writtenSnare
-                      << (halfTime ? "  half-time" : "") << "\n";
+                      << (readHalf ? "  read at half" : halfTime ? "  half-time feel" : "")
+                      << (missing == 0 && stray <= 1 ? "  PLACED"
+                          : missing == 0 ? "  all written hits heard, " + juce::String (stray) + " stray"
+                          : bestRot > 0 ? "  rotate " + juce::String (bestRot)
+                                        : "  " + juce::String (missing) + " written hits not heard") << "\n";
+        }
+        // The self-test's audio_to_midi check counts every hit written from its own reference render, and a change
+        // that reads a row right can still write strays bar by bar - that is a different measurement and it took a
+        // 35-minute self-test to see. Point SQ_A2M_WAV at a render and this counts the hits in three seconds.
+        if (auto* a2m = std::getenv ("SQ_A2M_WAV"))
+        {
+            juce::File w (a2m);
+            juce::AudioFormatManager fm; fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (w));
+            if (rd != nullptr)
+            {
+                const int n = (int) rd->lengthInSamples;
+                juce::AudioBuffer<float> buf ((int) juce::jmax (1u, rd->numChannels), n);
+                rd->read (&buf, 0, n, 0, true, true);
+                std::vector<float> L ((size_t) n), R ((size_t) n);
+                for (int i = 0; i < n; ++i) { L[(size_t) i] = buf.getSample (0, i); R[(size_t) i] = buf.getNumChannels() > 1 ? buf.getSample (1, i) : buf.getSample (0, i); }
+                std::printf ("     === A2M %s ===\n", w.getFileName().toRawUTF8());
+                auto r = SqRef::analyse (L.data(), R.data(), n, rd->sampleRate);
+                int nk = 0, ns = 0, nh = 0; int per[16] = {};
+                for (auto& d : r.drums) for (int i = 0; i < 16; ++i)
+                { if (d.kick[(size_t) i] > 0) ++nk; if (d.snare[(size_t) i] > 0) { ++ns; ++per[i]; } if (d.hat[(size_t) i] > 0) ++nh; }
+                std::printf ("     --- %s: %.1f BPM, %d bars -> %d kicks, %d snares, %d hats\n",
+                             w.getFileName().toRawUTF8(), r.bpm, (int) r.drums.size(), nk, ns, nh);
+                std::printf ("     snare hits per step:");
+                for (int i = 0; i < 16; ++i) std::printf (" %d", per[i]);
+                std::printf ("\n");
+            }
         }
         if (! wavs.isEmpty())
         {
@@ -402,8 +464,8 @@ int main()
             // drill-uk to 8 hits and trap-detroit to 12, both unreadable. The fixtures are the first twelve
             // seconds; the gate reads a later, fuller section. Until the fixtures cover the passage that actually
             // fails, a win measured here does not mean a win there.
-            std::printf ("  NOTE %d of %d rows could be a backbeat at all; where they land is the open fault\n",
-                         rowsRead, wavs.size());
+            std::printf ("  NOTE %d of %d rows could be a backbeat at all; %d of %d land where written\n",
+                         rowsRead, wavs.size(), rowsPlaced, wavs.size());
         }
     }
     std::printf ("\n== %d passed, %d failed ==\n", passed, failed);
