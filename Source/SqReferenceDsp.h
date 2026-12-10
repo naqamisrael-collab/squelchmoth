@@ -188,7 +188,16 @@ namespace SqRef
         for (double lag = minLag; lag <= maxLag; lag += 0.25)
         {
             const double bpm = 60.0 * frameRate / lag;
-            const double prior = std::exp (-0.5 * std::pow (std::log2 (bpm / 110.0) / 0.9, 2.0));
+            // The perceptual prior. It was centred at 110 BPM with a width of 0.9 of an OCTAVE, which is so broad
+            // that it barely discriminates: between 73 and 146 BPM it favoured 146 by a factor of 1.12, nowhere
+            // near enough to overcome an autocorrelation that likes the slower reading. Two of the five real
+            // renders were therefore read at exactly half their tempo (73.0 for 146, 75.5 for 151) - allowed by a
+            // tempo check that accepts a half or double reading, but ruinous downstream, because at half the tempo
+            // a beat spans two musical beats and the bar line can then only move in two-beat steps: an error of
+            // one beat, or one and a half, CANNOT BE EXPRESSED at all, whatever the downbeat vote decides. Centred
+            // at 120 with a width of 0.6 of an octave, all five read their own tempo and every reference check
+            // still passes, the sparse-151 case of 2.0.1 included.
+            const double prior = std::exp (-0.5 * std::pow (std::log2 (bpm / 120.0) / 0.6, 2.0));
             // the bar now weighs as much as the beat: it is what tells a syncopated kick from the metre it sits in
             const double s = (acAt (lag) + 0.5 * acAt (2 * lag) + 1.0 * acAt (4 * lag) + 0.3 * acAt (lag / 2)) * prior;
             scored.push_back ({ s, bpm });
@@ -279,8 +288,33 @@ namespace SqRef
                 const double rise = juce::jlimit (0.0, 24.0, 10.0 * std::log10 ((here + 1e-12) / (floorE + 1e-12)));
                 return cd + 0.5 * rise;
             };
+            // Measured against the true grid on five real renders: the chroma-and-808 evidence above prefers the
+            // true beat on only 2 of 5, and on the two records whose grid comes out half a beat wrong it actively
+            // prefers the off-beat (0.80 and, with the bass chroma, 0.81). A LEVEL rise in 2.7-7.4 kHz - the same
+            // band that finds the backbeat - prefers the true beat on 5 of 5 with a worst margin of 2.17, and by
+            // 5.53 and 2.34 on exactly the two that were wrong. The band is right for both questions because the
+            // snare and the clap are what land on the beat; the low band is not, because a syncopated kick lives
+            // on the half beats (measured: it prefers the off-beat on 4 of 5).
+            const double fineRate = f.hatFastRate > 0 ? f.hatFastRate : analysisRate / 64.0;
+            auto presRise = [&] (double t) -> double
+            {
+                if (f.eC.empty()) return 0.0;
+                const int n = (int) f.eC.size();
+                const int a0 = juce::jlimit (0, n - 1, (int) (t * fineRate)), a1 = juce::jlimit (0, n - 1, (int) ((t + 0.040) * fineRate));
+                const int b0 = juce::jlimit (0, n - 1, (int) ((t - 0.030) * fineRate));
+                double pk = 0, fl = 1e30;
+                for (int i = a0; i <= a1; ++i) pk = std::max (pk, (double) f.eC[(size_t) i]);
+                for (int i = b0; i < a0; ++i) fl = std::min (fl, (double) f.eC[(size_t) i]);
+                if (fl > 1e29) fl = pk;
+                return juce::jlimit (0.0, 30.0, 10.0 * std::log10 ((pk + 1e-20) / (fl + 1e-20)));
+            };
+            const bool havePres = ! f.eC.empty();
             double onGrid = 0, offGrid = 0;
-            for (auto t : r.beats) { onGrid += evidence (t); offGrid += evidence (t + per / 2); }
+            for (auto t : r.beats)
+            {
+                onGrid  += havePres ? presRise (t)           : evidence (t);
+                offGrid += havePres ? presRise (t + per / 2) : evidence (t + per / 2);
+            }
             if (std::getenv ("SQ_GRID_DEBUG") != nullptr)
                 std::printf ("     [grid] bpm %.2f  onGrid %.2f  offGrid %.2f  ratio %.3f  %s\n",
                              r.bpm, onGrid, offGrid, onGrid > 0 ? offGrid / onGrid : 0.0,
@@ -288,16 +322,27 @@ namespace SqRef
             if (offGrid > 1.2 * onGrid)                       // a clear preference, not a coin toss
                 for (auto& t : r.beats) t += per / 2;
         }
-        std::array<double, 4> sc {};
-        for (size_t b = 0; b < r.beats.size(); ++b)
+        // --- which of the four beats starts the bar ---------------------------------------------------------
+        // This used to ask the kick band's FLUX plus the chroma change, and measured against the true grid that
+        // is a near-tie: phonk-drift's winner led by 0.9 per cent, a coin toss, and the records with thin margins
+        // were the records whose bar line came out wrong. Scored on its own, chroma change picks the true
+        // downbeat on 1 of 5 - the harmony is where the BEAT is, not where the BAR is, and those are different
+        // questions (the half-beat check above answers the first one, from a different band again). A LEVEL rise
+        // in the low band picks the true downbeat on 5 of 5: the kick or the 808 is struck on the one, and what
+        // finds it is how far the band climbs, not how much the spectrum churns. 158 of 180 band-and-window
+        // settings pick all five, so this is a plateau: 25-50 Hz up to 110-260 Hz, 20-60 ms after the beat
+        // against 30-80 ms before it.
+        auto lowRise = [&] (double t)
         {
-            const int fr = frameOf (r.beats[b]);
-            double k = 0; for (int d = -2; d <= 2; ++d) { const int i = juce::jlimit (0, f.count - 1, fr + d); k = std::max (k, (double) f.fluxKick[(size_t) i]); }
-            // chroma change into this beat
-            const int pr = frameOf (b > 0 ? r.beats[b - 1] : 0.0);
-            double cd = 0; for (int p = 0; p < 12; ++p) cd += std::abs (f.chroma[(size_t) fr][(size_t) p] - f.chroma[(size_t) pr][(size_t) p]);
-            sc[b % 4] += k + 0.02 * cd;
-        }
+            const int i0 = frameOf (t), i1 = frameOf (t + 0.040), p0 = frameOf (t - 0.030);
+            double here = 0, flo = 1e30;
+            for (int i = i0; i <= i1; ++i) here = std::max (here, (double) f.eKick[(size_t) i]);
+            for (int i = p0; i < i0; ++i) flo = std::min (flo, (double) f.eKick[(size_t) i]);
+            if (flo > 1e29) flo = here;
+            return juce::jlimit (0.0, 30.0, 10.0 * std::log10 ((here + 1e-20) / (flo + 1e-20)));
+        };
+        std::array<double, 4> sc {};
+        for (size_t b = 0; b < r.beats.size(); ++b) sc[b % 4] += lowRise (r.beats[b]);
         int best = 0; for (int p = 1; p < 4; ++p) if (sc[(size_t) p] > sc[(size_t) best]) best = p;
         if (std::getenv ("SQ_GRID_DEBUG") != nullptr)
             std::printf ("     [grid] beat-phase scores %.2f %.2f %.2f %.2f -> phase %d\n",
@@ -575,10 +620,12 @@ namespace SqRef
         }
         // the median ACROSS bars of the continuous measure, step by step - not a vote of per-bar decisions, which was
         // measured and refuted (a false hit that survives a majority vote is the mix's own repeating content). The
-        // median of the measure is robust to the bars where the backbeat is absent or buried, and 8 dB sits on a plateau:
-        // offline, every band from 2.45 to 7.4 kHz and every kick weight from 0.75 to 1.0 read all five real renders
-        // exactly at thresholds from 7.5 to 9.5 dB, and in the engine 7.0 to 8.0 all pass every reference check.
-        constexpr float backT = 8.0f;
+        // median of the measure is robust to the bars where the backbeat is absent or buried, and 5.5 dB sits on a plateau:
+        // every threshold from below 3.5 up to 6.5 reads all five real renders exactly, with the hit count on a
+        // transcribed render still exact; 7.0 loses the quietest of them. The threshold was 8 dB when the beat grid
+        // itself was still half a beat out on two of the five - correcting the grid moved what the measure reads, so
+        // it had to be chosen again afterwards, not carried over.
+        constexpr float backT = 5.5f;
         std::array<float, 16> backMed {};
         for (int i = 0; i < 16; ++i)
         {
@@ -591,6 +638,12 @@ namespace SqRef
         // step over the threshold and the row stops meaning anything.
         float backFloor = -99.0f;
         { std::vector<float> col (backMed.begin(), backMed.end()); backFloor = detail::percentile (col, 0.75f) + 2.0f; }
+        if (std::getenv ("SQ_GRID_DEBUG") != nullptr)
+        {
+            std::printf ("     [back] median per step:");
+            for (int i = 0; i < 16; ++i) std::printf (" %.1f", backMed[(size_t) i]);
+            std::printf ("   threshold %.1f  floor %.1f\n", backT, backFloor);
+        }
         auto vel = [&] (float pk, float ref) { return juce::jlimit (0.1f, 1.0f, 1.0f + dbRel (pk, ref) / 24.0f); };
         // swing: where does the off-16th land inside each 8th? (search 0.5..0.75 of the 8th)
         double swingSum = 0, swingW = 0; int offEvents = 0, offSlots = 0;

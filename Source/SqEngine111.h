@@ -193,6 +193,13 @@ namespace PresetAudit
     inline Summary run (te::Edit& edit, const juce::StringArray& only, const juce::StringArray& strictTypes, double seconds, const juce::File& report,
                         std::function<void (const juce::String&)> progress = {})
     {
+        // How fast this machine is, measured HERE rather than once at the start of the self-test. Both halves of
+        // the verdict are thread CPU time - the plug-in's cost against a fixed arithmetic workload - so a fresh
+        // reading divides out whatever the host is doing right now. A reading taken half an hour earlier does not:
+        // the same 440-preset phase measured 14.29, 17.91, 22.79 and 26.72 % on four runs of identical code on an
+        // idle machine, and the 26.72 failed a 25 % limit still scaled for how fast the host had been at startup.
+        // The workload costs about 220 ms per phase, which is nothing against an audit of hundreds of presets.
+        cpuBudgetScale() = (float) juce::jlimit (1.0, 3.0, referenceWorkloadMs() / referenceMachineMs);
         Summary s; const double sr = 48000.0; const double started = juce::Time::getMillisecondCounterHiRes();
         for (auto& e : Signature::entries())
         {
