@@ -1,5 +1,6 @@
 record pluggnb
 bpm 130-150 built 141.00
+slice_start 24.0
 half_time yes
 snare ........x.......
 hat_rate 8
