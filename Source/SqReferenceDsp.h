@@ -95,6 +95,7 @@ namespace SqRef
         std::vector<std::array<float, 12>> chroma, bassChroma;
         std::vector<float> hatFast; double hatFastRate = 0;   // fine-grained high-band onset curve (2.9 ms) for rolls
         std::vector<float> eK, eB, eS, eH, eC;                 // fine band energies (2.9 ms blocks): kick 35-120, body 150-400, snare 1-5k, hat 6k+, clap 2.7-7.4k
+        std::vector<float> eLo;                                // 35-130 Hz by a 23 ms FFT at the fine hop - see computeFrames
         std::vector<float> tonalness;                                     // chroma peakiness (melodic content)
         std::vector<float> sustainMid;                                    // slowly varying mid energy (pads)
     };
@@ -580,7 +581,21 @@ namespace SqRef
             const double before = cnt ? sum / cnt : -200.0;
             return (float) (10.0 * std::log10 ((double) pk + 1e-20) - before);
         };
-        auto backbeatDb = [&] (double t) { return riseDbOf (f.eC, t) - juce::jmax (0.0f, riseDbOf (f.eK, t)); };
+        // The kick is VETOED, not subtracted. Subtracting its rise scales one quantity by another and leaves the
+        // two overlapping: on five real renders the lowest written step ended up 0.4 dB BELOW the highest step
+        // that was not written. Asked as a yes-or-no question the same numbers separate cleanly - the low band
+        // rises 8.8 dB under the kick click that was being written as a clap, and at most 2.7 dB under any step
+        // where a clap really is written.
+        // 8 dB sits in the middle of the plateau: 6 through 10 read all five renders exactly with the transcript
+        // hit count still exact, 5 lets the veto take two real snares that sit over a kick, and by 12 the kick
+        // click comes back as a clap.
+        constexpr float kickVetoDb = 8.0f;
+        auto backbeatDb = [&] (double t)
+        {
+            const float lo = riseDbOf (f.eLo.empty() ? f.eK : f.eLo, t);
+            return f.eLo.empty() ? riseDbOf (f.eC, t) - juce::jmax (0.0f, lo)
+                                 : (lo >= kickVetoDb ? -99.0f : riseDbOf (f.eC, t));
+        };
         auto refOf = [&] (const std::vector<float>& e) { if (e.empty()) return 1e-9f; std::vector<float> t2 (e); return juce::jmax (1e-12f, detail::percentile (t2, 0.995f)); };
         const float refK = refOf (f.eK), refS = refOf (f.eS), refH = refOf (f.eH);
         auto dbRel = [] (float pk, float ref) { return (float) (10.0 * std::log10 ((pk + 1e-15) / ref)); };
@@ -638,6 +653,29 @@ namespace SqRef
         // step over the threshold and the row stops meaning anything.
         float backFloor = -99.0f;
         { std::vector<float> col (backMed.begin(), backMed.end()); backFloor = detail::percentile (col, 0.75f) + 2.0f; }
+        // ...and the same two numbers again, LOCALLY: for each bar, over the four bars either side of it. A song
+        // has sections, and one median across every bar asks an intro with no clap and a verse with one to agree.
+        // Measured on a 57-second garage render: over the whole file the two written steps read 4.1 and 4.3 dB,
+        // under the threshold, while the downbeat's kick - present in every section - read 7.7 and took the row;
+        // over the 20 seconds of verse alone the same two steps read 12.7 and 11.3. Nine bars is the window
+        // because sections come in eights and sixteens: at a section's first bar, five of the nine are already
+        // inside it, so the median changes over exactly at the boundary.
+        constexpr int backSpan = 4;
+        const int nBarsF = (int) feats.size();
+        std::vector<std::array<float, 16>> backMedB ((size_t) nBarsF);
+        std::vector<float> backFloorB ((size_t) nBarsF, -99.0f);
+        for (int b = 0; b < nBarsF; ++b)
+        {
+            const int lo = juce::jmax (0, b - backSpan), hi = juce::jmin (nBarsF - 1, b + backSpan);
+            for (int i = 0; i < 16; ++i)
+            {
+                std::vector<float> col; col.reserve ((size_t) (hi - lo + 1));
+                for (int k = lo; k <= hi; ++k) col.push_back (feats[(size_t) k][(size_t) i].backDb);
+                backMedB[(size_t) b][(size_t) i] = col.empty() ? -99.0f : detail::percentile (col, 0.5f);
+            }
+            std::vector<float> rowv (backMedB[(size_t) b].begin(), backMedB[(size_t) b].end());
+            backFloorB[(size_t) b] = detail::percentile (rowv, 0.75f) + 2.0f;
+        }
         if (std::getenv ("SQ_GRID_DEBUG") != nullptr)
         {
             std::printf ("     [back] median per step:");
@@ -692,11 +730,11 @@ namespace SqRef
                     // one of them still gave a clap-shaped transient at the backbeat step, and the clap route wrote
                     // a 33rd hit where 32 were played - the row was right and the transcript was wrong, which only a
                     // hit count catches. 4 dB was too tight (it dropped the clap in 6 of 20 bars of a busy mix).
-                    const bool carried = sf.backDb >= juce::jmax (backT, backMed[(size_t) i] - 8.0f);
+                    const bool carried = sf.backDb >= juce::jmax (backT, backMedB[b][(size_t) i] - 8.0f);
                     const bool clapShape = carried && sf.c.shoulderDb > -4.6f
                                         && sf.s.riseDb >= 6.0f && dbRel (sf.s.peak, refS) > -30.0f;
                     // WHERE the backbeat is: the per-step median of the measure across the whole passage.
-                    const bool onBack = backMed[(size_t) i] >= backT && backMed[(size_t) i] >= backFloor;
+                    const bool onBack = backMedB[b][(size_t) i] >= backT && backMedB[b][(size_t) i] >= backFloorB[b];
                     // On a backbeat step, a bar where the snare band agrees counts even if the clap measure is up
                     // to 6 dB softer than the threshold, and the clap shape on its own is enough. Off a backbeat step a
                     // fill hit has to satisfy BOTH, or every bar collects strays. Letting the 6 dB allowance apply to
@@ -738,6 +776,12 @@ namespace SqRef
                 }
                 if (onsets >= 6) ++db.hatRolls;
                 hatHits += onsets; ++beatsCounted;
+            }
+            if (std::getenv ("SQ_GRID_DEBUG") != nullptr)
+            {
+                char rowS[17] = {}; for (int i = 0; i < 16; ++i) rowS[i] = db.snare[(size_t) i] > 0 ? 'x' : '.';
+                std::printf ("     [bar %2d] snare %s   step0: back %.1f lowRise %.1f median %.1f floor %.1f\n", (int) b, rowS,
+                             feats[b][0].backDb, riseDbOf (f.eLo.empty() ? f.eK : f.eLo, r.bars[b]), backMedB[b][0], backFloorB[b]);
             }
             r.drums.push_back (db);
         }
@@ -1087,6 +1131,32 @@ namespace SqRef
                 f.eK[(size_t) bI] = (float) (ek / blk); f.eB[(size_t) bI] = (float) (eb / blk); f.eS[(size_t) bI] = (float) (es / blk); f.eH[(size_t) bI] = (float) (eh / blk); f.eC[(size_t) bI] = (float) (ec / blk);
                 const float lv = std::log1p (1.0e4f * (float) (eh / blk));
                 f.hatFast[(size_t) bI] = juce::jmax (0.0f, lv - prev); prev = lv;
+            }
+            // ---- a low band that can actually be asked about an ATTACK ------------------------------------
+            // Neither band already here can. The fine kick band is a 3-pole 35-120 Hz filter sampled every
+            // 2.9 ms, and at those frequencies its own waveform rides inside a 15 ms window, so a rise measured
+            // on it is mostly ripple: it reads about 7.5 dB at a step where a snare is written where this band
+            // reads 1.3. Smoothing it to 40 ms removes the ripple and the attack together. The main FFT band is a
+            // 93 ms window at 86 frames a second, so a 15 ms window is a fraction of one frame. This is a 23 ms
+            // FFT taken every 2.9 ms: short enough in time to see the attack, long enough to be blind to the
+            // waveform underneath it. Measured on a garage render, it separates the downbeat's kick click from
+            // the clap on 2 and 4 by 3.8 dB, where the smoothed band separates them by 0.5.
+            {
+                constexpr int loOrder = 9, loN = 1 << loOrder;      // 512 samples at 22.05 kHz = 23 ms, 43 Hz bins
+                juce::dsp::FFT lf (loOrder);
+                std::vector<float> lw ((size_t) loN), lbuf ((size_t) loN * 2);
+                for (int i = 0; i < loN; ++i) lw[(size_t) i] = (float) (0.5 - 0.5 * std::cos (2 * juce::MathConstants<double>::pi * i / (loN - 1)));
+                f.eLo.assign ((size_t) juce::jmax (0, nb), 0.0f);
+                const int m = (int) m22.size();
+                for (int bI = 0; bI < nb; ++bI)
+                {
+                    std::fill (lbuf.begin(), lbuf.end(), 0.0f);
+                    const int start = bI * blk - loN / 2;           // centred on the block, so it reads as energy AT t
+                    for (int i = 0; i < loN; ++i) { const int j = start + i; if (j >= 0 && j < m) lbuf[(size_t) i] = m22[(size_t) j] * lw[(size_t) i]; }
+                    lf.performFrequencyOnlyForwardTransform (lbuf.data(), true);
+                    double e = 0; for (int k = 1; k <= 3; ++k) e += (double) lbuf[(size_t) k] * lbuf[(size_t) k];   // 43, 86, 129 Hz
+                    f.eLo[(size_t) bI] = (float) (e / 3.0);
+                }
             }
             // a 2.9 ms block's energy follows a low note's waveform: average over about one period of the band's lowest
             // frequency (kick 40 ms, body 9 ms), centred, so the envelope is the note's level
