@@ -97,6 +97,7 @@ namespace SqRef
         std::vector<float> eK, eB, eS, eH, eC;                 // fine band energies (2.9 ms blocks): kick 35-120, body 150-400, snare 1-5k, hat 6k+, clap 2.7-7.4k
         std::vector<float> eLo;                                // 35-130 Hz by a 23 ms FFT at the fine hop - see computeFrames
         std::vector<float> tonalness;                                     // chroma peakiness (melodic content)
+        std::vector<float> flatPres;                                      // spectral flatness of 2.7-7.4 kHz: noise near 0.5, a chord near 0
         std::vector<float> sustainMid;                                    // slowly varying mid energy (pads)
     };
 
@@ -111,11 +112,12 @@ namespace SqRef
         auto resize = [&] (auto& v) { v.resize ((size_t) f.count); };
         resize (f.flux); resize (f.fluxKick); resize (f.fluxSnare); resize (f.fluxHat);
         resize (f.eKick); resize (f.eSnare); resize (f.eHat); resize (f.eSub); resize (f.eMid); resize (f.eAll);
-        resize (f.chroma); resize (f.bassChroma); resize (f.tonalness); resize (f.sustainMid);
+        resize (f.chroma); resize (f.bassChroma); resize (f.tonalness); resize (f.sustainMid); resize (f.flatPres);
         const double binHz = analysisRate / fftSize;
         auto bin = [&] (double hz) { return juce::jlimit (1, fftSize / 2, (int) std::round (hz / binHz)); };
         const int kLo = bin (35), kHi = bin (130), sLo = bin (180), sHi = bin (4500), hLo = bin (6500), hHi = bin (10500), subHi = bin (100), mLo = bin (300), mHi = bin (3000);
         const int sfLo = bin (1200), sfHi = bin (6000);   // snare onset band (above most melodic fundamentals)
+        const int fpLo = bin (2700), fpHi = bin (7400);   // the presence band, for its flatness
         // pitch-class map for chroma bins (80 Hz - 4 kHz melodic, 35-200 Hz bass)
         std::vector<int> pc ((size_t) fftSize / 2 + 1, -1);
         for (int b = 1; b <= fftSize / 2; ++b) { const double hz = b * binHz; if (hz >= 35 && hz <= 4200) pc[(size_t) b] = ((int) std::lround (detail::hzToMidi (hz)) % 12 + 12) % 12; }
@@ -127,6 +129,7 @@ namespace SqRef
             fft.performFrequencyOnlyForwardTransform (buf.data(), true);
             float fl = 0, fk = 0, fs = 0, fh = 0, ek = 0, es = 0, eh = 0, esub = 0, emid = 0, eall = 0;
             int sPos = 0, hPos = 0;
+            double fpLog = 0, fpSum = 0; int fpN = 0;   // flatness of the presence band: geometric over arithmetic mean
             std::array<float, 12> ch {}, bch {};
             for (int b = 1; b <= fftSize / 2; ++b)
             {
@@ -134,6 +137,7 @@ namespace SqRef
                 const float lm = std::log1p (100.0f * m), lp = std::log1p (100.0f * prevMag[(size_t) b]);
                 const float d = juce::jmax (0.0f, lm - lp);
                 fl += d; eall += e;
+                if (b >= fpLo && b <= fpHi) { fpLog += std::log ((double) e + 1e-14); fpSum += e; ++fpN; }
                 if (b >= kLo && b <= kHi) { fk += d; ek += e; }
                 if (b >= sLo && b <= sHi) es += e;
                 if (b >= sfLo && b <= sfHi) { fs += d; if (d > 0.15f) ++sPos; }
@@ -155,6 +159,7 @@ namespace SqRef
             float cs = 0, cmax = 0; for (auto v : ch) { cs += v; cmax = juce::jmax (cmax, v); }
             f.tonalness[(size_t) fr] = cs > 1e-9f ? cmax / cs * 12.0f / 12.0f : 0.0f;
             f.chroma[(size_t) fr] = ch; f.bassChroma[(size_t) fr] = bch;
+            f.flatPres[(size_t) fr] = fpN > 0 && fpSum > 0 ? (float) (std::exp (fpLog / fpN) / (fpSum / fpN)) : 0.0f;
             sustain = 0.97f * sustain + 0.03f * emid; f.sustainMid[(size_t) fr] = sustain;
         }
         return f;
@@ -742,6 +747,14 @@ namespace SqRef
                     snareHit = onBack ? ((snareHit && sf.backDb >= backT - 6.0f) || clapShape)
                                       : (snareHit && clapShape);
                 }
+                // A snare or a clap is NOISE, and a chord is not. In an intro only the hats play, yet the bar line
+                // was being written as a snare in bar after bar, because that is where a sustained chord changes:
+                // a bright attack that is still there 20 ms later, which is all the clap's shape test asks. What it
+                // is made of settles it. Spectral flatness of 2.7-7.4 kHz, taken 35 ms after the step, reads 0.01 to
+                // 0.04 for those chord attacks and 0.31 to 0.53 for every written snare and clap across five real
+                // renders - no overlap even event by event, and it costs nothing, because it falls out of the
+                // analysis frames that are already there.
+                if (snareHit && ! f.flatPres.empty() && f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] < 0.15f) snareHit = false;
                 db.kick[(size_t) i] = kickHit ? vel (sf.k.peak, refK) : 0.0f;
                 db.snare[(size_t) i] = snareHit ? vel (sf.s.peak, refS) : 0.0f;
                 db.hat[(size_t) i] = hatHit ? vel (sf.h.peak, refH) : 0.0f;
