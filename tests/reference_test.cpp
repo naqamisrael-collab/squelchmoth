@@ -387,6 +387,22 @@ int main()
             // feel, in which case the written row is already in the song's grid and must not be folded. Keying off
             // the flag instead of the tempo ratio mis-scored three of the five rows.
             const bool readHalf = ratio > 0.4 && ratio < 0.6;
+            // Where the bar line landed. The slice was cut at a known offset from the start of a render whose own
+            // bar 1 is at t = 0, so the true bar line inside the slice is computable, and the Listener's first bar
+            // can be scored against it in fractions of a bar. A rotated row and a misplaced bar line look identical
+            // in a row; only this tells them apart.
+            const double sliceStart = truth.contains ("slice_start")
+                                    ? truth.fromFirstOccurrenceOf ("slice_start ", false, false).getDoubleValue() : -1.0;
+            juce::String gridNote;
+            if (sliceStart >= 0 && builtBpm > 0 && ! r.bars.empty())
+            {
+                const double musBar = 240.0 / builtBpm;                       // a bar of the render's own tempo
+                const double trueFirst = std::ceil (sliceStart / musBar) * musBar - sliceStart;
+                const double heardFirst = r.bars[0];
+                double off = (heardFirst - trueFirst) / musBar;               // in musical bars
+                off -= std::floor (off); if (off > 0.5) off -= 1.0;           // signed, nearest bar line
+                gridNote = "  bar line " + juce::String (off, 3) + " of a bar out";
+            }
             juce::String expect;
             for (int i = 0; i < 16; ++i)
             {
@@ -415,6 +431,7 @@ int main()
                       << " heard " << juce::String (r.bpm, 1) << (octaveOk ? "  " : " TEMPO ")
                       << " snare " << heard << " (" << juce::String (hits) << " hits) against " << writtenSnare
                       << (readHalf ? "  read at half" : halfTime ? "  half-time feel" : "")
+                      << gridNote
                       << (missing == 0 && stray <= 1 ? "  PLACED"
                           : missing == 0 ? "  all written hits heard, " + juce::String (stray) + " stray"
                           : bestRot > 0 ? "  rotate " + juce::String (bestRot)

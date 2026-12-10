@@ -281,6 +281,10 @@ namespace SqRef
             };
             double onGrid = 0, offGrid = 0;
             for (auto t : r.beats) { onGrid += evidence (t); offGrid += evidence (t + per / 2); }
+            if (std::getenv ("SQ_GRID_DEBUG") != nullptr)
+                std::printf ("     [grid] bpm %.2f  onGrid %.2f  offGrid %.2f  ratio %.3f  %s\n",
+                             r.bpm, onGrid, offGrid, onGrid > 0 ? offGrid / onGrid : 0.0,
+                             offGrid > 1.2 * onGrid ? "SHIFTING half a beat" : "keeping the grid");
             if (offGrid > 1.2 * onGrid)                       // a clear preference, not a coin toss
                 for (auto& t : r.beats) t += per / 2;
         }
@@ -295,6 +299,9 @@ namespace SqRef
             sc[b % 4] += k + 0.02 * cd;
         }
         int best = 0; for (int p = 1; p < 4; ++p) if (sc[(size_t) p] > sc[(size_t) best]) best = p;
+        if (std::getenv ("SQ_GRID_DEBUG") != nullptr)
+            std::printf ("     [grid] beat-phase scores %.2f %.2f %.2f %.2f -> phase %d\n",
+                         sc[0], sc[1], sc[2], sc[3], best);
         r.downbeatPhase = best;
         r.bars.clear();
         for (size_t b = (size_t) best; b < r.beats.size(); b += 4) r.bars.push_back (r.beats[b]);

@@ -1,5 +1,6 @@
 record trap-detroit
 bpm 140-160 built 151.00
+slice_start 24.0
 half_time yes
 snare ........x.......
 hat_rate 16

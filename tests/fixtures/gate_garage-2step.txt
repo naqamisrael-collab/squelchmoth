@@ -1,5 +1,6 @@
 record garage-2step
 bpm 128-138 built 134.00
+slice_start 24.0
 half_time no
 snare ....x.......x...
 hat_rate 16
