@@ -463,6 +463,26 @@ int main()
                 for (int i = 0; i < 16; ++i) std::printf (" %d", per[i]);
                 std::printf ("\n");
                 int perK[16] = {}; for (auto& d : r.drums) for (int i = 0; i < 16; ++i) if (d.kick[(size_t) i] > 0) ++perK[i];
+                std::printf ("     sub notes: %d  (glides %d)\n", (int) r.sub.size(), r.subGlides);
+                // SQ_A2M_OUT=<file>: the transcript as events in seconds, to be scored note by note against the
+                // notes a render was actually built from (the .notes.tsv the self-test keeps beside it).
+                if (auto* outp = std::getenv ("SQ_A2M_OUT"))
+                {
+                    juce::String ev;
+                    for (size_t b = 0; b < r.drums.size() && b + 1 < r.bars.size(); ++b)
+                    {
+                        const double st = (r.bars[b + 1] - r.bars[b]) / 16.0;
+                        for (int i = 0; i < 16; ++i)
+                        {
+                            const double t = r.bars[b] + i * st;
+                            if (r.drums[b].kick[(size_t) i] > 0)  ev << "kick\t" << juce::String (t, 4) << "\t0\t0\n";
+                            if (r.drums[b].snare[(size_t) i] > 0) ev << "snare\t" << juce::String (t, 4) << "\t0\t0\n";
+                            if (r.drums[b].hat[(size_t) i] > 0)   ev << "hat\t" << juce::String (t, 4) << "\t0\t0\n";
+                        }
+                    }
+                    for (auto& n : r.sub) ev << "sub\t" << juce::String (n.startSec, 4) << "\t" << juce::String (n.lengthSec, 4) << "\t" << juce::String (n.midi, 1) << "\n";
+                    juce::File (outp).replaceWithText (ev);
+                }
                 std::printf ("     kick hits per step: ");
                 for (int i = 0; i < 16; ++i) std::printf (" %d", perK[i]);
                 std::printf ("\n");

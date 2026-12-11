@@ -2621,6 +2621,23 @@ inline int runSelfTest()
                           << "hat_rate " << juce::String (rec->card.hatRate) << "\n";
                     for (auto* row : rec->card.kicks) truth << "kick " << row << "\n";
                     out.getChildFile ("gate_" + juce::String (g.id) + ".txt").replaceWithText (truth);
+                    // ...and every note that was actually rendered, in seconds. The rows above are what the record's
+                    // card says, and they are not what was played: the arranger picks a kick row at random, plays ghost
+                    // notes and fills, and strikes the 808 on its own plan. Scoring the Listener against the card
+                    // called real kicks false and could not score the bass at all.
+                    juce::String notes;
+                    notes << "# track\tpitch\tstart_sec\tlength_sec\tvelocity\n";
+                    for (auto* tr : te::getAudioTracks (*session->edit))
+                        for (auto* c : tr->getClips())
+                            if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                                for (auto* n : mc->getSequence().getNotes())
+                                {
+                                    if (n->isMute()) continue;
+                                    const auto rg = n->getEditTimeRange (*mc);
+                                    notes << tr->getName() << "\t" << n->getNoteNumber() << "\t" << juce::String (rg.getStart().inSeconds(), 4)
+                                          << "\t" << juce::String (rg.getLength().inSeconds(), 4) << "\t" << n->getVelocity() << "\n";
+                                }
+                    out.getChildFile ("gate_" + juce::String (g.id) + ".notes.tsv").replaceWithText (notes);
                 }
                 const auto heard = call ("analyze_reference", juce::String (R"({"file":")") + wav.getFullPathName().replace ("\\", "/") + R"("})");
                 const auto hj = juce::JSON::parse (heard.fromFirstOccurrenceOf ("BLUEPRINT JSON:", false, false));

@@ -1,0 +1,65 @@
+"""Score the Listener note by note against the notes a render was BUILT from.
+
+The renders come from the self-test: run it once with SQUELCH_TEST_KEEP_RENDERS=<dir> and it keeps each gate
+render as gate_<id>.wav with gate_<id>.notes.tsv beside it (every note, in seconds). Point SQ_RENDER_DIR at that
+folder, build tests/reference_test (scripts/build_reference_test.sh) and run:  python3 scripts/score_listener.py
+"""
+import sys, os, subprocess, collections
+import pathlib
+REPO=pathlib.Path(__file__).resolve().parent.parent
+NOTES=str(REPO/'tests'/'truth')                              # the notes each render was built from (committed)
+T=os.environ.get('SQ_RENDER_DIR','renders')      # the renders themselves (not committed: 14 MB each)
+TOL=0.060
+def load_truth(rec):
+    ev=collections.defaultdict(list)
+    for l in open(f'{NOTES}/gate_{rec}.notes.tsv'):
+        if l.startswith('#'): continue
+        tr,p,s,ln,v=l.rstrip('\n').split('\t'); p=int(p); s=float(s); v=int(v)
+        if tr=='Drums':
+            k={36:'kick',38:'snare',39:'clap',42:'hat',46:'openhat',37:'rim',49:'crash',56:'perc'}.get(p,'other')
+            ev[k].append((s,v))
+        elif tr=='808': ev['sub'].append((s,float(ln),p))
+    return ev
+def match(truth_t, heard_t):
+    truth_t=sorted(truth_t); heard_t=sorted(heard_t); used=[False]*len(heard_t); hit=0
+    for t in truth_t:
+        best=None
+        for j,h in enumerate(heard_t):
+            if used[j] or abs(h-t)>TOL: continue
+            if best is None or abs(h-t)<abs(heard_t[best]-t): best=j
+        if best is not None: used[best]=True; hit+=1
+    return hit, len(truth_t), used.count(False)
+def run(rec, end=57.0):
+    os.makedirs(f'{T}/heard',exist_ok=True); out=f'{T}/heard/{rec}.tsv'
+    env=dict(os.environ, SQ_FIXTURE='zzz', SQ_A2M_WAV=f'{T}/gate_{rec}.wav', SQ_A2M_OUT=out)
+    subprocess.run(['/tmp/spectra_build/reference_test'],env=env,capture_output=True)
+    heard=collections.defaultdict(list)
+    for l in open(out):
+        k,t,ln,m=l.rstrip('\n').split('\t'); heard[k].append((float(t),float(ln),float(m)))
+    tr=load_truth(rec); res={}
+    kicks=[t for t,v in tr['kick'] if t<end]
+    snares=sorted(set(round(t,3) for t,v in tr['snare'] if t<end and v>=60))          # ghosts (vel ~38) scored apart
+    ghosts=[t for t,v in tr['snare'] if t<end and v<60]
+    hats=[t for t,v in tr['hat'] if t<end]
+    subs=[s for s,ln,p in tr['sub'] if s<end]
+    res['kick']=match(kicks,[t for t,_,_ in heard['kick']])
+    hs=[t for t,_,_ in heard['snare']]
+    h,n,extra=match(snares,hs)
+    # heard snares that match a ghost are not false
+    g,_,_=match(ghosts,[x for x in hs if all(abs(x-s)>TOL for s in snares)])
+    res['snare']=(h,n,extra-g); res['ghost']=(g,len(ghosts),0)
+    res['hat']=match(hats,[t for t,_,_ in heard['hat']])
+    res['sub']=match(subs,[t for t,_,_ in heard['sub']])
+    return res
+if __name__=='__main__':
+    recs=sys.argv[1:] or ['drill-uk','garage-2step','phonk-drift','pluggnb','trap-detroit']
+    tot=collections.defaultdict(lambda:[0,0,0])
+    print(f"  {'record':13s} " + "".join(f"{k:>24s}" for k in ('kick','snare','hat','sub (808 onsets)')))
+    for r in recs:
+        res=run(r); cells=[]
+        for k in ('kick','snare','hat','sub'):
+            h,n,x=res[k]; cells.append(f"{h:3d}/{n:<3d} +{x:<3d} false".rjust(24))
+            for i,v in enumerate((h,n,x)): tot[k][i]+=v
+        print(f"  {r:13s} "+"".join(cells)+f"   ghosts heard {res['ghost'][0]}/{res['ghost'][1]}")
+    print(f"  {'ALL':13s} "+"".join(f"{tot[k][0]:3d}/{tot[k][1]:<3d} +{tot[k][2]:<3d} false".rjust(24) for k in ('kick','snare','hat','sub')))
+    print("  "+"   ".join(f"{k}: recall {100*tot[k][0]/max(1,tot[k][1]):.0f}%  precision {100*tot[k][0]/max(1,tot[k][0]+tot[k][2]):.0f}%" for k in ('kick','snare','hat','sub')))
