@@ -96,6 +96,7 @@ namespace SqRef
         std::vector<float> hatFast; double hatFastRate = 0;   // fine-grained high-band onset curve (2.9 ms) for rolls
         std::vector<float> eK, eB, eS, eH, eC;                 // fine band energies (2.9 ms blocks): kick 35-120, body 150-400, snare 1-5k, hat 6k+, clap 2.7-7.4k
         std::vector<float> eLo;                                // 35-130 Hz by a 23 ms FFT at the fine hop - see computeFrames
+        std::vector<float> eMidF, ePresF;                      // 250-1000 Hz and 2.7-7.4 kHz from the same FFT, for the kick under an 808
         std::vector<float> tonalness;                                     // chroma peakiness (melodic content)
         std::vector<float> flatPres;                                      // spectral flatness of 2.7-7.4 kHz: noise near 0.5, a chord near 0
         std::vector<float> sustainMid;                                    // slowly varying mid energy (pads)
@@ -698,7 +699,37 @@ namespace SqRef
             for (int i = 0; i < 16; ++i)
             {
                 const auto& sf = feats[b][(size_t) i];
-                const bool kickHit = sf.k.riseDb >= 6.0f && sf.k.sharpDb >= 4.0f && dbRel (sf.k.peak, refK) > -22.0f;
+                bool kickHit = sf.k.riseDb >= 6.0f && sf.k.sharpDb >= 4.0f && dbRel (sf.k.peak, refK) > -22.0f;
+                // ---- the kick under an 808 ---------------------------------------------------------------------
+                // The test above asks the low band to rise, and under a sustained 808 it cannot: the band is already
+                // full when the kick lands. Measured on a phonk render whose kick is written four on the floor, 35-70 Hz
+                // rises 0.6 dB at a kick and the transcript came back EMPTY bar after bar. What an 808 does not cover
+                // is the knock: 250-1000 Hz rises about 7 dB under a kick, against 1.5 under a hat or a cowbell. A
+                // boomy snare rises there too, so the second half of the test is what the event is made of - a kick's
+                // knock exceeds its presence-band rise (+2.6 to +6.7 dB across five real renders) and a snare's does the
+                // reverse (-6.5 to -9). Scored against the rows those renders actually play: 170 of 180 kicks found, no
+                // snare taken for a kick, 3.8 per cent false elsewhere.
+                if (! f.eMidF.empty())
+                {
+                    // the grid is good to about a hundredth of a bar, which at these tempos is up to 30 ms - twice the
+                    // window the rise is read in - so the knock is looked for a little either side of the step
+                    float lo = 0, mid = -99.0f, pres = 0;
+                    for (double dt : { -0.012, 0.0 })
+                    {
+                        const double tk = r.bars[b] + i * step + dt;
+                        // a rise needs a "before". At the first instant of a file there is none - the window is clamped
+                        // onto the event itself - and anything that starts the file read as a knock out of silence: one
+                        // false kick at 0.000 s, which made the count come out right for the wrong reason.
+                        if (tk < 0.035) continue;
+                        const float m2 = riseDbOf (f.eMidF, tk), p2 = riseDbOf (f.ePresF, tk);
+                        if (m2 >= 4.0f && m2 - p2 >= -2.0f && m2 > mid) { mid = m2; pres = p2; }
+                    }
+                    // Only the knock is asked. A plain rise in the low band was tried alongside it and wrote a kick on
+                    // every bass note - 98 kicks where 48 were played - which is the very confusion the older test above
+                    // was built to avoid, so the low band is left to that test.
+                    juce::ignoreUnused (lo);
+                    if (mid >= 4.0f && mid - pres >= -2.0f) kickHit = true;
+                }
                 const bool hatHit = sf.h.riseDb >= 6.0f && sf.h.sharpDb >= 4.0f && dbRel (sf.h.peak, refH) > -32.0f;
                 // A snare JUMPS, and the sharpness test finds it. A CLAP does not: it is three bursts spread over
                 // about 20 ms, so inside the 10 ms sharpness window it climbs rather than jumps, and a muffled one
@@ -793,6 +824,10 @@ namespace SqRef
             if (std::getenv ("SQ_GRID_DEBUG") != nullptr)
             {
                 char rowS[17] = {}; for (int i = 0; i < 16; ++i) rowS[i] = db.snare[(size_t) i] > 0 ? 'x' : '.';
+                char rowK[17] = {}; for (int i = 0; i < 16; ++i) rowK[i] = db.kick[(size_t) i] > 0 ? 'x' : '.';
+                std::printf ("     [kick %2d] %s   lowRise:", (int) b, rowK);
+                for (int i = 0; i < 16; ++i) std::printf (" %.0f", riseDbOf (f.eLo.empty() ? f.eK : f.eLo, r.bars[b] + i * step));
+                std::printf ("\n");
                 std::printf ("     [bar %2d] snare %s   step0: back %.1f lowRise %.1f median %.1f floor %.1f\n", (int) b, rowS,
                              feats[b][0].backDb, riseDbOf (f.eLo.empty() ? f.eK : f.eLo, r.bars[b]), backMedB[b][0], backFloorB[b]);
             }
@@ -1160,6 +1195,7 @@ namespace SqRef
                 std::vector<float> lw ((size_t) loN), lbuf ((size_t) loN * 2);
                 for (int i = 0; i < loN; ++i) lw[(size_t) i] = (float) (0.5 - 0.5 * std::cos (2 * juce::MathConstants<double>::pi * i / (loN - 1)));
                 f.eLo.assign ((size_t) juce::jmax (0, nb), 0.0f);
+                f.eMidF.assign ((size_t) juce::jmax (0, nb), 0.0f); f.ePresF.assign ((size_t) juce::jmax (0, nb), 0.0f);
                 const int m = (int) m22.size();
                 for (int bI = 0; bI < nb; ++bI)
                 {
@@ -1169,6 +1205,9 @@ namespace SqRef
                     lf.performFrequencyOnlyForwardTransform (lbuf.data(), true);
                     double e = 0; for (int k = 1; k <= 3; ++k) e += (double) lbuf[(size_t) k] * lbuf[(size_t) k];   // 43, 86, 129 Hz
                     f.eLo[(size_t) bI] = (float) (e / 3.0);
+                    double em = 0; for (int k = 6; k <= 23; ++k) em += (double) lbuf[(size_t) k] * lbuf[(size_t) k];      // 258-990 Hz
+                    double ep = 0; for (int k = 63; k <= 171; ++k) ep += (double) lbuf[(size_t) k] * lbuf[(size_t) k];    // 2.7-7.4 kHz
+                    f.eMidF[(size_t) bI] = (float) (em / 18.0); f.ePresF[(size_t) bI] = (float) (ep / 109.0);
                 }
             }
             // a 2.9 ms block's energy follows a low note's waveform: average over about one period of the band's lowest

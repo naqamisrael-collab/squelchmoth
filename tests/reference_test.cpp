@@ -462,6 +462,10 @@ int main()
                 std::printf ("     snare hits per step:");
                 for (int i = 0; i < 16; ++i) std::printf (" %d", per[i]);
                 std::printf ("\n");
+                int perK[16] = {}; for (auto& d : r.drums) for (int i = 0; i < 16; ++i) if (d.kick[(size_t) i] > 0) ++perK[i];
+                std::printf ("     kick hits per step: ");
+                for (int i = 0; i < 16; ++i) std::printf (" %d", perK[i]);
+                std::printf ("\n");
             }
         }
         if (! wavs.isEmpty())
