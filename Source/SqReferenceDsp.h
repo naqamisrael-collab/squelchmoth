@@ -901,6 +901,14 @@ namespace SqRef
             }
             i = j + 1;
         }
+        if (std::getenv ("SQ_SUB_DEBUG") != nullptr)
+        {
+            std::printf ("     [sub] %d raw runs (frame = %.1f ms):", (int) runs.size(), 1000.0 * step / analysisRate);
+            for (size_t q = 0; q < runs.size(); ++q)
+                std::printf (" [%.2fs len %d p %.1f%s]", runs[q].a * step / analysisRate, (int) (runs[q].z - runs[q].a + 1), runs[q].pitch,
+                             q + 1 < runs.size() ? (" gap " + std::to_string ((int) (runs[q + 1].a - runs[q].z - 1))).c_str() : "");
+            std::printf ("\n");
+        }
         // a kick landing on a held 808 splits the run: rejoin neighbours within a semitone and a couple of frames apart
         {
             std::vector<Run> merged;
