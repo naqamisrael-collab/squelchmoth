@@ -689,6 +689,7 @@ namespace SqRef
             std::printf ("   threshold %.1f  floor %.1f\n", backT, backFloor);
         }
         auto vel = [&] (float pk, float ref) { return juce::jlimit (0.1f, 1.0f, 1.0f + dbRel (pk, ref) / 24.0f); };
+        std::vector<std::array<float, 16>> kickKnock;   // how hard each kick's knock was, for the echo pass below
         // swing: where does the off-16th land inside each 8th? (search 0.5..0.75 of the 8th)
         double swingSum = 0, swingW = 0; int offEvents = 0, offSlots = 0;
         int hatHits = 0, beatsCounted = 0;
@@ -728,9 +729,22 @@ namespace SqRef
                     // every bass note - 98 kicks where 48 were played - which is the very confusion the older test above
                     // was built to avoid, so the low band is left to that test.
                     juce::ignoreUnused (lo);
+                    if (std::getenv ("SQ_KICK_DEBUG") != nullptr && (kickHit || (mid >= 4.0f && mid - pres >= -2.0f)))
+                        std::printf ("[kk]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\n", r.bars[b] + i * step, (int) kickHit, mid, pres,
+                                     riseDbOf (f.eMidF, r.bars[b] + i * step), riseDbOf (f.eLo, r.bars[b] + i * step));
                     if (mid >= 4.0f && mid - pres >= -2.0f) kickHit = true;
+                    if (kickKnock.size() <= b) kickKnock.resize (b + 1, std::array<float, 16> {});
+                    kickKnock[b][(size_t) i] = mid > -50.0f ? mid : riseDbOf (f.eMidF, r.bars[b] + i * step);
                 }
-                const bool hatHit = sf.h.riseDb >= 6.0f && sf.h.sharpDb >= 4.0f && dbRel (sf.h.peak, refH) > -32.0f;
+                // The hat test used to demand a SHARP attack as well: 4 dB inside 8 ms. Scored against the notes
+                // actually played, that is what lost the hats - at trap-detroit's written sixteenths the band rises a
+                // median 11.2 dB (2.0 at empty steps) but sharpens only 2.9, so one hat in three was heard; pluggnb,
+                // one in two. In a dense mix a hat arrives on top of the last one's tail and the chords, and does not
+                // jump. Without that clause 90 per cent of hat steps are heard instead of 64, at about the precision
+                // it had (82.5 against 84 per cent). The flatness floor keeps the purest chord attacks out and costs
+                // no hat: 0.03 is below every record's weakest tenth of true hats.
+                const bool hatNoise = f.flatPres.empty() || f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] >= 0.03f;
+                const bool hatHit = sf.h.riseDb >= 6.0f && dbRel (sf.h.peak, refH) > -32.0f && hatNoise;
                 // A snare JUMPS, and the sharpness test finds it. A CLAP does not: it is three bursts spread over
                 // about 20 ms, so inside the 10 ms sharpness window it climbs rather than jumps, and a muffled one
                 // was being thrown out even when it was the loudest thing in the band - measured, the two claps in
@@ -832,6 +846,28 @@ namespace SqRef
                              feats[b][0].backDb, riseDbOf (f.eLo.empty() ? f.eK : f.eLo, r.bars[b]), backMedB[b][0], backFloorB[b]);
             }
             r.drums.push_back (db);
+        }
+        // ---- one kick, written once ---------------------------------------------------------------------------
+        // Scored against the notes actually played, 78 of 143 false kicks sat one step from a real kick, and in 68
+        // of those the real kick had been written on its own step too: an echo, the same kick heard again on the
+        // step before or after. Real kicks on adjacent sixteenths exist - trap plays them - so the pair cannot
+        // simply be thinned. What tells them apart is the knock: an echo's is far below its neighbour's (median
+        // -7.6 dB after a kick, -5.3 before) and two real kicks are level (median 0.4 dB either way). Of two kick
+        // hits on adjacent steps the one more than 3 dB weaker goes; 2 to 4 dB is a plateau. False kicks 143 to
+        // 83, precision 74 to 83 per cent, for ten true kicks of 408.
+        if (! kickKnock.empty())
+        {
+            const size_t nB = juce::jmin (r.drums.size(), kickKnock.size());
+            std::vector<char> hit (nB * 16, 0); std::vector<float> str (nB * 16, -99.0f);
+            for (size_t b = 0; b < nB; ++b) for (int i = 0; i < 16; ++i) { hit[b * 16 + (size_t) i] = r.drums[b].kick[(size_t) i] > 0; str[b * 16 + (size_t) i] = kickKnock[b][(size_t) i]; }
+            std::vector<char> drop (hit.size(), 0);
+            for (size_t q = 0; q + 1 < hit.size(); ++q)
+                if (hit[q] && hit[q + 1])
+                {
+                    if (str[q] - str[q + 1] > 3.0f) drop[q + 1] = 1;
+                    else if (str[q + 1] - str[q] > 3.0f) drop[q] = 1;
+                }
+            for (size_t q = 0; q < hit.size(); ++q) if (drop[q]) r.drums[q / 16].kick[q % 16] = 0.0f;
         }
         r.swing = swingW > 0 && offEvents > offSlots / 4 ? swingSum / swingW : 0.5;   // needs real off-16th hits to measure
         r.hatDensity = beatsCounted > 0 ? (float) hatHits / (float) beatsCounted : 0.0f;
