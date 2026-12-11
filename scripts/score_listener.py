@@ -29,7 +29,14 @@ def match(truth_t, heard_t):
             if best is None or abs(h-t)<abs(heard_t[best]-t): best=j
         if best is not None: used[best]=True; hit+=1
     return hit, len(truth_t), used.count(False)
-def run(rec, end=57.0):
+def render_end(rec):
+    # the gate bounces bars 1 to 32, so the audio stops there whatever the tempo. Counting notes up to a fixed
+    # 57 seconds scored every note written after the bounce as a miss - a fifth of the snare "misses".
+    import re
+    bpm=float(re.search(r'built\s+([\d.]+)', open(f'{T}/gate_{rec}.txt').read()).group(1))
+    return 32*240.0/bpm - 0.05
+def run(rec, end=None):
+    end = end or render_end(rec)
     os.makedirs(f'{T}/heard',exist_ok=True); out=f'{T}/heard/{rec}.tsv'
     env=dict(os.environ, SQ_FIXTURE='zzz', SQ_A2M_WAV=f'{T}/gate_{rec}.wav', SQ_A2M_OUT=out)
     subprocess.run(['/tmp/spectra_build/reference_test'],env=env,capture_output=True)
