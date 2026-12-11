@@ -57,6 +57,15 @@ def run(rec, end=None):
     res['snare']=(h,n,extra-g); res['ghost']=(g,len(ghosts),0)
     res['hat']=match(hats,[t for t,_,_ in heard['hat']])
     res['sub']=match(subs,[t for t,_,_ in heard['sub']])
+    # an 808 note is RIGHT when its start is within 60 ms and its pitch is the written note (any octave), and
+    # close when it is within a semitone of it
+    used=set(); right=close=0
+    for s0,ln,p in sorted(x for x in tr['sub'] if x[0]<end):
+        c=[(abs(h[0]-s0),j) for j,h in enumerate(heard['sub']) if j not in used and abs(h[0]-s0)<=TOL]
+        if not c: continue
+        j=min(c)[1]; used.add(j); d=(heard['sub'][j][2]-p+6)%12-6
+        right+= (round(heard['sub'][j][2])-p)%12==0; close+= abs(d)<=1.0
+    res['subpitch']=(right,close)
     return res
 if __name__=='__main__':
     recs=sys.argv[1:] or ['drill-uk','garage-2step','phonk-drift','pluggnb','trap-detroit']
@@ -67,6 +76,8 @@ if __name__=='__main__':
         for k in ('kick','snare','hat','sub'):
             h,n,x=res[k]; cells.append(f"{h:3d}/{n:<3d} +{x:<3d} false".rjust(24))
             for i,v in enumerate((h,n,x)): tot[k][i]+=v
-        print(f"  {r:13s} "+"".join(cells)+f"   ghosts heard {res['ghost'][0]}/{res['ghost'][1]}")
+        print(f"  {r:13s} "+"".join(cells)+f"   808 pitch right {res['subpitch'][0]} (within a semitone {res['subpitch'][1]})   ghosts {res['ghost'][0]}/{res['ghost'][1]}")
+        tot['subpitch'][0]+=res['subpitch'][0]; tot['subpitch'][1]+=res['subpitch'][1]
     print(f"  {'ALL':13s} "+"".join(f"{tot[k][0]:3d}/{tot[k][1]:<3d} +{tot[k][2]:<3d} false".rjust(24) for k in ('kick','snare','hat','sub')))
     print("  "+"   ".join(f"{k}: recall {100*tot[k][0]/max(1,tot[k][1]):.0f}%  precision {100*tot[k][0]/max(1,tot[k][0]+tot[k][2]):.0f}%" for k in ('kick','snare','hat','sub')))
+    print(f"  808 notes right in start AND pitch: {tot['subpitch'][0]} of {tot['sub'][1]} ({100*tot['subpitch'][0]/max(1,tot['sub'][1]):.0f}%), within a semitone {tot['subpitch'][1]} ({100*tot['subpitch'][1]/max(1,tot['sub'][1]):.0f}%)")

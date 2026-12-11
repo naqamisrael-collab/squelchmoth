@@ -63,14 +63,10 @@ void registerNotesTools()
              if (what != "drums")
              {
                  juce::Array<juce::var> ns;
-                 // one held note that a kick broke into pieces is one note: join same-pitch neighbours less than 0.3 s apart
-                 std::vector<SqRef::SubNote> sub;
-                 for (auto& n : r.sub)
-                 {
-                     if (! sub.empty() && ! n.glide && std::lround (n.midi) == std::lround (sub.back().midi) && n.startSec - (sub.back().startSec + sub.back().lengthSec) < 0.3)
-                         sub.back().lengthSec = n.startSec + n.lengthSec - sub.back().startSec;
-                     else sub.push_back (n);
-                 }
+                 // The Listener now starts an 808 note where its kick lands, so two notes at one pitch are a note struck
+                 // twice - which trap does constantly - and are written as two. (This used to join same-pitch neighbours,
+                 // when a kick over a held note broke the tracker's run in two; that joined every real re-strike as well.)
+                 const std::vector<SqRef::SubNote>& sub = r.sub;
                  for (size_t i = 0; i < sub.size(); ++i)
                  {
                      const auto& n = sub[i];

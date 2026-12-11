@@ -1062,6 +1062,205 @@ namespace SqRef
     }
 
     //==========================================================================
+    /** The 808 line again, once the kicks are known. The run tracker above reads a held note well and a played line
+        badly: scored against the notes five renders were built from it put 9 per cent of note starts within 60 ms and
+        2 per cent at the right pitch as well. Three things were wrong and each is answered here.
+        WHERE a note starts: an 808 is struck with the kick, and the tracker's runs start whenever the pitch settles.
+        So a heard kick starts a note.
+        WHICH tone is the note: a kick has a tone of its own (43 to 51 Hz on those renders) that rings under the 808,
+        and in a 93 ms window the two are one blurred peak 8 Hz wide. Over the WHOLE note they are two peaks, and the
+        kick's is the one that turns up in note after note at the same place - it was among the two strongest peaks
+        in 70 to 91 per cent of notes on every render. The note is the strongest peak that is not that one.
+        WHAT pitch: an 808 drops into its note. Read over a whole short note it is 0.8 of a semitone sharp (0.04 for
+        a note over 0.7 s), so the pitch is fitted on the settled tail, as two tones at once so the kick's does not
+        pull it, and a short note is then laid on the pitches the song's long notes establish.
+        Measured the same way: starts 9 to 89 per cent, start and pitch 2 to about 75. */
+    inline void restrikeSub (const std::vector<float>& m22, Result& r)
+    {
+        std::vector<double> kicks;
+        for (size_t b = 0; b + 1 < r.bars.size() && b < r.drums.size(); ++b)
+        {
+            const double step = (r.bars[b + 1] - r.bars[b]) / 16.0;
+            for (int i = 0; i < 16; ++i) if (r.drums[b].kick[(size_t) i] > 0) kicks.push_back (r.bars[b] + i * step);
+        }
+        if (kicks.size() < 4 || m22.size() < 4096) return;
+        if (std::getenv ("SQ_NO_RESTRIKE") != nullptr) return;            // the run tracker alone, for comparison
+        // 27-170 Hz is all that is asked, so: low-pass at 220 Hz (4 poles) and keep every 16th sample - 1378 Hz
+        constexpr int dec = 16; const double sr = analysisRate / dec;
+        std::vector<float> y;
+        {
+            std::vector<float> lp (m22);
+            juce::IIRFilter a, b; const auto c = juce::IIRCoefficients::makeLowPass (analysisRate, 220.0);
+            a.setCoefficients (c); b.setCoefficients (c);
+            a.processSamples (lp.data(), (int) lp.size()); b.processSamples (lp.data(), (int) lp.size());
+            y.reserve (lp.size() / dec + 1); for (size_t i = 0; i < lp.size(); i += dec) y.push_back (lp[i]);
+        }
+        const double total = (double) y.size() / sr, pi2 = 2.0 * juce::MathConstants<double>::pi;
+        auto m2f = [] (double m) { return 440.0 * std::pow (2.0, (m - 69.0) / 12.0); };
+        struct Peak { double hz, db; };
+        struct Seg { double t0, t1; std::vector<Peak> pk; double rms; };
+        // the spectrum of one stretch, Hann-windowed, on a half-hertz grid; its five strongest peaks, strongest first
+        constexpr double fLo = 27.0, fStep = 0.5; constexpr int nF = 287;      // 27 to 170 Hz
+        auto spectrum = [&] (double t0, double t1, double& rmsOut) -> std::vector<Peak>
+        {
+            const int a = juce::jmax (0, (int) (t0 * sr)), z = juce::jmin ((int) y.size(), (int) (t1 * sr)), n = z - a;
+            std::vector<Peak> out; rmsOut = 0; if (n < 40) return out;
+            std::vector<double> w ((size_t) n), mag ((size_t) nF);
+            double e = 0;
+            for (int i = 0; i < n; ++i) { w[(size_t) i] = (0.5 - 0.5 * std::cos (pi2 * i / (n - 1))) * y[(size_t) (a + i)]; e += (double) y[(size_t) (a + i)] * y[(size_t) (a + i)]; }
+            rmsOut = std::sqrt (e / n);
+            for (int k = 0; k < nF; ++k)
+            {
+                // one bin of a DFT at an arbitrary frequency, by rotating a phasor
+                const double om = pi2 * (fLo + k * fStep) / sr, cr = std::cos (om), ci = std::sin (om);
+                double pr = 1, pim = 0, re = 0, im = 0;
+                for (int i = 0; i < n; ++i) { re += w[(size_t) i] * pr; im += w[(size_t) i] * pim; const double t = pr * cr - pim * ci; pim = pr * ci + pim * cr; pr = t; }
+                mag[(size_t) k] = std::sqrt (re * re + im * im);
+            }
+            std::vector<int> ix;
+            for (int k = 1; k + 1 < nF; ++k) if (mag[(size_t) k] > mag[(size_t) k - 1] && mag[(size_t) k] >= mag[(size_t) k + 1]) ix.push_back (k);
+            std::sort (ix.begin(), ix.end(), [&] (int p, int q) { return mag[(size_t) p] > mag[(size_t) q]; });
+            if (ix.size() > 5) ix.resize (5);
+            for (int k : ix)
+            {
+                const double l = mag[(size_t) k - 1], c = mag[(size_t) k], rr = mag[(size_t) k + 1], den = l - 2 * c + rr;
+                const double off = std::abs (den) > 1e-20 ? 0.5 * (l - rr) / den : 0.0;
+                out.push_back ({ fLo + (k + juce::jlimit (-0.5, 0.5, off)) * fStep, 20.0 * std::log10 ((c + 1e-20) / (mag[(size_t) ix[0]] + 1e-20)) });
+            }
+            return out;
+        };
+        std::vector<Seg> segs;
+        for (size_t i = 0; i < kicks.size(); ++i)
+        {
+            const double t0 = kicks[i], t1 = juce::jmin (i + 1 < kicks.size() ? kicks[i + 1] : total, t0 + 0.8, total);
+            if (t1 - t0 < 0.07) continue;
+            Seg sg { t0, t1, {}, 0 };
+            sg.pk = spectrum (t0 + juce::jmin (0.03, (t1 - t0) / 3), t1, sg.rms);       // past the kick's click
+            if (! sg.pk.empty()) segs.push_back (std::move (sg));
+        }
+        if (segs.size() < 4) return;
+        // ---- the kick's own tone: the commonest place for one of a note's two strongest peaks, in half semitones ----
+        double kickTone = 0;
+        {
+            std::map<int, int> h; std::vector<std::pair<int, double>> all;
+            for (auto& sg : segs) for (size_t q = 0; q < sg.pk.size() && q < 2; ++q) { const double m = detail::hzToMidi (sg.pk[q].hz); const int bin = (int) std::lround (m * 2); ++h[bin]; all.push_back ({ bin, m }); }
+            int best = 0, bestN = 0;
+            for (auto& kv : h) { const int n3 = kv.second + (h.count (kv.first - 1) ? h[kv.first - 1] : 0) + (h.count (kv.first + 1) ? h[kv.first + 1] : 0); if (n3 > bestN) { bestN = n3; best = kv.first; } }
+            if (bestN * 2 >= (int) segs.size())
+            {
+                std::vector<double> v; for (auto& a : all) if (std::abs (a.first - best) <= 1) v.push_back (a.second);
+                std::nth_element (v.begin(), v.begin() + (long) v.size() / 2, v.end()); kickTone = v[v.size() / 2];
+            }
+        }
+        // how loud a note has to be to be one: an eighth of what the loud notes are
+        float rmsRef = 0;
+        { std::vector<float> v; for (auto& sg : segs) v.push_back ((float) sg.rms); std::nth_element (v.begin(), v.begin() + (long) (v.size() * 9 / 10), v.end()); rmsRef = v[v.size() * 9 / 10]; }
+        const std::vector<SubNote> old (r.sub);
+        auto oldCovers = [&] (double t0, double t1) { double c = 0; for (auto& o : old) c += juce::jmax (0.0, juce::jmin (t1, o.startSec + o.lengthSec) - juce::jmax (t0, o.startSec)); return c; };
+        // ---- two tones at once on the settled tail: the note near f0 and the kick's tone, least squares ----
+        auto refine = [&] (double t0, double t1, double f0) -> double
+        {
+            const int a = juce::jmax (0, (int) (t0 * sr)), z = juce::jmin ((int) y.size(), (int) (t1 * sr)), n = z - a;
+            if (n < 60) return f0;
+            std::vector<double> w ((size_t) n), x ((size_t) n);
+            for (int i = 0; i < n; ++i) { w[(size_t) i] = 0.5 - 0.5 * std::cos (pi2 * i / (n - 1)); x[(size_t) i] = w[(size_t) i] * y[(size_t) (a + i)]; }
+            double bestE = 1e300, bestF = f0;
+            for (double ds = -1.3; ds <= 0.3001; ds += 0.1)
+            {
+                const double f = f0 * std::pow (2.0, ds / 12.0);
+                for (double dk : { -0.3, 0.0, 0.3 })
+                {
+                    const double fk = kickTone > 0 ? m2f (kickTone + dk) : 0.0;
+                    const bool two = fk > 0 && std::abs (detail::hzToMidi (fk) - detail::hzToMidi (f)) > 0.5;
+                    const int nc = two ? 4 : 2;
+                    double G[4][4] = {}, bv[4] = {}, xx = 0;
+                    const double o1 = pi2 * f / sr, o2 = pi2 * fk / sr;
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const double wi = w[(size_t) i];
+                        const double col[4] = { wi * std::cos (o1 * i), wi * std::sin (o1 * i), two ? wi * std::cos (o2 * i) : 0.0, two ? wi * std::sin (o2 * i) : 0.0 };
+                        for (int p = 0; p < nc; ++p) { bv[p] += col[p] * x[(size_t) i]; for (int q = p; q < nc; ++q) G[p][q] += col[p] * col[q]; }
+                        xx += x[(size_t) i] * x[(size_t) i];
+                    }
+                    for (int p = 0; p < nc; ++p) for (int q = 0; q < p; ++q) G[p][q] = G[q][p];
+                    // solve G c = b (Gaussian elimination with pivoting); the residual is x.x - c.b
+                    double A[4][5]; for (int p = 0; p < nc; ++p) { for (int q = 0; q < nc; ++q) A[p][q] = G[p][q]; A[p][nc] = bv[p]; }
+                    bool ok = true;
+                    for (int c = 0; c < nc && ok; ++c)
+                    {
+                        int pv = c; for (int p = c + 1; p < nc; ++p) if (std::abs (A[p][c]) > std::abs (A[pv][c])) pv = p;
+                        if (std::abs (A[pv][c]) < 1e-12) { ok = false; break; }
+                        if (pv != c) for (int q = 0; q <= nc; ++q) std::swap (A[pv][q], A[c][q]);
+                        for (int p = 0; p < nc; ++p) if (p != c) { const double m = A[p][c] / A[c][c]; for (int q = c; q <= nc; ++q) A[p][q] -= m * A[c][q]; }
+                    }
+                    if (! ok) continue;
+                    double cb = 0; for (int p = 0; p < nc; ++p) cb += (A[p][nc] / A[p][p]) * bv[p];
+                    const double e = xx - cb;
+                    if (e < bestE) { bestE = e; bestF = f; }
+                    if (! (kickTone > 0)) break;
+                }
+            }
+            return bestF;
+        };
+        std::vector<SubNote> out;
+        for (auto& sg : segs)
+        {
+            if (sg.rms < 0.125f * rmsRef) continue;
+            double hz = 0;
+            for (auto& pk : sg.pk) if (pk.db >= -12.0 && ! (kickTone > 0 && std::abs (detail::hzToMidi (pk.hz) - kickTone) <= 0.9)) { hz = pk.hz; break; }
+            if (hz <= 0)
+            {
+                // nothing here but the kick's tone: either a kick on its own, or a note that sits on that very pitch.
+                // The run tracker is what knows a sustained pitch from a kick's tail, so it decides.
+                if (oldCovers (sg.t0, sg.t1) < 0.3 * (sg.t1 - sg.t0)) continue;
+                hz = sg.pk[0].hz;
+            }
+            const double len = sg.t1 - sg.t0;
+            hz = refine (sg.t0 + juce::jmax (0.03, juce::jmin (0.15, len - 0.1)), sg.t1, hz);
+            SubNote nt; nt.startSec = sg.t0; nt.lengthSec = len; nt.midi = (float) detail::hzToMidi (hz);
+            out.push_back (nt);
+        }
+        if (out.size() < 4) return;
+        // ---- a short note lands on a pitch the long notes use ----
+        {
+            std::map<int, int> c; for (auto& n : out) if (n.lengthSec >= 0.35) ++c[(int) std::lround (n.midi)];
+            std::vector<int> P; for (auto& kv : c) if (kv.second >= 2) P.push_back (kv.first);
+            for (auto& n : out)
+            {
+                if (n.lengthSec >= 0.35 || P.empty()) continue;
+                const double off = n.lengthSec < 0.28 ? 0.5 : 0.25; double bestD = 1e9; int bq = -1;
+                for (int q : P) { const double d = n.midi - q; if (d >= -0.45 && d <= 1.5 && std::abs (d - off) < bestD) { bestD = std::abs (d - off); bq = q; } }
+                if (bq >= 0) n.midi = (float) bq;
+            }
+        }
+        // a note lasts until the low end has died away, or the next one starts
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            const double lim = i + 1 < out.size() ? out[i + 1].startSec : total;
+            const int blk = juce::jmax (1, (int) (0.05 * sr));
+            auto rmsAt = [&] (int a) { double e = 0; int c = 0; for (int q = a; q < a + blk && q < (int) y.size(); ++q) { e += (double) y[(size_t) q] * y[(size_t) q]; ++c; } return c ? std::sqrt (e / c) : 0.0; };
+            double pk = 0, end = out[i].startSec + out[i].lengthSec;
+            for (int a = (int) (out[i].startSec * sr); a < (int) (lim * sr); a += blk)
+            {
+                const double v = rmsAt (a); pk = juce::jmax (pk, v);
+                end = juce::jmin (lim, (double) (a + blk) / sr);
+                if (v < 0.25 * pk) break;
+            }
+            out[i].lengthSec = juce::jmax (out[i].lengthSec, end - out[i].startSec);
+        }
+        // what the run tracker found where no kick started a note stays: a line played without kicks, a glide
+        for (auto& o : old)
+        {
+            double c = 0; for (auto& n : out) c += juce::jmax (0.0, juce::jmin (o.startSec + o.lengthSec, n.startSec + n.lengthSec) - juce::jmax (o.startSec, n.startSec));
+            if (c < 0.5 * o.lengthSec) out.push_back (o);
+            else if (o.glide) for (auto& n : out) if (o.startSec >= n.startSec && o.startSec < n.startSec + n.lengthSec) { n.glide = true; break; }
+        }
+        std::sort (out.begin(), out.end(), [] (const SubNote& a, const SubNote& b) { return a.startSec < b.startSec; });
+        if (std::getenv ("SQ_SUB_DEBUG") != nullptr) std::printf ("     [sub] kick tone %.1f, %d notes from %d kicks (%d from the run tracker kept)\n", kickTone, (int) out.size(), (int) kicks.size(), (int) out.size() - (int) segs.size());
+        r.sub.swap (out);
+    }
+
+    //==========================================================================
     /** Sections from a bar-level self-similarity matrix: novelty peaks on 4-bar boundaries, repeated parts share a letter. */
     inline void findSections (const Frames& f, Result& r)
     {
@@ -1351,6 +1550,7 @@ namespace SqRef
         estimateChords (f, r);
         refineKeyWithChords (r);
         transcribeDrums (f, r);
+        restrikeSub (m22, r);    // after the drums: an 808 starts where its kick does
         findSections (f, r);
         countElements (f, r);
         mixProfile (L, R, n, sampleRate, r);
