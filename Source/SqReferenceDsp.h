@@ -96,6 +96,7 @@ namespace SqRef
         std::vector<float> hatFast; double hatFastRate = 0;   // fine-grained high-band onset curve (2.9 ms) for rolls
         std::vector<float> eK, eB, eS, eH, eC;                 // fine band energies (2.9 ms blocks): kick 35-120, body 150-400, snare 1-5k, hat 6k+, clap 2.7-7.4k
         std::vector<float> eLo;                                // 35-130 Hz by a 23 ms FFT at the fine hop - see computeFrames
+        std::vector<float> loBreak;                            // how far 43-129 Hz departed from simply carrying on - see computeFrames
         std::vector<float> eMidF, ePresF;                      // 250-1000 Hz and 2.7-7.4 kHz from the same FFT, for the kick under an 808
         std::vector<float> tonalness;                                     // chroma peakiness (melodic content)
         std::vector<float> flatPres;                                      // spectral flatness of 2.7-7.4 kHz: noise near 0.5, a chord near 0
@@ -689,6 +690,8 @@ namespace SqRef
             std::printf ("   threshold %.1f  floor %.1f\n", backT, backFloor);
         }
         auto vel = [&] (float pk, float ref) { return juce::jlimit (0.1f, 1.0f, 1.0f + dbRel (pk, ref) / 24.0f); };
+        struct KnockOnly { size_t bar; int step; float knock; };
+        std::vector<float> knocks; std::vector<KnockOnly> knockOnly;
         std::vector<std::array<float, 16>> kickKnock;   // how hard each kick's knock was, for the echo pass below
         // swing: where does the off-16th land inside each 8th? (search 0.5..0.75 of the 8th)
         double swingSum = 0, swingW = 0; int offEvents = 0, offSlots = 0;
@@ -732,7 +735,12 @@ namespace SqRef
                     if (std::getenv ("SQ_KICK_DEBUG") != nullptr && (kickHit || (mid >= 4.0f && mid - pres >= -2.0f)))
                         std::printf ("[kk]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\n", r.bars[b] + i * step, (int) kickHit, mid, pres,
                                      riseDbOf (f.eMidF, r.bars[b] + i * step), riseDbOf (f.eLo, r.bars[b] + i * step));
-                    if (mid >= 4.0f && mid - pres >= -2.0f) kickHit = true;
+                    if (mid >= 4.0f && mid - pres >= -2.0f)
+                    {
+                        knocks.push_back (mid);
+                        if (! kickHit) knockOnly.push_back ({ b, i, mid });        // judged again below, against the song's own kicks
+                        kickHit = true;
+                    }
                     if (kickKnock.size() <= b) kickKnock.resize (b + 1, std::array<float, 16> {});
                     kickKnock[b][(size_t) i] = mid > -50.0f ? mid : riseDbOf (f.eMidF, r.bars[b] + i * step);
                 }
@@ -800,6 +808,36 @@ namespace SqRef
                 // renders - no overlap even event by event, and it costs nothing, because it falls out of the
                 // analysis frames that are already there.
                 if (snareHit && ! f.flatPres.empty() && f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] < 0.15f) snareHit = false;
+                // ---- the kick under a snare ----------------------------------------------------------------------
+                // Both kick tests fail here: the low band is full of 808 and the knock is buried in the snare, which
+                // is why a record with kick and clap together on 2 and 4 kept barely half its kicks. What is left is
+                // whether the low band was STRUCK - loBreak, read as its peak around the step over its own median for
+                // the tenth of a second before. Against the notes five renders were built from: 90 per cent of the
+                // kicks under a snare at 8 dB, and 2 of 217 snares that have no kick under them. In this engine, on its
+                // own grid, the weakest such kick reads 10.7 dB and the strongest lone snare 7.0: the line is at 9. A level rise in the same band managed 66 to 88 per cent at 10 to 14 per cent false. Only
+                // asked where a snare was heard - anywhere else the tests above already see the kick, and an 808
+                // note that starts on its own would be written as one.
+                bool underSnare = false;
+                if (snareHit && ! kickHit && ! f.loBreak.empty() && r.bars[b] + i * step > 0.15)
+                {
+                    const int n = (int) f.loBreak.size(), c = (int) std::lround ((r.bars[b] + i * step) * fr);
+                    float pk = 0; for (int q = juce::jmax (0, c - 2); q <= juce::jmin (n - 1, c + 7); ++q) pk = juce::jmax (pk, f.loBreak[(size_t) q]);
+                    std::vector<float> was; for (int q = juce::jmax (0, c - 40); q <= juce::jmin (n - 1, c - 5); ++q) was.push_back (f.loBreak[(size_t) q]);
+                    if (was.size() >= 8)
+                    {
+                        std::nth_element (was.begin(), was.begin() + (long) was.size() / 2, was.end());
+                        const float brk = 20.0f * std::log10 ((pk + 1e-12f) / (was[was.size() / 2] + 1e-12f));
+                        // ...and the strike has to be a kick's, not the snare's own bottom end. A snare is noise, and noise
+                        // reaches down here too: on a beat with a clean bass under it (nothing to predict but a sine, so any
+                        // noise at all is a "break" of 7 to 24 dB) every backbeat was written as a kick as well. A kick
+                        // puts far more into the bottom than a snare has anywhere: the strike, per bin, over the presence
+                        // band's level per bin reads 37 to 49 dB at a kick under a snare and 1 to 18 for that noise.
+                        const float over = 10.0f * std::log10 ((pk * pk / 3.0f + 1e-20f) / (f.ePresF[(size_t) juce::jlimit (0, n - 1, c + 3)] + 1e-20f));
+                        if (std::getenv ("SQ_KICK_DEBUG") != nullptr) std::printf ("[ks]\t%.4f\t%.2f\t%.2f\n", r.bars[b] + i * step, brk, over);
+                        if (brk >= 9.0f && over >= 28.0f) kickHit = underSnare = true;
+                    }
+                }
+                if (underSnare && kickKnock.size() > b) kickKnock[b][(size_t) i] = -1000.0f;   // not for the echo pass: its knock is the snare's
                 db.kick[(size_t) i] = kickHit ? vel (sf.k.peak, refK) : 0.0f;
                 db.snare[(size_t) i] = snareHit ? vel (sf.s.peak, refS) : 0.0f;
                 db.hat[(size_t) i] = hatHit ? vel (sf.h.peak, refH) : 0.0f;
@@ -847,6 +885,22 @@ namespace SqRef
             }
             r.drums.push_back (db);
         }
+        // ---- a knock is a kick only next to the song's own kicks -----------------------------------------------
+        // 4 dB of knock is what a kick manages under an 808, and it has to stay that low for those songs. But where
+        // nothing covers the kick its knock is 15 to 29 dB, and 4 to 9 dB is then a chord landing with a hat: a
+        // garage render had 30 false kicks for 43 real ones, 22 of them this. So a hit that rests on the knock
+        // alone must come within 11 dB of the song's upper-quartile knock. Against the notes five renders were
+        // built from: 25 false knocks gone, no true kick lost, anywhere from 10 to 13 dB; under an 808 the line
+        // works out below 4 and changes nothing.
+        if (knocks.size() >= 8)
+        {
+            std::vector<float> k2 (knocks);
+            std::nth_element (k2.begin(), k2.begin() + (long) (k2.size() * 3 / 4), k2.end());
+            const float need = k2[k2.size() * 3 / 4] - 11.0f;
+            for (const auto& ko : knockOnly)
+                if (ko.knock < need && ko.bar < r.drums.size() && ! (kickKnock.size() > ko.bar && kickKnock[ko.bar][(size_t) ko.step] < -900.0f))
+                    r.drums[ko.bar].kick[(size_t) ko.step] = 0.0f;
+        }
         // ---- one kick, written once ---------------------------------------------------------------------------
         // Scored against the notes actually played, 78 of 143 false kicks sat one step from a real kick, and in 68
         // of those the real kick had been written on its own step too: an echo, the same kick heard again on the
@@ -862,7 +916,7 @@ namespace SqRef
             for (size_t b = 0; b < nB; ++b) for (int i = 0; i < 16; ++i) { hit[b * 16 + (size_t) i] = r.drums[b].kick[(size_t) i] > 0; str[b * 16 + (size_t) i] = kickKnock[b][(size_t) i]; }
             std::vector<char> drop (hit.size(), 0);
             for (size_t q = 0; q + 1 < hit.size(); ++q)
-                if (hit[q] && hit[q + 1])
+                if (hit[q] && hit[q + 1] && str[q] > -900.0f && str[q + 1] > -900.0f)
                 {
                     if (str[q] - str[q + 1] > 3.0f) drop[q + 1] = 1;
                     else if (str[q + 1] - str[q] > 3.0f) drop[q] = 1;
@@ -1238,7 +1292,8 @@ namespace SqRef
                 juce::dsp::FFT lf (loOrder);
                 std::vector<float> lw ((size_t) loN), lbuf ((size_t) loN * 2);
                 for (int i = 0; i < loN; ++i) lw[(size_t) i] = (float) (0.5 - 0.5 * std::cos (2 * juce::MathConstants<double>::pi * i / (loN - 1)));
-                f.eLo.assign ((size_t) juce::jmax (0, nb), 0.0f);
+                f.eLo.assign ((size_t) juce::jmax (0, nb), 0.0f); f.loBreak.assign ((size_t) juce::jmax (0, nb), 0.0f);
+                std::array<std::complex<double>, 6> loPrev {};       // bins 1-3 one block back, then two blocks back
                 f.eMidF.assign ((size_t) juce::jmax (0, nb), 0.0f); f.ePresF.assign ((size_t) juce::jmax (0, nb), 0.0f);
                 const int m = (int) m22.size();
                 for (int bI = 0; bI < nb; ++bI)
@@ -1246,11 +1301,28 @@ namespace SqRef
                     std::fill (lbuf.begin(), lbuf.end(), 0.0f);
                     const int start = bI * blk - loN / 2;           // centred on the block, so it reads as energy AT t
                     for (int i = 0; i < loN; ++i) { const int j = start + i; if (j >= 0 && j < m) lbuf[(size_t) i] = m22[(size_t) j] * lw[(size_t) i]; }
-                    lf.performFrequencyOnlyForwardTransform (lbuf.data(), true);
-                    double e = 0; for (int k = 1; k <= 3; ++k) e += (double) lbuf[(size_t) k] * lbuf[(size_t) k];   // 43, 86, 129 Hz
+                    lf.performRealOnlyForwardTransform (lbuf.data(), true);          // re, im interleaved: the phase is wanted too
+                    auto pw = [&] (int k) { return (double) lbuf[(size_t) (2 * k)] * lbuf[(size_t) (2 * k)] + (double) lbuf[(size_t) (2 * k + 1)] * lbuf[(size_t) (2 * k + 1)]; };
+                    double e = 0; for (int k = 1; k <= 3; ++k) e += pw (k);         // 43, 86, 129 Hz
                     f.eLo[(size_t) bI] = (float) (e / 3.0);
-                    double em = 0; for (int k = 6; k <= 23; ++k) em += (double) lbuf[(size_t) k] * lbuf[(size_t) k];      // 258-990 Hz
-                    double ep = 0; for (int k = 63; k <= 171; ++k) ep += (double) lbuf[(size_t) k] * lbuf[(size_t) k];    // 2.7-7.4 kHz
+                    double em = 0; for (int k = 6; k <= 23; ++k) em += pw (k);      // 258-990 Hz
+                    double ep = 0; for (int k = 63; k <= 171; ++k) ep += pw (k);    // 2.7-7.4 kHz
+                    // ---- did the low band simply carry on? ----------------------------------------------------
+                    // A level cannot say whether a kick landed under a held 808: the band is already full and
+                    // rises 2.8 dB at such a kick, 0.3 at the weakest tenth. But a sustained note is PREDICTABLE -
+                    // each bin keeps its size and its phase turns by the same angle every 2.9 ms - and a new strike
+                    // is not, however loud what it lands on. This is how far the three bins are from that
+                    // prediction (the complex-domain onset measure). Under a snare, where the knock is buried, it
+                    // reads a median 13 dB over its own recent level at a kick and 1 to 3 dB where the snare is alone.
+                    double dev = 0;
+                    for (int k = 1; k <= 3; ++k)
+                    {
+                        const std::complex<double> x ((double) lbuf[(size_t) (2 * k)], (double) lbuf[(size_t) (2 * k + 1)]);
+                        const auto& x1 = loPrev[(size_t) (k - 1)]; const auto& x2 = loPrev[(size_t) (k + 2)];
+                        dev += std::abs (x - std::polar (std::abs (x1), 2.0 * std::arg (x1) - std::arg (x2)));
+                        loPrev[(size_t) (k + 2)] = x1; loPrev[(size_t) (k - 1)] = x;
+                    }
+                    f.loBreak[(size_t) bI] = bI >= 2 ? (float) dev : 0.0f;
                     f.eMidF[(size_t) bI] = (float) (em / 18.0); f.ePresF[(size_t) bI] = (float) (ep / 109.0);
                 }
             }
