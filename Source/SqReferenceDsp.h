@@ -52,6 +52,7 @@ namespace SqRef
         std::array<float, 3> widthBands {}; // side/mid energy ratio: < 150 Hz, 150 Hz - 2 kHz, > 2 kHz
         float pumpDb = 0;                   // gain swing at the beat period in the 300 Hz - 3 kHz band (sidechain feel)
         float hatDensity = 0;               // hat hits per beat (average)
+        float hatsBetween = 0;              // share of the gaps BETWEEN sixteenth steps that hold a hat-like hit (see transcribeDrums)
     };
 
     //==========================================================================
@@ -713,7 +714,7 @@ namespace SqRef
             std::printf ("   threshold %.1f  floor %.1f\n", backT, backFloor);
         }
         auto vel = [&] (float pk, float ref) { return juce::jlimit (0.1f, 1.0f, 1.0f + dbRel (pk, ref) / 24.0f); };
-        struct HatCand { float level, vel; bool could; };
+        struct HatCand { float level, vel; bool could, soft; };
         std::vector<HatCand> hatCand;                           // per step, bar after bar: for "a hat between two hats" below
         std::set<size_t> struckKick;                           // steps the strike alone makes a kick: not for the knock pass to undo
         std::vector<float> rollVel;                             // per step, bar after bar: the velocity a roll hit would get, or 0
@@ -804,8 +805,11 @@ namespace SqRef
                     }
                     hatFalling = best > -98.0f && best < -2.0f;
                 }
-                const bool hatHit = sf.h.riseDb >= 6.0f && dbRel (sf.h.peak, refH) > -19.0f && hatNoise && ! hatFalling;
-                hatCand.push_back ({ dbRel (sf.h.peak, refH), vel (sf.h.peak, refH), sf.h.riseDb >= 2.0f && dbRel (sf.h.peak, refH) > -19.0f && hatNoise && ! hatFalling });
+                // (-19 was right for five renders and cost 62 quiet hats on a sixth; on fifteen, -22 adds 61 true for 18 false and
+                // anything lower adds only false ones.)
+                const bool hatHit = sf.h.riseDb >= 6.0f && dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling;
+                hatCand.push_back ({ dbRel (sf.h.peak, refH), vel (sf.h.peak, refH), sf.h.riseDb >= 2.0f && dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling,
+                                     dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling });
                 if (std::getenv ("SQ_HAT_DEBUG") != nullptr)       // t, hit, rise over floor, level, sharp, shoulder, flatness, falling, kick
                     std::printf ("[hh]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.3f\t%d\t%d\t%d\n", r.bars[b] + i * step, (int) hatHit, sf.h.riseDb, dbRel (sf.h.peak, refH), sf.h.sharpDb, sf.h.shoulderDb,
                                  f.flatPres.empty() ? 0.0f : f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)], (int) hatFalling, (int) kickHit, i);
@@ -873,6 +877,10 @@ namespace SqRef
                 // hit is not written here (a roll's quieter hits have their own way in, below): 9 true snares of
                 // 486 for 90 more false ones.
                 if (snareHit && dbRel (sf.s.peak, refS) < -4.0f) snareHit = false;
+                // ...and what is left of the false ones is a kick with a hard click: the low band struck (9 dB), the
+                // clap band barely answering (under 12 dB) and nothing left of it 8 to 20 ms on (shoulder under -7 dB;
+                // a clap over a kick holds -6 or better). No true snare on fifteen renders has all three; 12 false do.
+                if (snareHit && sf.c.shoulderDb < -7.0f && sf.backDb < 12.0f && struckDb (r.bars[b] + i * step) >= 9.0f) snareHit = false;
                 if (std::getenv ("SQ_SNARE_DEBUG") != nullptr)      // every step: t, snare, rise, sharp, level, shoulder, clap measure, its local median and floor, clap shoulder, flatness, struck, kick, step
                     std::printf ("[sn]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.3f\t%.2f\t%d\t%d\n", r.bars[b] + i * step, (int) snareHit, sf.s.riseDb, sf.s.sharpDb, dbRel (sf.s.peak, refS), sf.s.shoulderDb,
                                  sf.backDb, f.eC.empty() ? 0.0f : backMedB[b][(size_t) i], f.eC.empty() ? 0.0f : backFloorB[b], sf.c.shoulderDb,
@@ -999,6 +1007,29 @@ namespace SqRef
                     && hatCand[k].level >= juce::jmin (hatCand[k - 1].level, hatCand[k + 1].level) - 2.0f)
                     r.drums[k / 16].hat[k % 16] = juce::jmax (0.05f, hatCand[k].vel);
         }
+        // ---- a bar of sixteenths -------------------------------------------------------------------------------
+        // Whether a step that barely rose is a hat depends on the song: on fifteen renders, where hats are written
+        // on the off-eighth steps EVERY quiet step that did not rise 6 dB was a hat, and where they are not, none
+        // was. The hats already heard say which it is, bar by bar: when five in eight of the off-eighth steps of a
+        // bar and its two neighbours carry a hat, the rest of that bar's steps are hats too if the band is loud
+        // enough, made of noise and not falling - whatever the rise. The line was first set at half, on those
+        // fifteen: 208 hats for 18 false. Twelve more renders it had not seen said otherwise - 48 hats for 106
+        // false, on songs whose eighth-note hats had false hits between them. At five in eight, across all
+        // twenty-seven: 211 hats for 46 false; at three in four, 151 for 26.
+        {
+            const size_t nBars = juce::jmin (r.drums.size(), hatCand.size() / 16);
+            std::vector<float> odd (nBars, 0.0f);
+            for (size_t b = 0; b < nBars; ++b) { int n = 0; for (int i = 1; i < 16; i += 2) if (r.drums[b].hat[(size_t) i] > 0) ++n; odd[b] = n / 8.0f; }
+            for (size_t b = 0; b < nBars; ++b)
+            {
+                float sum = 0; int cnt = 0;
+                for (size_t q = b > 0 ? b - 1 : 0; q <= b + 1 && q < nBars; ++q) { sum += odd[q]; ++cnt; }
+                if (cnt == 0 || sum / cnt < 0.625f) continue;
+                for (int i = 0; i < 16; ++i)
+                    if (r.drums[b].hat[(size_t) i] <= 0 && hatCand[b * 16 + (size_t) i].soft)
+                        r.drums[b].hat[(size_t) i] = juce::jmax (0.05f, hatCand[b * 16 + (size_t) i].vel);
+            }
+        }
         // ---- a snare roll --------------------------------------------------------------------------------------
         // The fills were what was missed: four sixteenths of snare at the end of a phrase, on steps the backbeat
         // does not use. Off the backbeat a hit has to jump (4 dB inside 10 ms) and carry the clap's shape, and a
@@ -1066,6 +1097,24 @@ namespace SqRef
         }
         r.swing = swingW > 0 && offEvents > offSlots / 4 ? swingSum / swingW : 0.5;   // needs real off-16th hits to measure
         r.hatDensity = beatsCounted > 0 ? (float) hatHits / (float) beatsCounted : 0.0f;
+        // how many of the gaps between the sixteenths hold a hit of their own. A roll fills a few; a song read at
+        // half its tempo fills most of them, because its sixteenths are this grid's thirty-seconds.
+        {
+            int filled = 0, gaps = 0;
+            for (size_t b = 0; b + 1 < r.bars.size(); ++b)
+            {
+                const double step = (r.bars[b + 1] - r.bars[b]) / 16.0;
+                for (int i = 0; i < 16; ++i)
+                {
+                    const double t = r.bars[b] + (i + 0.5) * step;
+                    const Att a = attack (f.eH, t, 0.030, 0.008);
+                    const bool noise = f.flatPres.empty() || f.flatPres[(size_t) frameOf (t + 0.035)] >= 0.03f;
+                    if (a.riseDb >= 6.0f && dbRel (a.peak, refH) > -22.0f && noise) ++filled;
+                    ++gaps;
+                }
+            }
+            r.hatsBetween = gaps > 0 ? (float) filled / (float) gaps : 0.0f;
+        }
     }
 
     //==========================================================================
@@ -1753,6 +1802,30 @@ namespace SqRef
         estimateChords (f, r);
         refineKeyWithChords (r);
         transcribeDrums (f, r);
+        // ---- a song read at half its tempo ----------------------------------------------------------------------
+        // Nothing in the tempo estimate is wrong about 90 for a 180 BPM drum-and-bass beat - the pulse is there at
+        // both, and the prior leans to the slower. But the transcript is written on sixteenths, and that song's
+        // sixteenths are this grid's thirty-seconds: 197 of its 360 hats fell between the steps and were never
+        // written. The evidence is exactly that. Across fifteen renders a hat-like hit sits in 48 per cent of the
+        // gaps between sixteenths there and in 0 to 6 per cent on every other song under 100 BPM (faster songs
+        // reach 44 per cent from rolls and tails, which is why this is only asked of slow ones). Then the beat is
+        // twice as fast: every beat gains one halfway to the next, and everything that works by the bar is done
+        // again.
+        if (r.bpm > 0 && r.bpm <= 100.0 && r.hatsBetween >= 0.3f && r.beats.size() >= 8)
+        {
+            std::vector<double> b2;
+            for (size_t i = 0; i < r.beats.size(); ++i)
+            {
+                b2.push_back (r.beats[i]);
+                const double half = i + 1 < r.beats.size() ? 0.5 * (r.beats[i + 1] - r.beats[i]) : 0.5 * (r.beats[i] - r.beats[i - 1]);
+                if (r.beats[i] + half < r.seconds) b2.push_back (r.beats[i] + half);
+            }
+            r.beats.swap (b2); r.bpm *= 2.0;
+            findDownbeats (f, r);
+            estimateChords (f, r);
+            refineKeyWithChords (r);
+            transcribeDrums (f, r);
+        }
         restrikeSub (m22, r);    // after the drums: an 808 starts where its kick does
         findSections (f, r);
         countElements (f, r);

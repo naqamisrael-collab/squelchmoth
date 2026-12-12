@@ -199,7 +199,7 @@ static int transcribeOnly (const char* path, const char* outp)
     for (int i = 0; i < n; ++i) { L[(size_t) i] = buf.getSample (0, i); R[(size_t) i] = buf.getNumChannels() > 1 ? buf.getSample (1, i) : buf.getSample (0, i); }
     std::printf ("     === A2M %s ===\n", juce::File (path).getFileName().toRawUTF8());
     auto r = SqRef::analyse (L.data(), R.data(), n, rd->sampleRate);
-    std::printf ("     --- %.1f BPM, %d bars, %d sub notes\n", r.bpm, (int) r.drums.size(), (int) r.sub.size());
+    std::printf ("     --- %.1f BPM, %d bars, %d sub notes, %.2f hat onsets a beat, %.0f %% of the gaps between sixteenths hold a hat\n", r.bpm, (int) r.drums.size(), (int) r.sub.size(), (double) r.hatDensity, 100.0 * r.hatsBetween);
     if (outp != nullptr)
     {
         juce::String ev;
