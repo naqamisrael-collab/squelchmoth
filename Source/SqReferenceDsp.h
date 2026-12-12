@@ -621,11 +621,41 @@ namespace SqRef
         // hit count still exact, 5 lets the veto take two real snares that sit over a kick, and by 12 the kick
         // click comes back as a clap.
         constexpr float kickVetoDb = 8.0f;
+        float refC = 1e-12f; { std::vector<float> t2 (f.eC); if (! t2.empty()) refC = juce::jmax (1e-12f, detail::percentile (t2, 0.995f)); }
         auto backbeatDb = [&] (double t)
         {
             const float lo = riseDbOf (f.eLo.empty() ? f.eK : f.eLo, t);
-            return f.eLo.empty() ? riseDbOf (f.eC, t) - juce::jmax (0.0f, lo)
-                                 : (lo >= kickVetoDb ? -99.0f : riseDbOf (f.eC, t));
+            if (f.eLo.empty()) return riseDbOf (f.eC, t) - juce::jmax (0.0f, lo);
+            if (lo < kickVetoDb) return riseDbOf (f.eC, t);
+            // ...and a clap that lands ON a kick is still a clap. The veto took every one of them: house, afro-house
+            // and speed garage put the clap on the kick's beat, and a third set of unseen renders heard 11 of 34 and
+            // 14 of 34. A kick's click and a clap differ where the clap's shape test already looks: 8 to 20 ms
+            // after its peak the clap band is still within 3 dB of it, and what is there at 35 ms is noise. Then the
+            // rise is the clap's and stands. Across thirty-seven renders: 65 snares for 11 false (at the looser
+            // -4.6 dB the shape test uses elsewhere: 73 for 24).
+            {
+                const Att ac = attack (f.eC, t, 0.030, 0.010);
+                if (ac.shoulderDb > -3.0f && ! f.flatPres.empty() && f.flatPres[(size_t) frameOf (t + 0.035)] >= 0.4f) return riseDbOf (f.eC, t);
+            }
+            // ...but the low band rises under a FAT snare too, with no kick anywhere near: its own body reaches
+            // down here. On twelve renders the Listener had not seen, the soft styles lost most of their snares to
+            // this veto (cloud-rap 7 of 28 heard, trap-soul 24 of 51). What tells a kick's low end from a snare's
+            // is the measure the kick-under-a-snare rule already uses: the strike per low bin over the presence
+            // band's level per bin - 37 to 49 dB at a kick, 1 to 18 for a snare's own bottom. Under 28 dB the rise
+            // is the snare's, and there is nothing to veto.
+            float pk = 0;
+            if (struckDb (t, &pk) > -98.0f && ! f.ePresF.empty())
+            {
+                const int n = (int) f.ePresF.size(), c = (int) std::lround (t * fr);
+                const float over = 10.0f * std::log10 ((pk * pk / 3.0f + 1e-20f) / (f.ePresF[(size_t) juce::jlimit (0, n - 1, c + 3)] + 1e-20f));
+                // (and only where the clap band was sounding at all beforehand - above 60 dB under its loud moments.
+                // Out of digital silence every band "rises" 140 dB, and four bars of that at the head of a file
+                // dragged the backbeat's local median past the first real clap.)
+                double bef = 0; int nb = 0;
+                for (int q = juce::jlimit (0, (int) f.eC.size() - 1, (int) ((t - 0.030) * fr)); q <= juce::jlimit (0, (int) f.eC.size() - 1, (int) ((t - 0.008) * fr)); ++q) { bef += f.eC[(size_t) q]; ++nb; }
+                if (over < 28.0f && nb > 0 && bef / nb >= refC * 1e-6f) return riseDbOf (f.eC, t);
+            }
+            return -99.0f;
         };
         auto refOf = [&] (const std::vector<float>& e) { if (e.empty()) return 1e-9f; std::vector<float> t2 (e); return juce::jmax (1e-12f, detail::percentile (t2, 0.995f)); };
         const float refK = refOf (f.eK), refS = refOf (f.eS), refH = refOf (f.eH);
@@ -714,7 +744,7 @@ namespace SqRef
             std::printf ("   threshold %.1f  floor %.1f\n", backT, backFloor);
         }
         auto vel = [&] (float pk, float ref) { return juce::jlimit (0.1f, 1.0f, 1.0f + dbRel (pk, ref) / 24.0f); };
-        struct HatCand { float level, vel; bool could, soft; };
+        struct HatCand { float level, vel; bool could, soft; float tail; };
         std::vector<HatCand> hatCand;                           // per step, bar after bar: for "a hat between two hats" below
         std::set<size_t> struckKick;                           // steps the strike alone makes a kick: not for the knock pass to undo
         std::vector<float> rollVel;                             // per step, bar after bar: the velocity a roll hit would get, or 0
@@ -809,7 +839,7 @@ namespace SqRef
                 // anything lower adds only false ones.)
                 const bool hatHit = sf.h.riseDb >= 6.0f && dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling;
                 hatCand.push_back ({ dbRel (sf.h.peak, refH), vel (sf.h.peak, refH), sf.h.riseDb >= 2.0f && dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling,
-                                     dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling });
+                                     dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling, dbRel (sf.h.peak, refH) + sf.h.shoulderDb });
                 if (std::getenv ("SQ_HAT_DEBUG") != nullptr)       // t, hit, rise over floor, level, sharp, shoulder, flatness, falling, kick
                     std::printf ("[hh]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.3f\t%d\t%d\t%d\n", r.bars[b] + i * step, (int) hatHit, sf.h.riseDb, dbRel (sf.h.peak, refH), sf.h.sharpDb, sf.h.shoulderDb,
                                  f.flatPres.empty() ? 0.0f : f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)], (int) hatFalling, (int) kickHit, i);
@@ -1094,6 +1124,25 @@ namespace SqRef
                     drop[(size_t) weak] = 1;
                 }
             for (size_t q = 0; q < hit.size(); ++q) if (drop[q]) r.drums[q / 16].kick[q % 16] = 0.0f;
+        }
+        // ---- a kick's click is not a hat -----------------------------------------------------------------------
+        // The largest class of false hat on twenty-seven renders: a kick whose click reaches the hat band, with no
+        // hat written there. It could not be told by how fast it dies - a real hat that lands on a kick is short
+        // too, because the click sets the peak. What differs is what is LEFT: 8 to 20 ms after the peak a hat is
+        // still sounding at the level this song's hats leave, and a click has gone. Against the song's own hats
+        // off the kick (median level plus shoulder), a hat on a kick whose tail is more than 7 dB lower is the
+        // click: 85 false hats for 4 true (6 dB: 95 for 7; 8 dB: 71 for 3).
+        {
+            std::vector<float> own;
+            const size_t nSteps = juce::jmin (hatCand.size(), r.drums.size() * 16);
+            for (size_t k = 0; k < nSteps; ++k) if (r.drums[k / 16].hat[k % 16] > 0 && r.drums[k / 16].kick[k % 16] <= 0) own.push_back (hatCand[k].tail);
+            if (own.size() >= 8)
+            {
+                std::nth_element (own.begin(), own.begin() + (long) own.size() / 2, own.end());
+                const float ref = own[own.size() / 2];
+                for (size_t k = 0; k < nSteps; ++k)
+                    if (r.drums[k / 16].hat[k % 16] > 0 && r.drums[k / 16].kick[k % 16] > 0 && hatCand[k].tail - ref < -7.0f) r.drums[k / 16].hat[k % 16] = 0.0f;
+            }
         }
         r.swing = swingW > 0 && offEvents > offSlots / 4 ? swingSum / swingW : 0.5;   // needs real off-16th hits to measure
         r.hatDensity = beatsCounted > 0 ? (float) hatHits / (float) beatsCounted : 0.0f;

@@ -1,0 +1,8 @@
+record drill-jersey-s21
+bpm 130-145 built 136.00
+half_time no
+snare ........x.......
+hat_rate 16
+kick x..xx.x...xx.x..
+kick x..xx.x..x..xx..
+kick x.xx..x...xx..x.
