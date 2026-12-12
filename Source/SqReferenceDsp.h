@@ -690,6 +690,8 @@ namespace SqRef
             std::printf ("   threshold %.1f  floor %.1f\n", backT, backFloor);
         }
         auto vel = [&] (float pk, float ref) { return juce::jlimit (0.1f, 1.0f, 1.0f + dbRel (pk, ref) / 24.0f); };
+        struct HatCand { float level, vel; bool could; };
+        std::vector<HatCand> hatCand;                           // per step, bar after bar: for "a hat between two hats" below
         std::vector<float> rollVel;                             // per step, bar after bar: the velocity a roll hit would get, or 0
         struct KnockOnly { size_t bar; int step; float knock; };
         std::vector<float> knocks; std::vector<KnockOnly> knockOnly;
@@ -779,6 +781,10 @@ namespace SqRef
                     hatFalling = best > -98.0f && best < -2.0f;
                 }
                 const bool hatHit = sf.h.riseDb >= 6.0f && dbRel (sf.h.peak, refH) > -19.0f && hatNoise && ! hatFalling;
+                hatCand.push_back ({ dbRel (sf.h.peak, refH), vel (sf.h.peak, refH), sf.h.riseDb >= 2.0f && dbRel (sf.h.peak, refH) > -19.0f && hatNoise && ! hatFalling });
+                if (std::getenv ("SQ_HAT_DEBUG") != nullptr)       // t, hit, rise over floor, level, sharp, shoulder, flatness, falling, kick
+                    std::printf ("[hh]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.3f\t%d\t%d\t%d\n", r.bars[b] + i * step, (int) hatHit, sf.h.riseDb, dbRel (sf.h.peak, refH), sf.h.sharpDb, sf.h.shoulderDb,
+                                 f.flatPres.empty() ? 0.0f : f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)], (int) hatFalling, (int) kickHit, i);
                 // A snare JUMPS, and the sharpness test finds it. A CLAP does not: it is three bursts spread over
                 // about 20 ms, so inside the 10 ms sharpness window it climbs rather than jumps, and a muffled one
                 // was being thrown out even when it was the loudest thing in the band - measured, the two claps in
@@ -913,6 +919,21 @@ namespace SqRef
                              feats[b][0].backDb, riseDbOf (f.eLo.empty() ? f.eK : f.eLo, r.bars[b]), backMedB[b][0], backFloorB[b]);
             }
             r.drums.push_back (db);
+        }
+        // ---- a hat between two hats ----------------------------------------------------------------------------
+        // In a run of sixteenths a hat lands on the last one's tail and the band cannot rise 6 dB: it is already
+        // full. Of the hats missed on five renders, 114 of 169 that sat on a step were this, nearly all on the two
+        // records that play hats on every sixteenth - and on those two, EVERY step that rose 2 to 6 dB was a hat,
+        // where on the three sparser records four in five were not. So the neighbours decide: a step between two
+        // heard hats, at least as loud as the quieter of them (within 2 dB), is a hat if it rose at all. 48 hats
+        // gained for 8 false; the margin trades one for the other all the way (6 dB: 72 for 31).
+        {
+            std::vector<char> was (hatCand.size(), 0);
+            for (size_t k = 0; k < hatCand.size(); ++k) was[k] = k / 16 < r.drums.size() && r.drums[k / 16].hat[k % 16] > 0;
+            for (size_t k = 1; k + 1 < hatCand.size(); ++k)
+                if (! was[k] && was[k - 1] && was[k + 1] && hatCand[k].could && k / 16 < r.drums.size()
+                    && hatCand[k].level >= juce::jmin (hatCand[k - 1].level, hatCand[k + 1].level) - 2.0f)
+                    r.drums[k / 16].hat[k % 16] = juce::jmax (0.05f, hatCand[k].vel);
         }
         // ---- a snare roll --------------------------------------------------------------------------------------
         // The fills were what was missed: four sixteenths of snare at the end of a phrase, on steps the backbeat
