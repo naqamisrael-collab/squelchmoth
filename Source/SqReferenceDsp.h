@@ -690,6 +690,7 @@ namespace SqRef
             std::printf ("   threshold %.1f  floor %.1f\n", backT, backFloor);
         }
         auto vel = [&] (float pk, float ref) { return juce::jlimit (0.1f, 1.0f, 1.0f + dbRel (pk, ref) / 24.0f); };
+        std::vector<float> rollVel;                             // per step, bar after bar: the velocity a roll hit would get, or 0
         struct KnockOnly { size_t bar; int step; float knock; };
         std::vector<float> knocks; std::vector<KnockOnly> knockOnly;
         std::vector<std::array<float, 16>> kickKnock;   // how hard each kick's knock was, for the echo pass below
@@ -752,7 +753,32 @@ namespace SqRef
                 // it had (82.5 against 84 per cent). The flatness floor keeps the purest chord attacks out and costs
                 // no hat: 0.03 is below every record's weakest tenth of true hats.
                 const bool hatNoise = f.flatPres.empty() || f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] >= 0.03f;
-                const bool hatHit = sf.h.riseDb >= 6.0f && dbRel (sf.h.peak, refH) > -32.0f && hatNoise;
+                // Two more things a hat is not, both found by scoring against the notes actually played.
+                // A chord: bright enough to rise 6 dB in the hat band, but 14 dB below the song's hats where a real
+                // hat is 7 below at its quietest. The old floor of -32 dB let 47 of them through on one render; -19
+                // costs no true hat on any of five, and -18 to -20 is flat.
+                // A tail: the rise is measured over the band's lowest moment in the 55 ms before, and a ringing open
+                // hat or a clap's tail is noise - it dips and recovers 6 dB all by itself, one step after the hit, 93
+                // times on one render. What a tail cannot do is get louder: the 30 ms after the step against the
+                // 35 ms before reads -1.4 dB (falling) there and +11 at a true hat. The line is -2 dB, because a soft
+                // hat landing on the last one's tail - which is what dense sixteenths are - reads barely level: at
+                // -1 the tails go from 93 to 40 but 25 real hats go with them on a trap render; at -2 it is 93 to 61
+                // for 7; at -3 nothing is gained.
+                bool hatFalling = false;
+                if (! f.eH.empty())
+                {
+                    const int n = (int) f.eH.size(); float best = -99.0f;
+                    for (double dt : { -0.012, -0.006, 0.0, 0.006, 0.012 })     // the grid's slack either side
+                    {
+                        const double t0 = r.bars[b] + i * step + dt;
+                        const int a0 = (int) (t0 * fr), a1 = (int) ((t0 + 0.030) * fr), b0 = (int) ((t0 - 0.041) * fr), b1 = (int) ((t0 - 0.006) * fr);
+                        if (b0 < 0 || a1 >= n) continue;
+                        double sa = 0, sb = 0; for (int q = a0; q <= a1; ++q) sa += f.eH[(size_t) q]; for (int q = b0; q <= b1; ++q) sb += f.eH[(size_t) q];
+                        best = juce::jmax (best, (float) (10.0 * std::log10 ((sa / (a1 - a0 + 1) + 1e-20) / (sb / (b1 - b0 + 1) + 1e-20))));
+                    }
+                    hatFalling = best > -98.0f && best < -2.0f;
+                }
+                const bool hatHit = sf.h.riseDb >= 6.0f && dbRel (sf.h.peak, refH) > -19.0f && hatNoise && ! hatFalling;
                 // A snare JUMPS, and the sharpness test finds it. A CLAP does not: it is three bursts spread over
                 // about 20 ms, so inside the 10 ms sharpness window it climbs rather than jumps, and a muffled one
                 // was being thrown out even when it was the loudest thing in the band - measured, the two claps in
@@ -808,6 +834,9 @@ namespace SqRef
                 // renders - no overlap even event by event, and it costs nothing, because it falls out of the
                 // analysis frames that are already there.
                 if (snareHit && ! f.flatPres.empty() && f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] < 0.15f) snareHit = false;
+                // what a hit in a ROLL looks like, for the pass after the bars: see "a snare roll" below
+                rollVel.push_back (! f.eC.empty() && ! f.flatPres.empty() && sf.s.riseDb >= 6.0f && dbRel (sf.s.peak, refS) >= -9.0f && sf.backDb >= 4.0f
+                                   && f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] >= 0.15f ? juce::jmax (0.05f, vel (sf.s.peak, refS)) : 0.0f);
                 // ---- the kick under a snare ----------------------------------------------------------------------
                 // Both kick tests fail here: the low band is full of 808 and the knock is buried in the snare, which
                 // is why a record with kick and clap together on 2 and 4 kept barely half its kicks. What is left is
@@ -884,6 +913,23 @@ namespace SqRef
                              feats[b][0].backDb, riseDbOf (f.eLo.empty() ? f.eK : f.eLo, r.bars[b]), backMedB[b][0], backFloorB[b]);
             }
             r.drums.push_back (db);
+        }
+        // ---- a snare roll --------------------------------------------------------------------------------------
+        // The fills were what was missed: four sixteenths of snare at the end of a phrase, on steps the backbeat
+        // does not use. Off the backbeat a hit has to jump (4 dB inside 10 ms) and carry the clap's shape, and a
+        // roll does neither - each hit lands on the last one's tail. But a roll is not one hit. Three or more
+        // steps in a row that are each loud in the snare band (within 9 dB of the song's snares), rising, made
+        // of noise, and rising in the clap band with no kick under them: against the notes five renders were
+        // built from that finds 14 of the 24 missed snares that have a step, and writes none that was not played,
+        // at any level floor from -5 to -9 dB. Without the clap-band clause it wrote 6 to 128.
+        for (size_t q = 0; q < rollVel.size();)
+        {
+            if (rollVel[q] <= 0) { ++q; continue; }
+            size_t z = q; while (z + 1 < rollVel.size() && rollVel[z + 1] > 0) ++z;
+            if (z - q + 1 >= 3)
+                for (size_t k = q; k <= z; ++k)
+                    if (k / 16 < r.drums.size() && r.drums[k / 16].snare[k % 16] <= 0) r.drums[k / 16].snare[k % 16] = rollVel[k];
+            q = z + 1;
         }
         // ---- a knock is a kick only next to the song's own kicks -----------------------------------------------
         // 4 dB of knock is what a kick manages under an 808, and it has to stay that low for those songs. But where
