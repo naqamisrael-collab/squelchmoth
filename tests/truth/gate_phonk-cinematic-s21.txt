@@ -1,0 +1,7 @@
+record phonk-cinematic-s21
+bpm 135-145 built 139.00
+half_time yes
+snare ........x.......
+hat_rate 8
+kick x.....x...x.....
+kick x.....x...x..x..
