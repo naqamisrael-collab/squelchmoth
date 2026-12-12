@@ -12,13 +12,14 @@ T=os.environ.get('SQ_RENDER_DIR','renders')      # the renders themselves (not c
 TOL=0.060
 def load_truth(rec):
     ev=collections.defaultdict(list)
-    for l in open(f'{NOTES}/gate_{rec}.notes.tsv'):
+    here=f'{T}/gate_{rec}.notes.tsv'                  # a render kept with its own notes (held-out records) wins
+    for l in open(here if os.path.exists(here) else f'{NOTES}/gate_{rec}.notes.tsv'):
         if l.startswith('#'): continue
         tr,p,s,ln,v=l.rstrip('\n').split('\t'); p=int(p); s=float(s); v=int(v)
         if tr=='Drums':
             k={36:'kick',38:'snare',39:'clap',42:'hat',46:'openhat',37:'rim',49:'crash',56:'perc'}.get(p,'other')
             ev[k].append((s,v))
-        elif tr=='808': ev['sub'].append((s,float(ln),p))
+        elif tr in ('808','Bass'): ev['sub'].append((s,float(ln),p))      # the bass line, whatever the record calls it
     return ev
 def match(truth_t, heard_t):
     truth_t=sorted(truth_t); heard_t=sorted(heard_t); used=[False]*len(heard_t); hit=0
@@ -38,14 +39,17 @@ def render_end(rec):
 def run(rec, end=None):
     end = end or render_end(rec)
     os.makedirs(f'{T}/heard',exist_ok=True); out=f'{T}/heard/{rec}.tsv'
-    env=dict(os.environ, SQ_FIXTURE='zzz', SQ_A2M_WAV=f'{T}/gate_{rec}.wav', SQ_A2M_OUT=out)
+    env=dict(os.environ, SQ_FIXTURE='zzz', SQ_A2M_ONLY='1', SQ_A2M_WAV=f'{T}/gate_{rec}.wav', SQ_A2M_OUT=out)
     subprocess.run(['/tmp/spectra_build/reference_test'],env=env,capture_output=True)
     heard=collections.defaultdict(list)
     for l in open(out):
         k,t,ln,m=l.rstrip('\n').split('\t'); heard[k].append((float(t),float(ln),float(m)))
     tr=load_truth(rec); res={}
     kicks=[t for t,v in tr['kick'] if t<end]
-    snares=sorted(set(round(t,3) for t,v in tr['snare'] if t<end and v>=60))          # ghosts (vel ~38) scored apart
+    # the backbeat is a snare, a clap or both at once: one event. Ghosts (vel ~38) are scored apart.
+    snares=[]
+    for t in sorted([t for t,v in tr['snare'] if t<end and v>=60]+[t for t,v in tr['clap'] if t<end]):
+        if not snares or t-snares[-1]>0.03: snares.append(t)
     ghosts=[t for t,v in tr['snare'] if t<end and v<60]
     hats=[t for t,v in tr['hat'] if t<end]
     subs=[s for s,ln,p in tr['sub'] if s<end]
@@ -69,6 +73,9 @@ def run(rec, end=None):
     return res
 if __name__=='__main__':
     recs=sys.argv[1:] or ['drill-uk','garage-2step','phonk-drift','pluggnb','trap-detroit']
+    if recs==['heldout']:        # every kept render that is not one of the five the thresholds were chosen on
+        import glob
+        recs=sorted(os.path.basename(f)[5:-4] for f in glob.glob(f'{T}/gate_*-s*.wav'))
     tot=collections.defaultdict(lambda:[0,0,0])
     print(f"  {'record':13s} " + "".join(f"{k:>24s}" for k in ('kick','snare','hat','sub (808 onsets)')))
     for r in recs:

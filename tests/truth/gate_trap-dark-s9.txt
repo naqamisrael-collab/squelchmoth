@@ -1,0 +1,8 @@
+record trap-dark-s9
+bpm 130-150 built 142.00
+half_time yes
+snare ........x.......
+hat_rate 16
+kick x.....x...x.....
+kick x.....x..x....x.
+kick x...x.....x..x..

@@ -1,0 +1,8 @@
+record reggaeton-s11
+bpm 88-100 built 100.00
+half_time no
+snare ...x..x....x..x.
+hat_rate 8
+kick x...x...x...x...
+kick x...x...x...x.x.
+kick x...x..xx...x...

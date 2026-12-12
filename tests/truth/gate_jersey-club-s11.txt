@@ -1,0 +1,8 @@
+record jersey-club-s11
+bpm 130-145 built 145.00
+half_time no
+snare ....x.......x...
+hat_rate 8
+kick x..x..x...x..x..
+kick x..x..x...x.x...
+kick x..x..x..x...x..
