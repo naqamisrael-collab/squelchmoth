@@ -715,6 +715,7 @@ namespace SqRef
         auto vel = [&] (float pk, float ref) { return juce::jlimit (0.1f, 1.0f, 1.0f + dbRel (pk, ref) / 24.0f); };
         struct HatCand { float level, vel; bool could; };
         std::vector<HatCand> hatCand;                           // per step, bar after bar: for "a hat between two hats" below
+        std::set<size_t> struckKick;                           // steps the strike alone makes a kick: not for the knock pass to undo
         std::vector<float> rollVel;                             // per step, bar after bar: the velocity a roll hit would get, or 0
         struct KnockOnly { size_t bar; int step; float knock; };
         std::vector<float> knocks; std::vector<KnockOnly> knockOnly;
@@ -862,10 +863,23 @@ namespace SqRef
                 // 0.04 for those chord attacks and 0.31 to 0.53 for every written snare and clap across five real
                 // renders - no overlap even event by event, and it costs nothing, because it falls out of the
                 // analysis frames that are already there.
-                if (snareHit && ! f.flatPres.empty() && f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] < 0.15f) snareHit = false;
+                // 0.15 was chosen on five renders. On ten the Listener had never seen, built from other records, 37 per
+                // cent of the snares it wrote were false - a kick's click with a hat, or a hat alone - and those read
+                // 0.2 where every true snare and clap on all fifteen reads 0.3 to 0.6. At 0.25 no true snare of 486
+                // is lost and 94 of 207 false ones go.
+                if (snareHit && ! f.flatPres.empty() && f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] < 0.25f) snareHit = false;
+                // ...and a snare is as loud as the song's snares. True hits sit within a decibel or two of the band's
+                // reference on every one of the fifteen; the false ones left are 3 to 10 dB under it. Below -4 dB a
+                // hit is not written here (a roll's quieter hits have their own way in, below): 9 true snares of
+                // 486 for 90 more false ones.
+                if (snareHit && dbRel (sf.s.peak, refS) < -4.0f) snareHit = false;
+                if (std::getenv ("SQ_SNARE_DEBUG") != nullptr)      // every step: t, snare, rise, sharp, level, shoulder, clap measure, its local median and floor, clap shoulder, flatness, struck, kick, step
+                    std::printf ("[sn]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.3f\t%.2f\t%d\t%d\n", r.bars[b] + i * step, (int) snareHit, sf.s.riseDb, sf.s.sharpDb, dbRel (sf.s.peak, refS), sf.s.shoulderDb,
+                                 sf.backDb, f.eC.empty() ? 0.0f : backMedB[b][(size_t) i], f.eC.empty() ? 0.0f : backFloorB[b], sf.c.shoulderDb,
+                                 f.flatPres.empty() ? 0.0f : f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)], struckDb (r.bars[b] + i * step), (int) kickHit, i);
                 // what a hit in a ROLL looks like, for the pass after the bars: see "a snare roll" below
                 rollVel.push_back (! f.eC.empty() && ! f.flatPres.empty() && sf.s.riseDb >= 6.0f && dbRel (sf.s.peak, refS) >= -9.0f && sf.backDb >= 4.0f
-                                   && f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] >= 0.15f ? juce::jmax (0.05f, vel (sf.s.peak, refS)) : 0.0f);
+                                   && f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] >= 0.25f ? juce::jmax (0.05f, vel (sf.s.peak, refS)) : 0.0f);
                 // ---- the kick under a snare ----------------------------------------------------------------------
                 // Both kick tests fail here: the low band is full of 808 and the knock is buried in the snare, which
                 // is why a record with kick and clap together on 2 and 4 kept barely half its kicks. What is left is
@@ -883,11 +897,24 @@ namespace SqRef
                 // of knock goes: 27 false kicks, no true one, and none either at 3 and 6. And the low band has to
                 // be there at all: a "kick" 36 to 47 dB under the song's kicks is an intro's chord - no true kick
                 // is below -9, so the floor the first test always had (-22) now holds for every route at -18.
-                if (kickHit)
                 {
                     const double tk = r.bars[b] + i * step;
-                    const float st = struckDb (tk), kn = f.eMidF.empty() ? 99.0f : juce::jmax (riseDbOf (f.eMidF, tk), riseDbOf (f.eMidF, tk - 0.012));
-                    if ((st > -98.0f && st < 2.5f && kn < 5.5f) || dbRel (sf.k.peak, refK) < -18.0f) kickHit = false;
+                    const float st = struckDb (tk), lvl = dbRel (sf.k.peak, refK);
+                    const float kn = f.eMidF.empty() ? 99.0f : juce::jmax (riseDbOf (f.eMidF, tk), riseDbOf (f.eMidF, tk - 0.012));
+                    if (kickHit && ((st > -98.0f && st < 2.5f && kn < 5.5f) || lvl < -18.0f)) kickHit = false;
+                    // Then ten renders the Listener had never been tuned on, from ten other records. Kick recall
+                    // fell to 88 per cent and precision to 88, and the strike was the measurement that held: the
+                    // kicks MISSED there are struck 16 to 21 dB (the low band does not "rise" over a bass that is
+                    // already playing, and a house or afrobeats kick has little knock of its own), and the false
+                    // ones - a hat or a shaker, whose knock reads 17 to 23 dB in those mixes - are struck 3 to 9
+                    // with the low band 6 to 10 dB under the song's kicks. So, both ways: a hit that is barely
+                    // struck (under 6 dB) and quiet down there (5 dB under) is not a kick, and a step that is
+                    // struck 9 dB with the low band within 8 dB of the song's kicks is one, whatever the other
+                    // tests said. Step by step on all fifteen: the five 455 found +33 false to 456 +29; the ten
+                    // 703 +94 to 772 +54. Under a snare the question is asked below instead, with its guard.
+                    if (kickHit && st > -98.0f && st < 6.0f && lvl < -5.0f) kickHit = false;
+                    const bool strike = ! snareHit && st >= 9.0f && lvl >= -8.0f;
+                    if (strike) { kickHit = true; struckKick.insert (b * 16 + (size_t) i); }
                 }
                 bool underSnare = false;
                 if (snareHit && ! kickHit)
@@ -1002,7 +1029,7 @@ namespace SqRef
             std::nth_element (k2.begin(), k2.begin() + (long) (k2.size() * 3 / 4), k2.end());
             const float need = k2[k2.size() * 3 / 4] - 11.0f;
             for (const auto& ko : knockOnly)
-                if (ko.knock < need && ko.bar < r.drums.size() && ! (kickKnock.size() > ko.bar && kickKnock[ko.bar][(size_t) ko.step] < -900.0f))
+                if (ko.knock < need && ko.bar < r.drums.size() && struckKick.count (ko.bar * 16 + (size_t) ko.step) == 0 && ! (kickKnock.size() > ko.bar && kickKnock[ko.bar][(size_t) ko.step] < -900.0f))
                     r.drums[ko.bar].kick[(size_t) ko.step] = 0.0f;
         }
         // ---- one kick, written once ---------------------------------------------------------------------------
@@ -1199,22 +1226,23 @@ namespace SqRef
         }
         if (kicks.size() < 4 || m22.size() < 4096) return;
         if (std::getenv ("SQ_NO_RESTRIKE") != nullptr) return;            // the run tracker alone, for comparison
-        // 27-170 Hz is all that is asked, so: low-pass at 220 Hz (4 poles) and keep every 16th sample - 1378 Hz
-        constexpr int dec = 16; const double sr = analysisRate / dec;
+        // 27-260 Hz and a note's first few harmonics are all that is asked, so: low-pass at 650 Hz (4 poles) and
+        // keep every 8th sample - 2756 Hz
+        constexpr int dec = 8; const double sr = analysisRate / dec;
         std::vector<float> y;
         {
             std::vector<float> lp (m22);
-            juce::IIRFilter a, b; const auto c = juce::IIRCoefficients::makeLowPass (analysisRate, 220.0);
+            juce::IIRFilter a, b; const auto c = juce::IIRCoefficients::makeLowPass (analysisRate, 650.0);
             a.setCoefficients (c); b.setCoefficients (c);
             a.processSamples (lp.data(), (int) lp.size()); b.processSamples (lp.data(), (int) lp.size());
             y.reserve (lp.size() / dec + 1); for (size_t i = 0; i < lp.size(); i += dec) y.push_back (lp[i]);
         }
         const double total = (double) y.size() / sr, pi2 = 2.0 * juce::MathConstants<double>::pi;
         auto m2f = [] (double m) { return 440.0 * std::pow (2.0, (m - 69.0) / 12.0); };
-        struct Peak { double hz, db; };
+        struct Peak { double hz, db, mag; };
         struct Seg { double t0, t1; std::vector<Peak> pk; double rms; };
         // the spectrum of one stretch, Hann-windowed, on a half-hertz grid; its five strongest peaks, strongest first
-        constexpr double fLo = 27.0, fStep = 0.5; constexpr int nF = 287;      // 27 to 170 Hz
+        constexpr double fLo = 27.0, fStep = 0.5; constexpr int nF = 467;      // 27 to 260 Hz
         auto spectrum = [&] (double t0, double t1, double& rmsOut) -> std::vector<Peak>
         {
             const int a = juce::jmax (0, (int) (t0 * sr)), z = juce::jmin ((int) y.size(), (int) (t1 * sr)), n = z - a;
@@ -1234,12 +1262,12 @@ namespace SqRef
             std::vector<int> ix;
             for (int k = 1; k + 1 < nF; ++k) if (mag[(size_t) k] > mag[(size_t) k - 1] && mag[(size_t) k] >= mag[(size_t) k + 1]) ix.push_back (k);
             std::sort (ix.begin(), ix.end(), [&] (int p, int q) { return mag[(size_t) p] > mag[(size_t) q]; });
-            if (ix.size() > 5) ix.resize (5);
+            if (ix.size() > 8) ix.resize (8);
             for (int k : ix)
             {
                 const double l = mag[(size_t) k - 1], c = mag[(size_t) k], rr = mag[(size_t) k + 1], den = l - 2 * c + rr;
                 const double off = std::abs (den) > 1e-20 ? 0.5 * (l - rr) / den : 0.0;
-                out.push_back ({ fLo + (k + juce::jlimit (-0.5, 0.5, off)) * fStep, 20.0 * std::log10 ((c + 1e-20) / (mag[(size_t) ix[0]] + 1e-20)) });
+                out.push_back ({ fLo + (k + juce::jlimit (-0.5, 0.5, off)) * fStep, 20.0 * std::log10 ((c + 1e-20) / (mag[(size_t) ix[0]] + 1e-20)), c });
             }
             return out;
         };
@@ -1257,7 +1285,7 @@ namespace SqRef
         double kickTone = 0;
         {
             std::map<int, int> h; std::vector<std::pair<int, double>> all;
-            for (auto& sg : segs) for (size_t q = 0; q < sg.pk.size() && q < 2; ++q) { const double m = detail::hzToMidi (sg.pk[q].hz); const int bin = (int) std::lround (m * 2); ++h[bin]; all.push_back ({ bin, m }); }
+            for (auto& sg : segs) { int taken = 0; for (size_t q = 0; q < sg.pk.size() && taken < 2; ++q) { if (sg.pk[q].hz > 170.0) continue; ++taken; const double m = detail::hzToMidi (sg.pk[q].hz); const int bin = (int) std::lround (m * 2); ++h[bin]; all.push_back ({ bin, m }); } }
             int best = 0, bestN = 0;
             for (auto& kv : h) { const int n3 = kv.second + (h.count (kv.first - 1) ? h[kv.first - 1] : 0) + (h.count (kv.first + 1) ? h[kv.first + 1] : 0); if (n3 > bestN) { bestN = n3; best = kv.first; } }
             if (bestN * 2 >= (int) segs.size())
@@ -1316,18 +1344,71 @@ namespace SqRef
             }
             return bestF;
         };
+        auto isKick = [&] (double f) { return kickTone > 0 && std::abs (detail::hzToMidi (f) - kickTone) <= 0.9; };
+        // An 808 is the loudest thing down here after the kick: the strongest peak up to 170 Hz that is not the
+        // kick's, if it is within 12 dB of the strongest.
+        auto dominant = [&] (const Seg& sg) -> double
+        {
+            double top = 0; for (auto& pk : sg.pk) if (pk.hz <= 170.0) { top = pk.mag; break; }
+            for (auto& pk : sg.pk)
+                if (pk.hz <= 170.0 && ! isKick (pk.hz)) return 20.0 * std::log10 ((pk.mag + 1e-20) / (top + 1e-20)) >= -12.0 ? pk.hz : 0.0;
+            return 0.0;
+        };
+        int loud = 0, nDom = 0;
+        for (auto& sg : segs) if (sg.rms >= 0.125f * rmsRef) { ++loud; if (dominant (sg) > 0) ++nDom; }
+        const double domShare = loud > 0 ? (double) nDom / loud : 1.0;
         std::vector<SubNote> out;
         for (auto& sg : segs)
         {
             if (sg.rms < 0.125f * rmsRef) continue;
-            double hz = 0;
-            for (auto& pk : sg.pk) if (pk.db >= -12.0 && ! (kickTone > 0 && std::abs (detail::hzToMidi (pk.hz) - kickTone) <= 0.9)) { hz = pk.hz; break; }
+            double hz = dominant (sg);
+            double top = 0; for (auto& pk : sg.pk) if (pk.hz <= 170.0) { top = pk.mag; break; }
+            // A BASS is not. On ten renders the thresholds here had never seen, five play a bass guitar or synth and
+            // not an 808, and it sits 17 to 33 dB under the kick's tone - below the chords' lowest notes as often as
+            // not - so "the strongest other peak" read 4 to 18 per cent of those notes right. What a bass has that
+            // a chord tone does not is a harmonic series under it and being the LOWEST thing sounding: each peak
+            // up to 260 Hz is scored as itself plus its second, third and fourth harmonics, weighted towards the
+            // bottom (100/f), and the best one is the note. Those five records: 9 per cent to 56. Which kind of
+            // song it is is not a fine judgement: a dominant low note is found in 67 to 100 per cent of the notes
+            // of every 808 song and 4 to 26 per cent of every bass song, across fifteen renders. Where there is
+            // an 808 this is not asked at all - a note with no dominant peak there is one sitting on the kick's
+            // own pitch, and scoring peaks would only find a chord.
+            if (hz <= 0 && domShare < 0.45)
+            {
+                const double tA = sg.t0 + juce::jmin (0.03, (sg.t1 - sg.t0) / 3), tB = sg.t1;
+                const int a0 = juce::jmax (0, (int) (tA * sr)), z0 = juce::jmin ((int) y.size(), (int) (tB * sr)), n0 = z0 - a0;
+                auto toneMag = [&] (double f) -> double
+                {
+                    double best = 0;
+                    if (f >= 0.45 * sr || n0 < 40) return best;
+                    for (double k : { 0.985, 1.0, 1.015 })
+                    {
+                        const double om = pi2 * f * k / sr, cr = std::cos (om), ci = std::sin (om);
+                        double pr = 1, pim = 0, re = 0, im = 0;
+                        for (int i = 0; i < n0; ++i)
+                        {
+                            const double w = (0.5 - 0.5 * std::cos (pi2 * i / (n0 - 1))) * y[(size_t) (a0 + i)];
+                            re += w * pr; im += w * pim; const double t = pr * cr - pim * ci; pim = pr * ci + pim * cr; pr = t;
+                        }
+                        best = juce::jmax (best, std::sqrt (re * re + im * im));
+                    }
+                    return best;
+                };
+                double bestS = 0;
+                for (auto& pk : sg.pk)
+                {
+                    if (isKick (pk.hz) || 20.0 * std::log10 ((pk.mag + 1e-20) / (top + 1e-20)) < -45.0) continue;
+                    const double sal = (pk.mag + toneMag (2 * pk.hz) + toneMag (3 * pk.hz) + toneMag (4 * pk.hz)) * (100.0 / pk.hz);
+                    if (sal > bestS) { bestS = sal; hz = pk.hz; }
+                }
+            }
             if (hz <= 0)
             {
                 // nothing here but the kick's tone: either a kick on its own, or a note that sits on that very pitch.
                 // The run tracker is what knows a sustained pitch from a kick's tail, so it decides.
                 if (oldCovers (sg.t0, sg.t1) < 0.3 * (sg.t1 - sg.t0)) continue;
-                hz = sg.pk[0].hz;
+                for (auto& pk : sg.pk) if (pk.hz <= 170.0) { hz = pk.hz; break; }
+                if (hz <= 0) continue;
             }
             const double len = sg.t1 - sg.t0;
             hz = refine (sg.t0 + juce::jmax (0.03, juce::jmin (0.15, len - 0.1)), sg.t1, hz);
@@ -1378,7 +1459,7 @@ namespace SqRef
             else if (o.glide) for (auto& n : out) if (o.startSec >= n.startSec && o.startSec < n.startSec + n.lengthSec) { n.glide = true; break; }
         }
         std::sort (out.begin(), out.end(), [] (const SubNote& a, const SubNote& b) { return a.startSec < b.startSec; });
-        if (std::getenv ("SQ_SUB_DEBUG") != nullptr) std::printf ("     [sub] kick tone %.1f, %d notes from %d kicks (%d from the run tracker kept)\n", kickTone, (int) out.size(), (int) kicks.size(), (int) out.size() - (int) segs.size());
+        if (std::getenv ("SQ_SUB_DEBUG") != nullptr) std::printf ("     [sub] dominant low note in %.0f %% of notes; kick tone %.1f, %d notes from %d kicks (%d from the run tracker kept)\n", 100.0 * domShare, kickTone, (int) out.size(), (int) kicks.size(), (int) out.size() - (int) segs.size());
         r.sub.swap (out);
     }
 

@@ -185,8 +185,44 @@ static Song makeSparseSong (double bpm)
     return s;
 }
 
+/** SQ_A2M_ONLY=1 with SQ_A2M_WAV (and SQ_A2M_OUT): analyse that one file, write its transcript and stop - none of
+    the synthetic checks. scripts/score_listener.py runs fifteen renders; with the checks each one cost 20 s. */
+static int transcribeOnly (const char* path, const char* outp)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (juce::File (path)));
+    if (rd == nullptr) { std::printf ("cannot read %s\n", path); return 1; }
+    const int n = (int) rd->lengthInSamples;
+    juce::AudioBuffer<float> buf ((int) rd->numChannels, n);
+    rd->read (&buf, 0, n, 0, true, true);
+    std::vector<float> L ((size_t) n), R ((size_t) n);
+    for (int i = 0; i < n; ++i) { L[(size_t) i] = buf.getSample (0, i); R[(size_t) i] = buf.getNumChannels() > 1 ? buf.getSample (1, i) : buf.getSample (0, i); }
+    std::printf ("     === A2M %s ===\n", juce::File (path).getFileName().toRawUTF8());
+    auto r = SqRef::analyse (L.data(), R.data(), n, rd->sampleRate);
+    std::printf ("     --- %.1f BPM, %d bars, %d sub notes\n", r.bpm, (int) r.drums.size(), (int) r.sub.size());
+    if (outp != nullptr)
+    {
+        juce::String ev;
+        for (size_t b = 0; b < r.drums.size() && b + 1 < r.bars.size(); ++b)
+        {
+            const double st = (r.bars[b + 1] - r.bars[b]) / 16.0;
+            for (int i = 0; i < 16; ++i)
+            {
+                const double t = r.bars[b] + i * st;
+                if (r.drums[b].kick[(size_t) i] > 0)  ev << "kick\t" << juce::String (t, 4) << "\t0\t0\n";
+                if (r.drums[b].snare[(size_t) i] > 0) ev << "snare\t" << juce::String (t, 4) << "\t0\t0\n";
+                if (r.drums[b].hat[(size_t) i] > 0)   ev << "hat\t" << juce::String (t, 4) << "\t0\t0\n";
+            }
+        }
+        for (auto& sn : r.sub) ev << "sub\t" << juce::String (sn.startSec, 4) << "\t" << juce::String (sn.lengthSec, 4) << "\t" << juce::String (sn.midi, 1) << "\n";
+        juce::File (outp).replaceWithText (ev);
+    }
+    return 0;
+}
+
 int main()
 {
+    if (std::getenv ("SQ_A2M_ONLY") != nullptr && std::getenv ("SQ_A2M_WAV") != nullptr) return transcribeOnly (std::getenv ("SQ_A2M_WAV"), std::getenv ("SQ_A2M_OUT"));
     std::printf ("== Reference Listener ==\n");
     {
         auto s = makeSong (140.0, 0.5, true);

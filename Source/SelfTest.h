@@ -2586,6 +2586,39 @@ inline int runSelfTest()
 
             // THE GATE: build three records, render the mix, and hear it back with the Listener. What is checked
             // is the record against the measurement, not the record against itself.
+            // keep one render with the notes it was built from (see SQUELCH_TEST_KEEP_RENDERS below)
+            auto keepRender = [&] (const char* keepDir, const juce::String& id, const Atlas::Record* rc, const juce::File& wav, double builtBpm)
+            {
+                juce::File out (keepDir);
+                out.createDirectory();
+                wav.copyFileTo (out.getChildFile ("gate_" + id + ".wav"));
+                juce::String truth;
+                truth << "record " << id << "\n"
+                      << "bpm " << juce::String (rc->card.bpmLo) << "-" << juce::String (rc->card.bpmHi)
+                      << " built " << juce::String (builtBpm, 2) << "\n"
+                      << "half_time " << (rc->card.halfTime ? "yes" : "no") << "\n"
+                      << "snare " << rc->card.snare << "\n"
+                      << "hat_rate " << juce::String (rc->card.hatRate) << "\n";
+                for (auto* row : rc->card.kicks) truth << "kick " << row << "\n";
+                out.getChildFile ("gate_" + id + ".txt").replaceWithText (truth);
+                // ...and every note that was actually rendered, in seconds. The rows above are what the record's
+                // card says, and they are not what was played: the arranger picks a kick row at random, plays ghost
+                // notes and fills, and strikes the 808 on its own plan. Scoring the Listener against the card
+                // called real kicks false and could not score the bass at all.
+                juce::String notes;
+                notes << "# track\tpitch\tstart_sec\tlength_sec\tvelocity\n";
+                for (auto* tr : te::getAudioTracks (*session->edit))
+                    for (auto* c : tr->getClips())
+                        if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                            for (auto* n : mc->getSequence().getNotes())
+                            {
+                                if (n->isMute()) continue;
+                                const auto rg = n->getEditTimeRange (*mc);
+                                notes << tr->getName() << "\t" << n->getNoteNumber() << "\t" << juce::String (rg.getStart().inSeconds(), 4)
+                                      << "\t" << juce::String (rg.getLength().inSeconds(), 4) << "\t" << n->getVelocity() << "\n";
+                            }
+                out.getChildFile ("gate_" + id + ".notes.tsv").replaceWithText (notes);
+            };
             struct Want { const char* id; };
             static const Want gates[] = { { "drill-uk" }, { "pluggnb" }, { "trap-detroit" }, { "phonk-drift" }, { "garage-2step" } };
             int gatePass = 0; juce::StringArray gateNotes, gatePassed;
@@ -2607,38 +2640,7 @@ inline int runSelfTest()
                 // The Listener's drum reading fails on a full Squelchmoth mix and not on a synthetic one, and until
                 // now the only way to see that failure was a 28-minute self-test. A kept render turns it into a
                 // three-second fixture for tests/reference_test.cpp, with its own ground truth attached.
-                if (auto* keepDir = std::getenv ("SQUELCH_TEST_KEEP_RENDERS"))
-                {
-                    juce::File out (keepDir);
-                    out.createDirectory();
-                    wav.copyFileTo (out.getChildFile ("gate_" + juce::String (g.id) + ".wav"));
-                    juce::String truth;
-                    truth << "record " << juce::String (g.id) << "\n"
-                          << "bpm " << juce::String (rec->card.bpmLo) << "-" << juce::String (rec->card.bpmHi)
-                          << " built " << juce::String (builtBpm, 2) << "\n"
-                          << "half_time " << (rec->card.halfTime ? "yes" : "no") << "\n"
-                          << "snare " << rec->card.snare << "\n"
-                          << "hat_rate " << juce::String (rec->card.hatRate) << "\n";
-                    for (auto* row : rec->card.kicks) truth << "kick " << row << "\n";
-                    out.getChildFile ("gate_" + juce::String (g.id) + ".txt").replaceWithText (truth);
-                    // ...and every note that was actually rendered, in seconds. The rows above are what the record's
-                    // card says, and they are not what was played: the arranger picks a kick row at random, plays ghost
-                    // notes and fills, and strikes the 808 on its own plan. Scoring the Listener against the card
-                    // called real kicks false and could not score the bass at all.
-                    juce::String notes;
-                    notes << "# track\tpitch\tstart_sec\tlength_sec\tvelocity\n";
-                    for (auto* tr : te::getAudioTracks (*session->edit))
-                        for (auto* c : tr->getClips())
-                            if (auto* mc = dynamic_cast<te::MidiClip*> (c))
-                                for (auto* n : mc->getSequence().getNotes())
-                                {
-                                    if (n->isMute()) continue;
-                                    const auto rg = n->getEditTimeRange (*mc);
-                                    notes << tr->getName() << "\t" << n->getNoteNumber() << "\t" << juce::String (rg.getStart().inSeconds(), 4)
-                                          << "\t" << juce::String (rg.getLength().inSeconds(), 4) << "\t" << n->getVelocity() << "\n";
-                                }
-                    out.getChildFile ("gate_" + juce::String (g.id) + ".notes.tsv").replaceWithText (notes);
-                }
+                if (auto* keepDir = std::getenv ("SQUELCH_TEST_KEEP_RENDERS")) keepRender (keepDir, juce::String (g.id), rec, wav, builtBpm);
                 const auto heard = call ("analyze_reference", juce::String (R"({"file":")") + wav.getFullPathName().replace ("\\", "/") + R"("})");
                 const auto hj = juce::JSON::parse (heard.fromFirstOccurrenceOf ("BLUEPRINT JSON:", false, false));
 
@@ -2724,6 +2726,27 @@ inline int runSelfTest()
                                + juce::String (heardHalf ? ", heard as written half-time" : ""));
                 wav.deleteFile();
             }
+            // SQUELCH_TEST_EXTRA_RENDERS=id:seed,id:seed (with SQUELCH_TEST_KEEP_RENDERS): render records the gate
+            // does NOT use, with their notes, and check nothing. Every Listener threshold since 2.8.0 was chosen on
+            // the five gate renders; these are the ones it has never seen, for scripts/score_listener.py.
+            if (auto* extra = std::getenv ("SQUELCH_TEST_EXTRA_RENDERS"))
+                if (auto* keepDir = std::getenv ("SQUELCH_TEST_KEEP_RENDERS"))
+                    for (auto& tok : juce::StringArray::fromTokens (juce::String (extra), ",", ""))
+                    {
+                        const auto id = tok.upToFirstOccurrenceOf (":", false, false).trim();
+                        const int seed = tok.contains (":") ? tok.fromFirstOccurrenceOf (":", false, false).getIntValue() : 11;
+                        auto* rc = Atlas::byId (id);
+                        if (rc == nullptr) continue;
+                        call ("new_session", R"({"name":"Atlas extra )" + id + R"("})");
+                        const auto built = call ("build_beat", R"({"style":")" + id + R"(","seed":)" + juce::String (seed) + "}");
+                        if (! built.contains ("Written: tracks")) continue;
+                        auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_extra_" + id + ".wav");
+                        wav.deleteFile();
+                        call ("bounce", R"({"path":")" + wav.getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":33})");
+                        if (wav.existsAsFile()) keepRender (keepDir, id + "-s" + juce::String (seed), rc, wav, session->edit->tempoSequence.getTempo (0)->getBpm());
+                        wav.deleteFile();
+                    }
+
             // What is asserted is what was MEASURED: drill-uk and pluggnb pass every part of the gate that can be
             // trusted today (tempo at its own written or felt count, kick grammar, sub present, hat density
             // plausible, more than one section).
