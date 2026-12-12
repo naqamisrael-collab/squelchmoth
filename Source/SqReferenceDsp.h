@@ -875,6 +875,20 @@ namespace SqRef
                 // own grid, the weakest such kick reads 10.7 dB and the strongest lone snare 7.0: the line is at 9. A level rise in the same band managed 66 to 88 per cent at 10 to 14 per cent false. Only
                 // asked where a snare was heard - anywhere else the tests above already see the kick, and an 808
                 // note that starts on its own would be written as one.
+                // ---- a kick strikes something ------------------------------------------------------------------
+                // Half the false kicks left had neither of the two things a kick does. Scored against the notes five
+                // renders were built from, a true kick strikes the low band 10 to 26 dB (loBreak) and a false one 1.4
+                // to 3.5; the true kicks that read as unstruck (a second kick a sixteenth after another, inside the
+                // first one's window) all knock 6 dB or more. So a hit with under 2.5 dB of strike AND under 5.5 dB
+                // of knock goes: 27 false kicks, no true one, and none either at 3 and 6. And the low band has to
+                // be there at all: a "kick" 36 to 47 dB under the song's kicks is an intro's chord - no true kick
+                // is below -9, so the floor the first test always had (-22) now holds for every route at -18.
+                if (kickHit)
+                {
+                    const double tk = r.bars[b] + i * step;
+                    const float st = struckDb (tk), kn = f.eMidF.empty() ? 99.0f : juce::jmax (riseDbOf (f.eMidF, tk), riseDbOf (f.eMidF, tk - 0.012));
+                    if ((st > -98.0f && st < 2.5f && kn < 5.5f) || dbRel (sf.k.peak, refK) < -18.0f) kickHit = false;
+                }
                 bool underSnare = false;
                 if (snareHit && ! kickHit)
                 {
@@ -1333,6 +1347,14 @@ namespace SqRef
                 if (bq >= 0) n.midi = (float) bq;
             }
         }
+        // ---- a sixteenth is the note before it, struck again ----
+        // A note under 0.12 s is four to seven cycles long with the kick's tone on top of it and its own pitch
+        // still falling: of the notes found with the wrong pitch on five renders, 41 of 58 were these, read up to
+        // five semitones out. What they are is not in doubt: every one of the 54 written is the pitch of the note
+        // before it, in that octave or another. So it takes that pitch, in the octave nearest its own reading.
+        for (size_t i = 1; i < out.size(); ++i)
+            if (out[i].lengthSec < 0.12 && out[i].startSec - out[i - 1].startSec < 1.0)
+                out[i].midi = out[i - 1].midi + 12.0f * (float) std::lround ((out[i].midi - out[i - 1].midi) / 12.0f);
         // a note lasts until the low end has died away, or the next one starts
         for (size_t i = 0; i < out.size(); ++i)
         {
