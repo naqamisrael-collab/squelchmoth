@@ -360,6 +360,16 @@ namespace SqRef
         for (size_t b = (size_t) best; b < r.beats.size(); b += 4) r.bars.push_back (r.beats[b]);
         // a pickup before the first full bar: extrapolate back
         if (! r.bars.empty() && r.bars.front() > 60.0 / r.bpm * 4 * 0.75) r.bars.insert (r.bars.begin(), r.bars.front() - 240.0 / r.bpm);
+        // ...and the last bar. Bar lines are the downbeats that were tracked, and everything that works bar by bar
+        // goes from one line to the next - so the final bar, which has a start and no line after it, was never
+        // read at all: scored against the notes five renders were built from, the last bar's 13 kicks and its
+        // hats, snares and 808 were simply absent. Its end is one bar on, if the audio is there to hold nine
+        // tenths of it.
+        if (r.bars.size() >= 2 && r.bpm > 0)
+        {
+            const double barLen = r.bars.back() - r.bars[r.bars.size() - 2];
+            if (barLen > 0.2 && r.bars.back() + 0.9 * barLen <= r.seconds) r.bars.push_back (r.bars.back() + barLen);
+        }
     }
 
     //==========================================================================
@@ -587,6 +597,19 @@ namespace SqRef
             double sum = 0; int cnt = 0; for (int i = b0; i <= b1; ++i) { sum += 10.0 * std::log10 ((double) e[(size_t) i] + 1e-20); ++cnt; }
             const double before = cnt ? sum / cnt : -200.0;
             return (float) (10.0 * std::log10 ((double) pk + 1e-20) - before);
+        };
+        // how hard the low band was STRUCK at t: loBreak's peak around t over its own median for the tenth of a
+        // second before, in dB (see computeFrames). -99 when there is not enough before t to say.
+        auto struckDb = [&] (double t, float* peakOut = nullptr) -> float
+        {
+            if (f.loBreak.empty() || t <= 0.15) return -99.0f;
+            const int n = (int) f.loBreak.size(), c = (int) std::lround (t * fr);
+            float pk = 0; for (int q = juce::jmax (0, c - 2); q <= juce::jmin (n - 1, c + 7); ++q) pk = juce::jmax (pk, f.loBreak[(size_t) q]);
+            std::vector<float> was; for (int q = juce::jmax (0, c - 40); q <= juce::jmin (n - 1, c - 5); ++q) was.push_back (f.loBreak[(size_t) q]);
+            if (was.size() < 8) return -99.0f;
+            std::nth_element (was.begin(), was.begin() + (long) was.size() / 2, was.end());
+            if (peakOut != nullptr) *peakOut = pk;
+            return 20.0f * std::log10 ((pk + 1e-12f) / (was[was.size() / 2] + 1e-12f));
         };
         // The kick is VETOED, not subtracted. Subtracting its rise scales one quantity by another and leaves the
         // two overlapping: on five real renders the lowest written step ended up 0.4 dB BELOW the highest step
@@ -853,25 +876,25 @@ namespace SqRef
                 // asked where a snare was heard - anywhere else the tests above already see the kick, and an 808
                 // note that starts on its own would be written as one.
                 bool underSnare = false;
-                if (snareHit && ! kickHit && ! f.loBreak.empty() && r.bars[b] + i * step > 0.15)
+                if (snareHit && ! kickHit)
                 {
-                    const int n = (int) f.loBreak.size(), c = (int) std::lround ((r.bars[b] + i * step) * fr);
-                    float pk = 0; for (int q = juce::jmax (0, c - 2); q <= juce::jmin (n - 1, c + 7); ++q) pk = juce::jmax (pk, f.loBreak[(size_t) q]);
-                    std::vector<float> was; for (int q = juce::jmax (0, c - 40); q <= juce::jmin (n - 1, c - 5); ++q) was.push_back (f.loBreak[(size_t) q]);
-                    if (was.size() >= 8)
+                    float pk = 0; const float brk = struckDb (r.bars[b] + i * step, &pk);
+                    if (brk > -98.0f)
                     {
-                        std::nth_element (was.begin(), was.begin() + (long) was.size() / 2, was.end());
-                        const float brk = 20.0f * std::log10 ((pk + 1e-12f) / (was[was.size() / 2] + 1e-12f));
                         // ...and the strike has to be a kick's, not the snare's own bottom end. A snare is noise, and noise
                         // reaches down here too: on a beat with a clean bass under it (nothing to predict but a sine, so any
                         // noise at all is a "break" of 7 to 24 dB) every backbeat was written as a kick as well. A kick
                         // puts far more into the bottom than a snare has anywhere: the strike, per bin, over the presence
                         // band's level per bin reads 37 to 49 dB at a kick under a snare and 1 to 18 for that noise.
+                        const int n = (int) f.loBreak.size(), c = (int) std::lround ((r.bars[b] + i * step) * fr);
                         const float over = 10.0f * std::log10 ((pk * pk / 3.0f + 1e-20f) / (f.ePresF[(size_t) juce::jlimit (0, n - 1, c + 3)] + 1e-20f));
                         if (std::getenv ("SQ_KICK_DEBUG") != nullptr) std::printf ("[ks]\t%.4f\t%.2f\t%.2f\n", r.bars[b] + i * step, brk, over);
                         if (brk >= 9.0f && over >= 28.0f) kickHit = underSnare = true;
                     }
                 }
+                if (std::getenv ("SQ_KICK_DEBUG") != nullptr)       // every step: t, kick, snare, low rise, sharp, level, knock, struck
+                    std::printf ("[ka]\t%.4f\t%d\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%d\n", r.bars[b] + i * step, (int) kickHit, (int) snareHit, sf.k.riseDb, sf.k.sharpDb, dbRel (sf.k.peak, refK),
+                                 f.eMidF.empty() ? 0.0f : juce::jmax (riseDbOf (f.eMidF, r.bars[b] + i * step), riseDbOf (f.eMidF, r.bars[b] + i * step - 0.012)), struckDb (r.bars[b] + i * step), i);
                 if (underSnare && kickKnock.size() > b) kickKnock[b][(size_t) i] = -1000.0f;   // not for the echo pass: its knock is the snare's
                 db.kick[(size_t) i] = kickHit ? vel (sf.k.peak, refK) : 0.0f;
                 db.snare[(size_t) i] = snareHit ? vel (sf.s.peak, refS) : 0.0f;
@@ -985,8 +1008,18 @@ namespace SqRef
             for (size_t q = 0; q + 1 < hit.size(); ++q)
                 if (hit[q] && hit[q + 1] && str[q] > -900.0f && str[q + 1] > -900.0f)
                 {
-                    if (str[q] - str[q + 1] > 3.0f) drop[q + 1] = 1;
-                    else if (str[q + 1] - str[q] > 3.0f) drop[q] = 1;
+                    const int weak = str[q] - str[q + 1] > 3.0f ? (int) q + 1 : str[q + 1] - str[q] > 3.0f ? (int) q : -1;
+                    if (weak < 0) continue;
+                    auto timeOf = [&] (size_t k) { const size_t bb = k / 16; return r.bars[bb] + (double) (k % 16) * (r.bars[bb + 1] - r.bars[bb]) / 16.0; };
+                    const size_t strong = (size_t) weak == q ? q + 1 : q;
+                    if (std::getenv ("SQ_KICK_DEBUG") != nullptr)
+                        std::printf ("[ec]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\n", timeOf ((size_t) weak), (size_t) weak > strong ? 1 : 0, str[(size_t) weak], str[strong], struckDb (timeOf ((size_t) weak)), struckDb (timeOf (strong)));
+                    // ...unless the low band was struck there too. The weaker knock of two REAL kicks was going with the
+                    // echoes (11 of the 70 dropped on five renders), and what an echo has not got is a strike of its own
+                    // underneath: 1.4 dB at an echo (4.6 at the top tenth) against 10.3 at a real second kick. At 7 dB
+                    // nine of the eleven stay and one echo of 59 comes back; 6 to 8 is the same.
+                    if (struckDb (timeOf ((size_t) weak)) >= 7.0f) continue;
+                    drop[(size_t) weak] = 1;
                 }
             for (size_t q = 0; q < hit.size(); ++q) if (drop[q]) r.drums[q / 16].kick[q % 16] = 0.0f;
         }
