@@ -199,6 +199,40 @@ int main (int argc, char** argv)
         const double pct = 100.0 * std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() / len;
         check (pct < 50.0, "sixteen voices at 48 kHz cost %.1f %% of a core on this machine", pct);
     }
+    // 9. mouth drums and creatures
+    {
+        const double sr = 48000;
+        auto hit = [&] (int which, double held, double total, float tune = 0.0f) {
+            Mouth m; m.prepare (sr, 3); m.tune = tune; m.start (gesture (which), 77); std::vector<float> out; const int chunk = 64; bool up = false;
+            for (int i = 0; i < (int) (total * sr); i += chunk) { if (! up && i >= (int) (held * sr)) { m.stop(); up = true; } m.control ((float) (chunk / sr)); const size_t at = out.size(); out.resize (at + chunk, 0.0f); m.render (out.data() + at, chunk); }
+            return out; };
+        auto onsetMs = [&] (const std::vector<float>& x) { float pk = 0; for (float v : x) pk = std::max (pk, std::abs (v)); for (size_t i = 0; i < x.size(); ++i) if (std::abs (x[i]) > 0.05f * pk) return 1000.0 * i / sr; return 1e9; };
+        auto lengthMs = [&] (const std::vector<float>& x) { double pk = 0; for (size_t i = 0; i + 240 < x.size(); i += 240) pk = std::max (pk, rms (x, i, i + 240)); size_t last = 0; for (size_t i = 0; i + 240 < x.size(); i += 240) if (rms (x, i, i + 240) > 0.03 * pk) last = i + 240; return 1000.0 * last / sr; };
+        bool allSound = true; double worstOnset = 0; std::string quiet;
+        for (int k = 0; k < numGestures; ++k)
+        {
+            auto x = hit (k, 0.25, 2.0); float pk = 0; bool fin = true; for (float v : x) { pk = std::max (pk, std::abs (v)); fin = fin && std::isfinite (v); }
+            if (! fin || pk < 0.01f || pk > 1.0f || rms (x, x.size() - 2400, x.size()) > 1e-4) { allSound = false; quiet += gesture (k).name; quiet += ' '; }
+            if (k < 12) worstOnset = std::max (worstOnset, onsetMs (x));          // the struck ones; a hum swells in
+        }
+        check (allSound, "all %d drums and creatures sound, stay finite and end in silence %s", numGestures, quiet.c_str());
+        check (worstOnset < 5.0, "every struck drum reaches a twentieth of its peak within %.2f ms of its note (that is its own attack: nothing is waited for)", worstOnset);
+        const auto kick = hit (0, 0.1, 1.0), snare = hit (3, 0.1, 1.0), hat = hit (6, 0.1, 1.0), ohat = hit (8, 0.1, 1.5), click = hit (9, 0.1, 1.0);
+        const double ck = centroid (kick, (size_t) (0.01 * sr), sr), cs = centroid (snare, (size_t) (0.005 * sr), sr), ch = centroid (hat, 0, sr);
+        check (ck < 500 && cs > 1800 && ch > 4000, "kick, snare and hat sit where they should: centroids %.0f, %.0f and %.0f Hz", ck, cs, ch);
+        check (lengthMs (ohat) > 2.5 * lengthMs (hat) && lengthMs (click) < 60, "the open hat rings %.0f ms, the closed one %.0f ms, the tongue click %.0f ms", lengthMs (ohat), lengthMs (hat), lengthMs (click));
+        const auto hum = hit (14, 0.8, 1.2), humUp = hit (14, 0.8, 1.2, 7.0f);
+        const double h0 = pitchOf (hum, (size_t) (0.3 * sr), (size_t) (0.2 * sr), sr), h7 = pitchOf (humUp, (size_t) (0.3 * sr), (size_t) (0.2 * sr), sr);
+        check (std::abs (1200 * std::log2 (h0 / 110.0)) < 5 && std::abs (1200 * std::log2 (h7 / h0) - 700) < 5, "the hum holds %.1f Hz while the key is down, and Tune +7 moves it %.0f cents", h0, 1200 * std::log2 (h7 / h0));
+        check (lengthMs (hit (13, 1.0, 1.6)) > 900 && lengthMs (hit (13, 0.1, 1.6)) < 400, "the throat bass lasts as long as its key: %.0f ms held a second, %.0f ms tapped", lengthMs (hit (13, 1.0, 1.6)), lengthMs (hit (13, 0.1, 1.6)));
+        const auto bird = hit (16, 0.3, 1.2), monster = hit (23, 0.8, 2.2);
+        check (centroid (bird, (size_t) (0.02 * sr), sr) > 2200 && centroid (monster, (size_t) (0.3 * sr), sr) < centroid (bird, (size_t) (0.02 * sr), sr) / 3.0, "a songbird is high and a monster is low: centroids %.0f and %.0f Hz", centroid (bird, (size_t) (0.02 * sr), sr), centroid (monster, (size_t) (0.3 * sr), sr));
+        auto a = hit (3, 0.1, 0.6), b = hit (3, 0.1, 0.6); bool same = true; for (size_t i = 0; i < a.size(); ++i) same = same && a[i] == b[i];
+        check (same, "the same hit twice is identical to the bit");
+        auto t0 = std::chrono::steady_clock::now(); double len = 0; for (int k = 0; k < 12; ++k) { auto x = hit (13, 3.9, 4.0); len = x.size() / sr; }
+        const double pct = 100.0 * std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() / len;
+        check (pct < 40.0, "twelve mouths at once - the worst case, twelve held throat basses on the longest throat - cost %.1f %% of a core", pct);
+    }
     std::printf ("== %d passed, %d failed ==\n", passed, failed);
     return failed ? 1 : 0;
 }

@@ -34,6 +34,7 @@ presets and full control from Claude.
 | **Larva Bass** | Acid bass: saw / square, diode-style ladder, accent and slide, drive, 16-step sequencer (40 presets) |
 | **Sylph** | A singer made from a modelled throat, mouth and nose: type the words and each note sings the next syllable; size from child to bass, air, effort, breath, fry, late vibrato (50 presets) |
 | **Swarm Choir** | A choir of modelled singers: up to sixteen at once, one to four on a note, six sections, each singer a different size, timing, tuning and vibrato; sings typed words, a chord on one syllable (44 presets) |
+| **Mimic** | Mouth drums and creatures from a modelled mouth: sixteen beatbox sounds on the usual drum notes and eight creatures from C4, tune / decay / level / pan per pad, close-microphone chain, no latency (44 presets) |
 | **Thorn Bass** | Electric bass model: plucked string, pick and pickup position, neck / bridge blend, amp, slap, palm mute, fret noise (40 presets) |
 | **Carapace** | 16-sound drum synth: membrane, metal, noise, wood and tom models plus the classic two-oscillator engine per sound, choke groups (40 presets) |
 | **Live Drum Synth** | Twelve acoustic-leaning kit pieces with pitch, decay, tone, snap and room each, played live from pads (41 presets) |

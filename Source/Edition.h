@@ -23,7 +23,7 @@ namespace Edition
             { "VOCAL",    "Vocal Suite",           "$149",    "$249",    "The whole Voice family: Moth Tune, Moth Tune FX 2, Moth Key, Siren Comp, Siren EQ, Sibyl De-Ess, Hush De-Ess 2, Siren Verb, Mic Closet, Larynx, Exhale, Hive Choir, Double Wing 2, Double Wing ADT, Mutant, Vox Moth, Talk Wing and Clean Room" },
             { "MASTER",   "Mastering Suite",       "$99",     "$149",    "Spectra EQ, Torque Comp, Summit Limiter, Apex Multiband 2, Portcullis Gate, the Apex series, Pulse EQ and Opto Leveler" },
             { "INSTR",    "Instrument Collection", "$99",     "$149",    "Hexwing, Toxin FM, Lantern, Lantern Exo, Pollen, Blossom 2, Thorn Bass, Larva Bass, Sylph, Swarm Choir, Chrysalis 2 and Chrysalis SF" },
-            { "BEAT",     "Beat Lab Expansion",    "$49",     "$79",     "Carapace, Live Drum Synth, Drum Pad Model, Thump Live, Mandible, Mandible Lite, ten more kits and 51 genre loops" },
+            { "BEAT",     "Beat Lab Expansion",    "$49",     "$79",     "Carapace, Live Drum Synth, Drum Pad Model, Thump Live, Mimic, Mandible, Mandible Lite, ten more kits and 51 genre loops" },
             { "CREATIVE", "Creative FX",           "$49",     "$79",     "Time Weaver, Larva Filter, Oil Can Delay, Bucket Brigade, Halo Ring, Twelve Phase and Silk Ladder" },
             { "COLOR",    "Color & Space",         "$179",    "$299",    "Cinder, Wingbeat Echo, Foil Plate, Radiant, Maw, Vellum EQ, Tremor, Orbit Pan, Mirror Shift, Shutter Delay, Shard, Murmuration, Masquerade, Larva Filter 2, Twelve Phase 2, Hive Rack, Atrium Verb, Kiln, Spindle Delay and Fissure Filter" } };
         return p;
@@ -78,7 +78,7 @@ namespace Edition
             { "sqmHexwing", Pack::instruments }, { "sqmToxin", Pack::instruments }, { "sqmLantern", Pack::instruments }, { "sqmLanternExo", Pack::instruments },
             { "sqmPollen", Pack::instruments }, { "sqmBlossom", Pack::instruments }, { "sqmThornBass", Pack::instruments }, { "sqmLarvaBass", Pack::instruments }, { "sqmSylph", Pack::instruments }, { "sqmSwarmChoir", Pack::instruments },
             { "sqmChrysalis2", Pack::instruments }, { "sqmChrysalisSF", Pack::instruments },
-            { "sqmCarapace", Pack::beat }, { "sqmLiveDrumSynth", Pack::beat }, { "sqmDrumPadModel", Pack::beat }, { "sqmThumpLive", Pack::beat },
+            { "sqmMimic", Pack::beat }, { "sqmCarapace", Pack::beat }, { "sqmLiveDrumSynth", Pack::beat }, { "sqmDrumPadModel", Pack::beat }, { "sqmThumpLive", Pack::beat },
             { "sqmMandible", Pack::beat }, { "sqmMandibleLite", Pack::beat },
             { "sqmTimeWeaver", Pack::creative }, { "sqmLarvaFilter", Pack::creative }, { "sqmOilCan", Pack::creative }, { "sqmBBD", Pack::creative },
             { "sqmRing", Pack::creative }, { "sqmPhase12", Pack::creative }, { "sqmLadder", Pack::creative },

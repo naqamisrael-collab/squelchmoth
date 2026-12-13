@@ -56,6 +56,13 @@ namespace SqTract
             const double A = std::pow (10.0, db / 40.0), w = 2.0 * pi * std::min (hz, sr * 0.45) / sr, al = std::sin (w) / (2.0 * q), a0 = 1.0 + al / A;
             b0 = (float) ((1.0 + al * A) / a0); b1 = (float) (-2.0 * std::cos (w) / a0); b2 = (float) ((1.0 - al * A) / a0); a1 = b1; a2 = (float) ((1.0 - al / A) / a0);
         }
+        void lowShelf (double sr, double hz, double db)
+        {
+            const double A = std::pow (10.0, db / 40.0), w = 2.0 * pi * std::min (hz, sr * 0.45) / sr, c = std::cos (w), al = std::sin (w) / 2.0 * std::sqrt (2.0), sq = 2.0 * std::sqrt (A) * al;
+            const double a0 = (A + 1.0) + (A - 1.0) * c + sq;
+            b0 = (float) (A * ((A + 1.0) - (A - 1.0) * c + sq) / a0); b1 = (float) (2.0 * A * ((A - 1.0) - (A + 1.0) * c) / a0); b2 = (float) (A * ((A + 1.0) - (A - 1.0) * c - sq) / a0);
+            a1 = (float) (-2.0 * ((A - 1.0) + (A + 1.0) * c) / a0); a2 = (float) (((A + 1.0) + (A - 1.0) * c - sq) / a0);
+        }
         void highShelf (double sr, double hz, double db)
         {
             const double A = std::pow (10.0, db / 40.0), w = 2.0 * pi * std::min (hz, sr * 0.45) / sr, c = std::cos (w), al = std::sin (w) / 2.0 * std::sqrt (2.0), sq = 2.0 * std::sqrt (A) * al;
@@ -729,6 +736,170 @@ namespace SqTract
                 }
                 const float y = acc / (float) steps * 0.33f;
                 out[i] += y; pk = std::max (pk, std::abs (y));
+            }
+            level = std::max (pk, level * 0.95f);
+        }
+    };
+
+    //==================================================================================================================
+    // Mouth drums and creatures: the same throat, driven by a short script instead of a syllable. A drum is what a
+    // beatboxer does - a closure let go, a hiss, a thump of voice through nearly shut lips - and it sounds at the
+    // moment the note arrives: the mouth starts in its closed position, so there is nothing to wait for.
+    struct Seg
+    {
+        float ms = 50.0f;             // how long (0 with hold = until the key is let go)
+        Shape shape;                  // where the mouth goes
+        float voice = 0.0f;           // voicing 0..1
+        float f0a = 110.0f, f0b = 110.0f;   // pitch at the start and the end of the segment
+        float hissA = 0.0f, hissB = 0.0f, hissHz = 4000.0f;
+        float asp = 0.0f;             // breath noise at the folds
+        float rd = 1.0f;              // 0.3 pressed .. 2.7 breathy
+        float trem = 0.0f;            // amplitude pulses a second (a trill, a croak, a purr)
+        float burst = 0.0f, burstX = 0.97f;   // a closure let go at the start of the segment, and where
+        bool hold = false;            // stay here while the key is down
+    };
+    struct Gesture
+    {
+        const char* name = ""; float cm = 16.5f; int n = 0; Seg s[8]; float rough = 0.0f, fry = 0.0f; int chokeGroup = 0; bool creature = false;
+    };
+
+    inline Shape shapeOf (Ph vowel, float lip = -1.0f, float velum = 0.0f)
+    {
+        const auto& v = vowelShape (vowel); Shape s; s.tongueX = v.tongueX; s.tongueD = v.tongueD; s.mouthD = v.mouthD; s.pharynxD = v.pharynxD; s.lipD = lip >= 0.0f ? lip : v.lipD; s.velum = velum; return s;
+    }
+    inline Shape narrowed (Shape s, float x, float d)   { s.consX = x; s.consD = d; return s; }
+    inline Seg seg (float ms, Shape sh, float voice, float f0a, float f0b, float hissA, float hissB, float hissHz, float burst = 0.0f, float burstX = 0.97f, float rd = 1.0f, float trem = 0.0f, float asp = 0.0f, bool hold = false)
+    {
+        Seg g; g.ms = ms; g.shape = sh; g.voice = voice; g.f0a = f0a; g.f0b = f0b; g.hissA = hissA; g.hissB = hissB; g.hissHz = hissHz; g.burst = burst; g.burstX = burstX; g.rd = rd; g.trem = trem; g.asp = asp; g.hold = hold; return g;
+    }
+
+    constexpr int numDrums = 16, numCreatures = 8, numGestures = numDrums + numCreatures;
+    inline const Gesture& gesture (int i)
+    {
+        static const std::array<Gesture, numGestures> g = []
+        {
+            std::array<Gesture, numGestures> a; int k = 0;
+            auto add = [&] (const char* name, float cm, std::initializer_list<Seg> segs, float rough = 0.0f, float fry = 0.0f, int choke = 0, bool creature = false)
+            {
+                auto& x = a[(size_t) k++]; x.name = name; x.cm = cm; x.rough = rough; x.fry = fry; x.chokeGroup = choke; x.creature = creature; x.n = 0; for (auto& sg : segs) x.s[x.n++] = sg;
+            };
+            const Shape oo = shapeOf (UW), ooShut = shapeOf (UW, 0.0f), aa = shapeOf (AA), ao = shapeOf (AO), ax = shapeOf (AX), ih = shapeOf (IH), ae = shapeOf (AE), ow = shapeOf (OW);
+            const Shape teeth = narrowed (shapeOf (AX), 0.975f, 0.16f), ess = narrowed (shapeOf (IH), 0.88f, 0.12f), esh = narrowed (shapeOf (IH), 0.79f, 0.16f);
+            const Shape tee = narrowed (shapeOf (IH), 0.87f, 0.0f), kay = narrowed (shapeOf (AX), 0.62f, 0.0f);
+            // ---- the kit (notes 36-51) ----
+            add ("Deep Kick", 19.0f,    { seg (0, ooShut, 0, 0, 0, 0, 0, 900, 0, 0.97f), seg (110, shapeOf (UW, 0.45f), 1.0f, 150, 42, 0, 0, 900, 0.9f, 0.97f, 0.6f), seg (40, shapeOf (UW, 0.3f), 0, 42, 40, 0, 0, 900) });
+            add ("Punch Kick", 16.5f,   { seg (0, ooShut, 0, 0, 0, 0, 0, 1200, 0, 0.97f), seg (60, shapeOf (OW, 0.55f), 1.0f, 210, 60, 0, 0, 1200, 1.0f, 0.97f, 0.5f), seg (25, shapeOf (OW, 0.4f), 0, 60, 55, 0, 0, 1200) });
+            add ("Lip Snare", 16.5f,    { seg (0, shapeOf (AX, 0.0f), 0, 0, 0, 0, 0, 1800), seg (130, teeth, 0, 0, 0, 1.0f, 0.0f, 4600, 0.9f, 0.97f) });
+            add ("K Snare", 16.5f,      { seg (0, kay, 0, 0, 0, 0, 0, 2200), seg (150, esh, 0, 0, 0, 0.95f, 0.0f, 3300, 1.0f, 0.62f) });
+            add ("Inward Snare", 15.5f, { seg (0, kay, 0, 0, 0, 0, 0, 2600), seg (60, esh, 0, 0, 0, 0.6f, 1.0f, 3800, 0.8f, 0.62f), seg (170, ess, 0, 0, 0, 1.0f, 0.0f, 5200) });
+            add ("Rimshot", 15.0f,      { seg (0, kay, 0, 0, 0, 0, 0, 2400), seg (28, shapeOf (AX), 0, 0, 0, 0.25f, 0.0f, 2400, 1.2f, 0.62f) });
+            add ("Closed Hat", 15.0f,   { seg (0, tee, 0, 0, 0, 0, 0, 5500), seg (45, ess, 0, 0, 0, 0.9f, 0.0f, 5500, 0.5f, 0.87f) }, 0, 0, 1);
+            add ("Half Hat", 15.0f,     { seg (0, tee, 0, 0, 0, 0, 0, 5500), seg (110, ess, 0, 0, 0, 0.9f, 0.0f, 5300, 0.5f, 0.87f) }, 0, 0, 1);
+            add ("Open Hat", 15.0f,     { seg (0, tee, 0, 0, 0, 0, 0, 5500), seg (60, ess, 0, 0, 0, 0.7f, 0.9f, 5200, 0.5f, 0.87f), seg (260, ess, 0, 0, 0, 0.9f, 0.0f, 5000) }, 0, 0, 1);
+            add ("Tongue Click", 15.0f, { seg (0, narrowed (shapeOf (OW), 0.84f, 0.0f), 0, 0, 0, 0, 0, 2600), seg (22, shapeOf (OW, 0.9f), 0, 0, 0, 0.1f, 0.0f, 2600, 1.4f, 0.84f) });
+            add ("Lip Pop", 16.0f,      { seg (0, shapeOf (AO, 0.0f), 0, 0, 0, 0, 0, 800), seg (30, shapeOf (AO, 1.2f), 0, 0, 0, 0.08f, 0.0f, 800, 1.3f, 0.97f) });
+            add ("Crash", 15.5f,        { seg (0, shapeOf (AX, 0.0f), 0, 0, 0, 0, 0, 3400), seg (120, esh, 0, 0, 0, 1.0f, 0.85f, 3600, 0.8f, 0.97f), seg (650, ess, 0, 0, 0, 0.85f, 0.0f, 4800) });
+            add ("Lip Roll", 17.0f,     { seg (0, shapeOf (AX, 0.5f), 0.9f, 95, 95, 0.1f, 0.1f, 900, 0.5f, 0.97f, 0.8f, 26.0f, 0.0f, true), seg (70, shapeOf (AX, 0.4f), 0, 95, 80, 0, 0, 900) });
+            add ("Throat Bass", 19.5f,  { seg (0, shapeOf (AO, 0.5f), 1.0f, 55, 55, 0, 0, 900, 0.3f, 0.97f, 0.45f, 0.0f, 0.0f, true), seg (90, shapeOf (AO, 0.4f), 0, 55, 50, 0, 0, 900) }, 0.1f, 0.35f);
+            add ("Hum", 17.0f,          { seg (0, shapeOf (AX, 0.0f, 1.0f), 0.9f, 110, 110, 0, 0, 900, 0, 0.97f, 1.2f, 0.0f, 0.0f, true), seg (120, shapeOf (AX, 0.0f, 1.0f), 0, 110, 105, 0, 0, 900) });
+            add ("Siren", 15.0f,        { seg (450, oo, 0.9f, 300, 900, 0, 0, 900, 0, 0.97f, 1.0f), seg (450, oo, 0.9f, 900, 300, 0, 0, 900, 0, 0.97f, 1.0f, 0.0f, 0.0f, true), seg (120, oo, 0, 300, 250, 0, 0, 900) });
+            // ---- creatures (notes 60-67) ----
+            add ("Songbird", 6.0f,      { seg (70, ih, 0.8f, 2400, 3900, 0, 0, 900, 0, 0.97f, 2.6f), seg (40, ih, 0, 3900, 3900, 0, 0, 900), seg (60, ih, 0.8f, 3400, 2600, 0, 0, 900, 0, 0.97f, 2.6f), seg (35, ih, 0, 2600, 2600, 0, 0, 900),
+                                          seg (50, ih, 0.8f, 2800, 4200, 0, 0, 900, 0, 0.97f, 2.6f), seg (30, ih, 0, 4200, 4200, 0, 0, 900), seg (160, ih, 0.8f, 3600, 3000, 0, 0, 900, 0, 0.97f, 2.6f, 30.0f), seg (40, ih, 0, 3000, 3000, 0, 0, 900) }, 0, 0, 0, true);
+            add ("Frog", 7.0f,          { seg (260, shapeOf (AX, 0.6f), 1.0f, 190, 170, 0, 0, 900, 0, 0.97f, 0.6f, 24.0f), seg (120, shapeOf (AX, 0.3f), 0, 170, 170, 0, 0, 900), seg (320, shapeOf (AO, 0.6f), 1.0f, 180, 150, 0, 0, 900, 0, 0.97f, 0.6f, 22.0f), seg (60, ax, 0, 150, 150, 0, 0, 900) }, 0.3f, 0, 0, true);
+            add ("Wolf", 15.0f,         { seg (350, oo, 0.9f, 240, 520, 0, 0, 900, 0, 0.97f, 1.1f), seg (0, ow, 1.0f, 520, 540, 0, 0, 900, 0, 0.97f, 1.0f, 0.0f, 0.0f, true), seg (700, ao, 0.8f, 540, 280, 0, 0, 900, 0, 0.97f, 1.3f), seg (150, ao, 0, 280, 240, 0, 0, 900) }, 0.05f, 0, 0, true);
+            add ("Big Cat", 14.0f,      { seg (250, shapeOf (AA, 1.2f), 1.0f, 110, 85, 0, 0, 900, 0, 0.97f, 0.5f, 28.0f, 0.2f), seg (0, aa, 1.0f, 85, 80, 0, 0, 900, 0, 0.97f, 0.5f, 26.0f, 0.2f, true), seg (450, shapeOf (AA, 1.0f), 0.7f, 80, 60, 0, 0, 900, 0, 0.97f, 0.8f, 22.0f, 0.3f), seg (120, ax, 0, 60, 55, 0, 0, 900) }, 0.9f, 0.4f, 0, true);
+            add ("Owl", 9.0f,           { seg (190, oo, 0.9f, 370, 380, 0, 0, 900, 0, 0.97f, 1.6f), seg (130, oo, 0, 380, 380, 0, 0, 900), seg (120, oo, 0.9f, 380, 380, 0, 0, 900, 0, 0.97f, 1.6f), seg (70, oo, 0, 380, 380, 0, 0, 900), seg (420, oo, 0.9f, 385, 340, 0, 0, 900, 0, 0.97f, 1.6f), seg (100, oo, 0, 340, 330, 0, 0, 900) }, 0, 0, 0, true);
+            add ("Seal", 17.0f,         { seg (230, ae, 1.0f, 230, 180, 0, 0, 900, 0, 0.97f, 0.6f), seg (110, ax, 0, 180, 180, 0, 0, 900), seg (260, ae, 1.0f, 240, 170, 0, 0, 900, 0, 0.97f, 0.6f), seg (90, ax, 0, 170, 160, 0, 0, 900) }, 0.7f, 0.2f, 0, true);
+            add ("Monkey", 9.0f,        { seg (90, oo, 0.9f, 520, 700, 0, 0, 900, 0, 0.97f, 1.0f), seg (50, oo, 0, 700, 700, 0, 0, 900), seg (90, oo, 0.9f, 560, 760, 0, 0, 900, 0, 0.97f, 1.0f), seg (50, oo, 0, 760, 760, 0, 0, 900), seg (240, aa, 1.0f, 800, 620, 0, 0, 900, 0, 0.97f, 0.7f), seg (60, ax, 0, 620, 600, 0, 0, 900) }, 0.15f, 0, 0, true);
+            add ("Monster", 19.5f,      { seg (300, shapeOf (AO, 0.9f), 1.0f, 70, 52, 0, 0, 900, 0, 0.97f, 0.4f, 14.0f, 0.3f), seg (0, aa, 1.0f, 52, 48, 0, 0, 900, 0, 0.97f, 0.4f, 12.0f, 0.3f, true), seg (600, shapeOf (AO, 0.7f), 0.8f, 48, 36, 0, 0, 900, 0, 0.97f, 0.6f, 10.0f, 0.4f), seg (150, ax, 0, 36, 34, 0, 0, 900) }, 1.0f, 0.7f, 0, true);
+            return a;
+        }();
+        return g[(size_t) std::min (numGestures - 1, std::max (0, i))];
+    }
+
+    /** One mouth playing one gesture. */
+    struct Mouth
+    {
+        Tract tract; Glottis glottis; Rng rng; BandPass aspBp, hissBp, hissBp2;
+        double sr = 48000.0; int steps = 2;
+        const Gesture* g = nullptr; int at = 0; float t = 0.0f; bool keyDown = false, finished = true;
+        float tune = 0.0f, decay = 1.0f, air = 0.8f, punch = 1.0f, throat = 0.0f;       // set before start
+        float voiceAmp = 0, hissNow = 0, aspNow = 0, hissLp1 = 0, hissLp2 = 0, hissLpCoef = 0.3f, tremPhase = 0, jitter = 0, level = 0; bool weak = false;
+        float voiceT = 0, hissT = 0, aspT = 0, f0 = 110, trem = 0; double jitterMul = 1.0;
+
+        void prepare (double rate, uint32_t seed)   { sr = rate; steps = rate < 80000.0 ? 2 : 1; rng.seed (seed); finished = true; g = nullptr; aspBp.set (rate * steps, 1100.0, 0.6); }
+        float segLength (const Seg& sg, int index) const   { return sg.ms * 0.001f * (index > 0 ? decay : 1.0f); }
+        void enter (int index)
+        {
+            at = index; t = 0.0f;
+            if (g == nullptr || at >= g->n) { finished = true; return; }
+            const Seg& sg = g->s[at];
+            if (sg.burst > 0.0f)
+            {
+                tract.burstAt = std::min (tract.n - 2, std::max (2, (int) std::lround (sg.burstX * tract.n)));
+                tract.burst = sg.burst * punch * (0.4f + 0.6f * air) * 0.6f; tract.burstDecay = (float) std::exp (-1.0 / (0.008 * tract.rate));
+            }
+            const float hz = sg.hissHz * std::pow (2.0f, tune / 12.0f);
+            hissBp.set (tract.rate, hz, 1.4); hissBp2.set (tract.rate, hz, 1.4); hissLpCoef = 1.0f - (float) std::exp (-2.0 * pi * std::min (9000.0, hz * 1.5) / tract.rate);
+            glottis.setRd (sg.rd);
+        }
+        void start (const Gesture& gest, uint32_t seed)
+        {
+            g = &gest; rng.seed (seed); keyDown = true; finished = false;
+            tract.configure (sr * steps, std::min (26.0f, std::max (5.9f, gest.cm + throat)));
+            tract.setShape (gest.s[0].shape); tract.reset();                     // already in position: nothing to wait for
+            glottis.phase = 0; voiceAmp = hissNow = aspNow = 0; hissLp1 = hissLp2 = 0; tremPhase = 0; jitter = 0; weak = false; jitterMul = 1.0; aspBp.reset(); hissBp.reset(); hissBp2.reset();
+            enter (0);
+        }
+        void stop()   { keyDown = false; }
+        /** Cut short (a closed hat on an open one): let the sound fall away in a few milliseconds. */
+        void choke()  { if (g != nullptr && ! finished) { keyDown = false; at = g->n; voiceT = hissT = aspT = 0; } }
+
+        void control (float dt)
+        {
+            if (g == nullptr || finished) return;
+            if (at >= g->n)
+            {
+                voiceT = hissT = aspT = 0;
+                if (voiceAmp < 0.001f && hissNow < 0.001f && aspNow < 0.001f && tract.burst < 0.001f) finished = true;
+                return;
+            }
+            const Seg& sg = g->s[at]; const float len = segLength (sg, at);
+            t += dt;
+            const float u = len > 0.0f ? std::min (1.0f, t / len) : 0.0f;
+            voiceT = sg.voice; hissT = sg.hissA + (sg.hissB - sg.hissA) * u; aspT = sg.asp; trem = sg.trem;
+            f0 = (sg.f0a + (sg.f0b - sg.f0a) * u) * std::pow (2.0f, tune / 12.0f);
+            tract.setShape (sg.shape);
+            const float a = 1.0f - (float) std::exp (-dt / 0.006f);
+            tract.articulate (a, a);
+            const bool done = sg.hold ? (! keyDown && t >= 0.03f) : t >= len;       // a held sound lasts while the key is down (30 ms at least)
+            if (done) enter (at + 1);
+        }
+        void render (float* out, int n)
+        {
+            if (g == nullptr || finished) return;
+            const float fast = 1.0f - (float) std::exp (-1.0 / (0.003 * tract.rate)), dtT = 1.0f / (float) tract.rate; float pk = 0.0f;
+            const bool hissing = hissT > 0.0f || hissNow > 1.0e-4f || tract.burst > 1.0e-4f || std::abs (hissLp2) > 1.0e-6f;     // a hum has no hiss to filter
+            for (int i = 0; i < n; ++i)
+            {
+                float acc = 0.0f;
+                for (int s = 0; s < steps; ++s)
+                {
+                    glottis.phase += (double) f0 * jitterMul / tract.rate;
+                    if (glottis.phase >= 1.0) { glottis.phase -= 1.0; jitter = g->rough * 70.0f * rng.next(); jitterMul = std::pow (2.0, jitter / 1200.0); weak = ! weak; }
+                    voiceAmp += (voiceT - voiceAmp) * fast; hissNow += (hissT - hissNow) * fast; aspNow += (aspT - aspNow) * fast;
+                    float pulse = 1.0f;
+                    if (trem > 0.0f) { tremPhase += trem * dtT; if (tremPhase >= 1.0f) tremPhase -= 1.0f; pulse = 0.08f + 0.92f * std::pow (0.5f - 0.5f * (float) std::cos (2.0 * pi * tremPhase), 2.0f); }
+                    const float white = rng.next(), open = glottis.openness (glottis.phase);
+                    const float periodGain = (weak ? 1.0f - 0.75f * g->fry : 1.0f) * (1.0f + 0.07f * g->rough * rng.next());
+                    const float voiced = glottis.value (glottis.phase) * voiceAmp * periodGain * pulse * (0.25f + 0.75f * air);
+                    const float asp = aspBp.process (white) * (aspNow * (0.3f + 0.7f * open) * voiceAmp + 0.05f * voiceAmp) * pulse * air * 1.6f;
+                    if (hissing) { hissLp1 += (hissBp2.process (hissBp.process (white)) - hissLp1) * hissLpCoef; hissLp2 += (hissLp1 - hissLp2) * hissLpCoef; }
+                    tract.noiseGain = hissNow * (0.25f + 0.75f * air) * 0.55f;
+                    acc += tract.step (voiced + asp, hissLp2 * 4.0f);
+                }
+                const float y = acc / (float) steps * 0.33f; out[i] += y; pk = std::max (pk, std::abs (y));
             }
             level = std::max (pk, level * 0.95f);
         }
