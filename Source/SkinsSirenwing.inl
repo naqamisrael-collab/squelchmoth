@@ -1,0 +1,168 @@
+// SkinsSirenwing.inl - Sirenwing's face: the eight stages in the order the voice passes through them (click a stage
+// to open its plug-in, its switch to turn it off, right-click to change what is in it), what Listen measured, what Fit
+// changed and why, and the level in and out in numbers. Included inside PluginSkins.
+
+    struct SirenwingViz : public Viz, private juce::Timer
+    {
+        SirenwingViz (HandleMap& h, te::Plugin& p, juce::Colour c) : Viz (h, p, c), sw (dynamic_cast<SqSirenwingPlugin*> (&p)) { setInterceptsMouseClicks (true, false); startTimerHz (20); }
+        SqSirenwingPlugin* sw; float in = 0, out = 0; int hover = -1, hoverBtn = -1;
+        std::array<juce::Rectangle<float>, 8> tiles, pills;
+        std::array<juce::Rectangle<float>, 3> btns;
+        juce::String note;
+        void timerCallback() override
+        {
+            if (sw == nullptr) return;
+            in = juce::jmax (sw->levelIn.load(), in * 0.85f); out = juce::jmax (sw->levelOut.load(), out * 0.85f);
+            repaint();
+        }
+        void mouseMove (const juce::MouseEvent& e) override
+        {
+            int h = -1, b = -1;
+            for (int i = 0; i < 8; ++i) if (tiles[(size_t) i].contains (e.position)) h = i;
+            for (int i = 0; i < 3; ++i) if (btns[(size_t) i].contains (e.position)) b = i;
+            if (h != hover || b != hoverBtn) { hover = h; hoverBtn = b; repaint(); }
+        }
+        void mouseExit (const juce::MouseEvent&) override { hover = -1; hoverBtn = -1; repaint(); }
+        void stageMenu (int i)
+        {
+            juce::PopupMenu m; const auto ch = SqSirenwingPlugin::stageChoices (i);
+            m.addSectionHeader (SqSirenwingPlugin::stageNames()[i].toUpperCase());
+            for (int k = 0; k < ch.size(); ++k) m.addItem (k + 1, ch[k], true, sw->slotInfo (i).name == ch[k]);
+            m.addSeparator(); m.addItem (99, "Empty");
+            juce::Component::SafePointer<SirenwingViz> safe (this);
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe, i, ch] (int r)
+            {
+                if (safe == nullptr || safe->sw == nullptr || r == 0) return;
+                if (r == 99) safe->sw->setStage (i, "Empty", {}); else safe->sw->setStage (i, ch[r - 1], {});
+                safe->repaint();
+            });
+        }
+        void mouseUp (const juce::MouseEvent& e) override
+        {
+            if (sw == nullptr) return;
+            if (btns[0].contains (e.position) || btns[1].contains (e.position))
+            {
+                SirenListen::Heard h; const auto err = sw->listen (h);
+                if (err.isNotEmpty()) { note = err; repaint(); return; }
+                note = "Heard " + h.file + ", " + juce::String (h.seconds, 1) + " s";
+                if (btns[1].contains (e.position)) { const auto ch = sw->fit (h); note = "Fitted: " + juce::String (ch.size()) + " change" + (ch.size() == 1 ? "" : "s"); }
+                repaint(); return;
+            }
+            if (btns[2].contains (e.position)) { note = sw->undoLast() ? "Brought the last chain back" : "Nothing to bring back"; repaint(); return; }
+            for (int i = 0; i < 8; ++i)
+            {
+                if (! tiles[(size_t) i].contains (e.position)) continue;
+                auto* sp = sw->slotPlugin (i);
+                if (e.mods.isPopupMenu() || sp == nullptr) { stageMenu (i); return; }
+                if (pills[(size_t) i].contains (e.position)) { sw->setStageOn (i, ! sw->stageOn (i)); repaint(); return; }
+                sp->showWindowExplicitly(); return;
+            }
+        }
+        void paint (juce::Graphics& g) override
+        {
+            if (sw == nullptr) return;
+            const auto acc = neon (accent);
+            auto r = getLocalBounds().toFloat().reduced (6.0f);
+            auto read = r.removeFromRight (250.0f); r.removeFromRight (8.0f);
+            auto chain = r.removeFromTop (r.getHeight() * 0.56f); r.removeFromTop (8.0f);
+            ColourBits::panel (g, chain, acc);
+            auto plot = chain.reduced (12.0f, 8.0f);
+            ColourBits::caption (g, plot.removeFromTop (14.0f), "THE CHAIN   voice in > 1 to 8 > out   (click a stage to open it, its switch to turn it off, right-click to change it)");
+            plot.removeFromTop (4.0f);
+            const float gap = 14.0f, tw = (plot.getWidth() - gap * 7.0f) / 8.0f;
+            const auto names = SqSirenwingPlugin::stageNames();
+            for (int i = 0; i < 8; ++i)
+            {
+                auto c = juce::Rectangle<float> (plot.getX() + (tw + gap) * (float) i, plot.getY(), tw, plot.getHeight());
+                tiles[(size_t) i] = c;
+                const auto si = sw->slotInfo (i); const bool full = si.name.isNotEmpty(), on = full && sw->stageOn (i) && si.allowed;
+                if (i < 7)
+                {
+                    const float y = c.getCentreY(), x0 = c.getRight() + 2.0f, x1 = c.getRight() + gap - 2.0f;
+                    g.setColour (acc.withAlpha (0.7f)); g.drawLine (x0, y, x1, y, 1.6f);
+                    juce::Path a; a.addTriangle (x1, y, x1 - 5.0f, y - 4.0f, x1 - 5.0f, y + 4.0f); g.fillPath (a);
+                }
+                const auto fill = ! full ? juce::Colours::white.withAlpha (0.03f) : on ? acc.withAlpha (i == hover ? 0.42f : 0.26f) : juce::Colours::white.withAlpha (0.07f);
+                g.setGradientFill (juce::ColourGradient (fill.brighter (0.25f), c.getX(), c.getY(), fill.darker (0.5f), c.getX(), c.getBottom(), false)); g.fillRoundedRectangle (c, 7.0f);
+                g.setColour (on ? acc : juce::Colours::white.withAlpha (full ? 0.3f : 0.14f)); g.drawRoundedRectangle (c, 7.0f, i == hover ? 2.2f : 1.2f);
+                auto t = c.reduced (7.0f, 7.0f);
+                auto head = t.removeFromTop (30.0f);
+                g.setColour (on ? acc.brighter (0.6f) : juce::Colours::white.withAlpha (0.45f)); g.setFont (Theme::font (20.0f, true));
+                g.drawText (juce::String (i + 1), head.removeFromLeft (20.0f).toNearestInt(), juce::Justification::centredLeft);
+                g.setColour (juce::Colours::white.withAlpha (full ? 0.95f : 0.5f)); g.setFont (Theme::font (11.5f, true));
+                g.drawFittedText (names[i].toUpperCase(), head.toNearestInt(), juce::Justification::centredLeft, 1);
+                auto pill = t.removeFromBottom (20.0f).reduced (4.0f, 0.0f); pills[(size_t) i] = full ? pill.expanded (4.0f, 4.0f) : juce::Rectangle<float>();
+                t.removeFromBottom (4.0f); t.removeFromTop (4.0f);
+                g.setColour (juce::Colours::white.withAlpha (full ? (on ? 0.95f : 0.5f) : 0.3f)); g.setFont (Theme::font (11.0f, true));
+                g.drawFittedText (full ? si.name : juce::String ("empty"), t.removeFromTop (30.0f).toNearestInt(), juce::Justification::centredLeft, 2);
+                g.setFont (Theme::font (9.0f)); g.setColour (juce::Colours::white.withAlpha (on ? 0.7f : 0.4f));
+                if (! si.allowed) g.drawFittedText ("Locked - " + si.lockedBy, t.toNearestInt(), juce::Justification::topLeft, 3);
+                else if (full)
+                {
+                    const auto bankName = si.preset.contains (" | ") ? si.preset.upToLastOccurrenceOf (" | ", false, false) : juce::String();
+                    g.drawFittedText (si.preset.fromLastOccurrenceOf ("| ", false, false), t.removeFromTop (juce::jmin (26.0f, t.getHeight())).toNearestInt(), juce::Justification::topLeft, 3);
+                    if (bankName.isNotEmpty() && t.getHeight() > 12.0f) { g.setColour (juce::Colours::white.withAlpha (0.5f)); g.setFont (Theme::font (8.5f)); g.drawFittedText (bankName, t.toNearestInt(), juce::Justification::topLeft, 2); }
+                }
+                else g.drawFittedText ("click to put a processor here", t.toNearestInt(), juce::Justification::topLeft, 3);
+                if (full)
+                {
+                    g.setColour (on ? acc.withAlpha (0.85f) : juce::Colours::white.withAlpha (0.1f)); g.fillRoundedRectangle (pill, 9.0f);
+                    g.setColour (on ? juce::Colours::black.withAlpha (0.85f) : juce::Colours::white.withAlpha (0.6f)); g.setFont (Theme::font (9.5f, true));
+                    g.drawText (! si.allowed ? "LOCKED" : on ? "ON" : "OFF", pill.toNearestInt(), juce::Justification::centred);
+                }
+            }
+            // what it heard, and what the fit changed
+            auto heardBox = r.removeFromLeft (r.getWidth() * 0.40f); r.removeFromLeft (8.0f);
+            ColourBits::panel (g, heardBox, acc, true); ColourBits::panel (g, r, acc, true);
+            auto hq = heardBox.reduced (12.0f, 8.0f);
+            ColourBits::caption (g, hq.removeFromTop (14.0f), "WHAT IT HEARD" + (sw->lastHeard.ok ? "   " + sw->lastHeard.file : juce::String()));
+            hq.removeFromTop (2.0f);
+            const auto txt = sw->heard.get();
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
+            if (txt.isEmpty()) { g.setColour (juce::Colours::white.withAlpha (0.5f)); g.drawFittedText ("Press LISTEN: it reads the vocal on this track and measures its level, how even it is, how bright it is, the room, hum and ess. It changes nothing.", hq.toNearestInt(), juce::Justification::topLeft, 5); }
+            else { g.setColour (juce::Colours::white.withAlpha (0.88f)); for (auto& ln : juce::StringArray::fromLines (txt)) { if (hq.getHeight() < 13.0f) break; g.drawText (ln, hq.removeFromTop (14.0f).toNearestInt(), juce::Justification::centredLeft); } }
+            auto fq = r.reduced (12.0f, 8.0f);
+            ColourBits::caption (g, fq.removeFromTop (14.0f), "WHAT FIT CHANGED, AND THE NUMBER BEHIND EACH");
+            fq.removeFromTop (2.0f);
+            g.setFont (Theme::font (10.0f));
+            if (sw->lastFit.isEmpty()) { g.setColour (juce::Colours::white.withAlpha (0.5f)); g.drawFittedText ("Press FIT: it listens, then sets the input level, the clean-up, the de-esser, the low cut, the air and the compressor to what it measured - and lists every change here with its reason. UNDO brings the chain back.", fq.toNearestInt(), juce::Justification::topLeft, 5); }
+            else for (auto& ln : sw->lastFit) { if (fq.getHeight() < 13.0f) break; const int lines = ln.length() > 105 ? 2 : 1; g.setColour (juce::Colours::white.withAlpha (0.88f)); g.drawFittedText (ln, fq.removeFromTop (13.0f * (float) lines + 2.0f).toNearestInt(), juce::Justification::topLeft, lines); }
+            // read-out
+            ColourBits::panel (g, read, acc, true);
+            auto q = read.reduced (12.0f, 8.0f);
+            ColourBits::caption (g, q.removeFromTop (14.0f), "STYLE");
+            const auto sn = sw->styleName();
+            g.setColour (juce::Colours::white); g.setFont (Theme::font (15.0f, true));
+            g.drawFittedText (sn.fromLastOccurrenceOf ("| ", false, false), q.removeFromTop (38.0f).toNearestInt(), juce::Justification::centredLeft, 2);
+            ColourBits::line (g, q.removeFromTop (15.0f), sn.contains ("|") ? sn.upToFirstOccurrenceOf (" |", false, false) + (sw->loadedStyleEdited ? "   (fitted)" : "") : juce::String ("Your own chain"));
+            int onCount = 0; for (int i = 0; i < 8; ++i) onCount += sw->stageOn (i) ? 1 : 0;
+            ColourBits::line (g, q.removeFromTop (15.0f), juce::String (onCount) + " of 8 stages on   delay " + juce::String (sw->getLatencySeconds() * 1000.0, 1) + " ms");
+            if (auto* tu = sw->tuner()) ColourBits::line (g, q.removeFromTop (15.0f), "Key  " + SqScales::noteNames()[juce::jlimit (0, 11, tu->keyRoot.get())] + " " + SqTunePlugin::scaleNames()[juce::jlimit (0, SqTunePlugin::scaleNames().size() - 1, tu->scaleIndex.get())]);
+            else ColourBits::line (g, q.removeFromTop (15.0f), "No tuner in this chain");
+            q.removeFromTop (6.0f);
+            auto meter = [&] (const char* lab, float v)
+            {
+                auto row = q.removeFromTop (14.0f); q.removeFromTop (4.0f);
+                const float db = juce::Decibels::gainToDecibels (v, -60.0f);
+                g.setColour (juce::Colours::white.withAlpha (0.6f)); g.setFont (Theme::font (8.5f, true)); g.drawText (lab, row.removeFromLeft (26.0f).toNearestInt(), juce::Justification::centredLeft);
+                g.setColour (juce::Colours::white.withAlpha (0.85f)); g.setFont (Theme::font (9.0f)); g.drawText (db <= -59.5f ? juce::String ("-inf") : juce::String (db, 1) + " dB", row.removeFromRight (52.0f).toNearestInt(), juce::Justification::centredRight);
+                g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (row, 3.0f);
+                g.setColour (db > -1.0f ? juce::Colour (0xffff5a4a) : acc); g.fillRoundedRectangle (row.withWidth (row.getWidth() * juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f)), 3.0f);
+                for (float d : { -48.0f, -36.0f, -24.0f, -12.0f }) { g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRect (row.getX() + row.getWidth() * (d + 60.0f) / 60.0f, row.getY(), 1.0f, row.getHeight()); }
+            };
+            meter ("IN", in); meter ("OUT", out);
+            q.removeFromTop (4.0f);
+            static const char* bl[3] = { "LISTEN", "FIT TO THIS VOICE", "UNDO" };
+            const float bh = juce::jlimit (18.0f, 28.0f, (q.getHeight() - 22.0f) / 3.0f - 4.0f);
+            for (int i = 0; i < 3; ++i)
+            {
+                auto b = q.removeFromTop (bh); q.removeFromTop (4.0f); btns[(size_t) i] = b;
+                const bool live = i != 2 || sw->canUndo();
+                g.setColour (i == 1 ? acc.withAlpha (hoverBtn == i ? 0.95f : 0.75f) : juce::Colours::white.withAlpha (hoverBtn == i && live ? 0.2f : 0.1f)); g.fillRoundedRectangle (b, 6.0f);
+                g.setColour (i == 1 ? juce::Colours::black.withAlpha (0.9f) : juce::Colours::white.withAlpha (live ? 0.9f : 0.35f)); g.setFont (Theme::font (10.5f, true));
+                g.drawText (bl[i], b.toNearestInt(), juce::Justification::centred);
+            }
+            g.setColour (juce::Colours::white.withAlpha (0.6f)); g.setFont (Theme::font (8.5f));
+            g.drawFittedText (note, q.toNearestInt(), juce::Justification::topLeft, 2);
+        }
+    };

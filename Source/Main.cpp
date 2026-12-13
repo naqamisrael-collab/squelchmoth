@@ -317,6 +317,7 @@ public:
         engine->getPluginManager().createBuiltInType<SqVoxMothPlugin>();
         engine->getPluginManager().createBuiltInType<SqTalkWingPlugin>();
         engine->getPluginManager().createBuiltInType<SqCleanRoomPlugin>();
+        engine->getPluginManager().createBuiltInType<SqSirenwingPlugin>();
         engine->getPluginManager().createBuiltInType<SqMothKeyPlugin>();
         engine->getPluginManager().createBuiltInType<SqSirenCompPlugin>();
         engine->getPluginManager().createBuiltInType<SqSirenEqPlugin>();

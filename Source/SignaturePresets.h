@@ -920,6 +920,7 @@ namespace SignaturePresets
 
 #include "SignaturePresets18.inl"
 #include "SignaturePresets181.inl"
+#include "SignaturePresetsSirenwing.inl"
 #include "SignaturePresets181fx.inl"
         { "MIDI Shaper", {
             B ("Unity",           { N ("Semitones", 0) }),

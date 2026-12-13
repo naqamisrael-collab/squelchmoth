@@ -30,6 +30,7 @@
 #include "SqRadiantMaw.h"
 #include "SqVoice111.h"
 #include "SqVoice111g.h"
+#include "SqSirenwing.h"
 #include "SqSpectra.h"
 #include "SqTorque.h"
 #include "SqSummit.h"
@@ -127,6 +128,7 @@ namespace Signature
             { "Vox Moth",         "sqmVoxMoth",      "Pitch & Vocal", "Vocoder: 20 voicings, 4-64 bands, four filter shapes, Stretch and Slide, band shift and level curve, Smear, sibilance and noise, an 8-voice two-oscillator carrier played by MIDI or by the voice through a built-in tuner, or a key input; ring, drive, chorus, X/Y pad", 0xffb6ff3c, "voxmoth" },
             { "Talk Wing",        "sqmTalkWing",     "Pitch & Vocal", "Talk box: a voice on the key input shapes this track's instrument (or the other way round) - formants and level transferred, formant shift, precision, articulation, sibilance, gate, tube colour; with no key the voice drives a built-in buzz", 0xffff9a3c, "talkwing" },
             { "Clean Room",       "sqmCleanRoom",    "Pitch & Vocal", "Vocal cleaner under one knob: hum (50 / 60 Hz found automatically) and buzz, hiss, noise (tracked or learned), room and clicks, artefact guard, residual listen, Studio and Live engines", 0xff7ee8ff, "cleanroom" },
+            { "Sirenwing",        "sqmSirenwing",    "Pitch & Vocal", "The vocal chain in one plug-in: eight stages in mixing order - Clean, Tune, De-Ess, Tone, Dynamics, Colour, Doubles, Space - each one a full Vocal Suite processor you can open, 169 styles that set all eight at once, Listen (measures the take: level, evenness, brightness, room, hum, ess) and Fit (sets the chain to those numbers and lists every change with its reason)", 0xffff7ad9, "sirenwing" },
             { "Moth Tune FX 2",   "sqmTuneFx",       "Pitch & Vocal", "Creative tuning: editable Motion patterns (Hard, Soft or Legato) plus a six-slot X/Y effects rack of 21 modules - Mutate, Duet, Vocode, Talkbox, Octaver, Stutter, EQ, Phaser, Flanger, Auto-Pan, Fuzz and more - each slot with its own trigger", 0xffff2fd6, "mothtunefx2" },
             // ---------------- EQ & filters
             { "Spectra EQ",       "sqmSpectraEq",    "EQ & Filter", "The flagship EQ: 24 bands, ten shapes, cuts to 96 dB/oct and brickwall, analog-matched curves with no top-end cramping, Zero Latency / Natural / Linear phase, per-band Stereo / L / R / Mid / Side, dynamic bands with an external key, live analyser and auto gain", 0xff7c6bff, "spectraeq" },
@@ -397,6 +399,9 @@ namespace Signature
         auto p = edit.getPluginCache().createNewPlugin (e.type, {});
         if (p != nullptr && ! e.presets.empty() && ! e.presets.front().values.empty())
             applyPreset (*p, e.presets.front());
+        // Sirenwing starts as a working chain, not eight empty stages
+        if (p != nullptr && juce::String (e.type) == "sqmSirenwing")
+            for (auto& pr : e.presets) if (juce::String (pr.name) == "Natural | Just Polish") { applyPreset (*p, pr); break; }
         return p;
     }
 }

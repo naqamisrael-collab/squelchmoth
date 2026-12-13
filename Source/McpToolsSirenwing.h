@@ -1,0 +1,149 @@
+// Squelchmoth 2.23 - Claude's `sirenwing` tool. Included inside the McpTools class body (after McpToolsMimic.h).
+
+void registerSirenwingTools()
+{
+    add ("sirenwing",
+         "Sirenwing (Vocal Suite): the whole vocal chain in one plug-in. Eight stages in mixing order - 1 Clean, 2 Tune, 3 De-Ess, 4 Tone, 5 Dynamics, 6 Colour, 7 Doubles, 8 Space - each holding a full "
+         "Vocal Suite processor with one of its presets. Put it on the vocal's audio track. action: add (optional style), get, styles, style, listen, fit, stage, key, set, undo, open.\n"
+         " styles: the 169 styles by bank (optional 'bank' to see one bank with what each style is for). Banks: Melodic Rap, Trap And Street, Drill, Rap No Tune, R&B, Pop, Afrobeats, Latin, "
+         "Dancehall And Reggae, Rock And Emo, Country And Folk, Gospel And Soul, Backing, Ad-Libs And Throws, Effects And Characters, Fix It, Natural. Styles are named for the sound, never for a person: "
+         "when asked for 'the sound of' an artist, pick the style by what that record does (hard tune or none, dry or wet, doubles, dark or bright) and say which style you chose and why.\n"
+         " style: 'style' name - sets all eight stages. The song's key stays on the tuner.\n"
+         " listen: measures the vocal on this track (its longest audio clip, or 'path') and changes nothing: level of the loud lines, peak, loud-to-quiet range, brightness, and - when it finds pitch - noise floor, hum, "
+         "how far the gaps fall, ess share, low end over mids, pops, clipped samples, note range.\n"
+         " fit: listens, then sets Input so loud lines reach -18 dBFS, picks the clean-up for the noise / hum / room it measured, moves the de-esser's range, the low cut, the air and the compressor threshold - "
+         "fixed written rules, and it returns every change with the number that caused it. Run it after choosing the style. undo brings back the chain from before the last style, fit or stage change.\n"
+         " stage: 'stage' (1-8 or its name) with any of on (bool), plugin (any Signature effect; 'Empty' clears it), preset (of that plug-in), params (object: that plug-in's parameter names to values, e.g. "
+         "{\"Retune Speed\": 15} on Tune, {\"Threshold 1\": -22} on Dynamics, {\"Mix\": 18} on Space), open (bool: show that plug-in's window).\n"
+         " key: root ('F#'), scale ('minor'), or detect:true to read the key from the session; session:true also makes it the session key. Applies to the tuner in the chain.\n"
+         " set: input, output (dB), mix (%).",
+         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["add","get","styles","style","preset","listen","fit","stage","key","set","undo","open"]},
+            "style":{"type":"string"},"preset":{"type":"string"},"bank":{"type":"string"},"path":{"type":"string"},"stage":{"type":["string","integer"]},"on":{"type":"boolean"},"plugin":{"type":"string"},
+            "params":{"type":"object"},"open":{"type":"boolean"},"root":{"type":["string","integer"]},"scale":{"type":"string"},"detect":{"type":"boolean"},"session":{"type":"boolean"},
+            "input":{"type":"number"},"output":{"type":"number"},"mix":{"type":"number"}},"required":["action"]})json",
+         [this] (const juce::var& a) -> ToolResult
+         {
+             using P = SqSirenwingPlugin;
+             const auto action0 = str (a, "action").toLowerCase();
+             if (action0 == "styles")
+             {
+                 const auto want = str (a, "bank");
+                 juce::String s; juce::String last; int n = 0;
+                 for (auto& st : SirenStyles::styles())
+                 {
+                     const juce::String cat (st.category), nm = juce::String (st.name).fromFirstOccurrenceOf (" | ", false, false);
+                     if (want.isNotEmpty()) { if (! cat.containsIgnoreCase (want)) continue; s << nm << " - " << st.description << "\n"; ++n; continue; }
+                     if (cat != last) { s << (last.isEmpty() ? "" : "\n") << cat << ": "; last = cat; } else s << ", ";
+                     s << nm; ++n;
+                 }
+                 if (n == 0) return ToolResult::error ("No bank called '" + want + "'");
+                 return ToolResult::ok (s + (want.isEmpty() ? "\n\n" + juce::String (n) + " styles. Ask for one bank to see what each style is for." : juce::String()));
+             }
+             auto describe = [] (P& w) -> juce::var
+             {
+                 juce::var o (new juce::DynamicObject());
+                 set (o, "plugin", "Sirenwing"); set (o, "style", w.styleName()); set (o, "fitted", w.loadedStyleEdited);
+                 juce::Array<juce::var> st; const auto names = P::stageNames();
+                 for (int i = 0; i < P::numStages; ++i)
+                 {
+                     juce::var v (new juce::DynamicObject()); const auto si = w.slotInfo (i);
+                     set (v, "stage", i + 1); set (v, "name", names[i]); set (v, "plugin", si.name.isEmpty() ? juce::String ("(empty)") : si.name);
+                     if (si.name.isNotEmpty()) { set (v, "preset", si.preset); set (v, "on", w.stageOn (i)); if (! si.allowed) set (v, "locked_by", si.lockedBy); }
+                     st.add (v);
+                 }
+                 set (o, "stages", st);
+                 set (o, "input_db", w.bank[P::input]); set (o, "output_db", w.bank[P::output]); set (o, "mix_pct", w.bank[P::mix]);
+                 set (o, "latency_ms", std::round (w.getLatencySeconds() * 10000.0) / 10.0);
+                 if (auto* tu = w.tuner()) set (o, "key", SqScales::noteNames()[juce::jlimit (0, 11, tu->keyRoot.get())] + " " + SqTunePlugin::scaleNames()[juce::jlimit (0, SqTunePlugin::scaleNames().size() - 1, tu->scaleIndex.get())]);
+                 if (w.lastHeard.ok) set (o, "heard", SirenListen::toVar (w.lastHeard));
+                 if (! w.lastFit.isEmpty()) { juce::Array<juce::var> f; for (auto& l : w.lastFit) f.add (l); set (o, "fit_changes", f); }
+                 set (o, "can_undo", w.canUndo());
+                 return o;
+             };
+             return smallTool<P> (a, "Sirenwing", "Sirenwing", describe, [this, &a] (P& w, const juce::String& action) -> ToolResult
+             {
+                 auto stageArg = [&] () -> int
+                 {
+                     const auto v = a["stage"];
+                     if (v.isInt() || v.isDouble()) return (int) v - 1;
+                     const auto s = v.toString().trim(); if (s.isEmpty()) return -1;
+                     if (s.containsOnly ("0123456789")) return s.getIntValue() - 1;
+                     const auto names = P::stageNames();
+                     for (int i = 0; i < names.size(); ++i) if (names[i].equalsIgnoreCase (s) || names[i].removeCharacters ("-").equalsIgnoreCase (s.removeCharacters ("- "))) return i;
+                     if (s.equalsIgnoreCase ("eq")) return P::tone; if (s.startsWithIgnoreCase ("comp")) return P::dynamics; if (s.startsWithIgnoreCase ("reverb") || s.equalsIgnoreCase ("fx")) return P::space;
+                     return -1;
+                 };
+                 if (action == "style")
+                 {
+                     const auto want = has (a, "style") ? str (a, "style") : str (a, "preset");
+                     const int k = P::findStyle (want);
+                     if (k < 0) return ToolResult::error ("No style called '" + want + "'. action styles lists them.");
+                     w.applyStyle (k); return ToolResult::ok ({});
+                 }
+                 if (action == "listen" || action == "fit")
+                 {
+                     SirenListen::Heard h;
+                     const auto e = w.listen (h, has (a, "path") ? juce::File (str (a, "path")) : juce::File());
+                     if (e.isNotEmpty()) return ToolResult::error (e);
+                     if (action == "fit") w.fit (h); else w.lastFit.clear();
+                     return ToolResult::ok ({});
+                 }
+                 if (action == "undo") { if (! w.undoLast()) return ToolResult::error ("Nothing to bring back"); return ToolResult::ok ({}); }
+                 if (action == "set")
+                 {
+                     auto setB = [&] (const char* key, int id) { if (has (a, key)) { auto& p = *w.bank.params[(size_t) id]; p.setParameter (p.getValueRange().clipValue ((float) (double) a[key]), juce::sendNotification); } };
+                     setB ("input", P::input); setB ("output", P::output); setB ("mix", P::mix);
+                     return ToolResult::ok ({});
+                 }
+                 if (action == "key")
+                 {
+                     auto* tu = w.tuner();
+                     if (tu == nullptr) return ToolResult::error ("There is no tuner in this chain. Put Moth Tune in the Tune stage first (action stage, stage 2, plugin 'Moth Tune').");
+                     auto* um = &session.edit->getUndoManager();
+                     if (flag (a, "detect")) { auto k = TuneGraph::detectKey (*session.edit, tu); TuneGraph::applyKey (*session.edit, tu, k); return ToolResult::ok ({}); }
+                     if (has (a, "root")) tu->keyRoot.setValue (pitchClassArg (a["root"]), um);
+                     if (has (a, "scale")) applyTuneSetting (*tu, "scale", a["scale"]);
+                     if (flag (a, "session")) { session.edit->state.setProperty ("sqmKeyRoot", tu->keyRoot.get(), um); session.edit->state.setProperty ("sqmKeyScale", tu->scaleIndex.get(), um); }
+                     return ToolResult::ok ({});
+                 }
+                 if (action == "stage")
+                 {
+                     const int i = stageArg();
+                     if (i < 0 || i >= P::numStages) return ToolResult::error ("stage must be 1-8 or one of " + P::stageNames().joinIntoString (", "));
+                     if (has (a, "plugin"))
+                     {
+                         if (auto e = w.setStage (i, str (a, "plugin"), str (a, "preset")); e.isNotEmpty()) return ToolResult::error (e);
+                     }
+                     else if (has (a, "preset"))
+                     {
+                         const auto si = w.slotInfo (i);
+                         if (si.name.isEmpty()) return ToolResult::error (P::stageNames()[i] + " is empty - give a plugin with the preset");
+                         if (auto e = w.setStage (i, si.name, str (a, "preset")); e.isNotEmpty()) return ToolResult::error (e);
+                         if (w.slotInfo (i).preset.isEmpty()) return ToolResult::error (si.name + " has no preset matching '" + str (a, "preset") + "'");
+                     }
+                     auto* sp = w.slotPlugin (i);
+                     if (has (a, "on")) { if (sp == nullptr) return ToolResult::error (P::stageNames()[i] + " is empty"); w.setStageOn (i, flag (a, "on")); }
+                     if (a["params"].isObject())
+                     {
+                         if (sp == nullptr) return ToolResult::error (P::stageNames()[i] + " is empty");
+                         juce::StringArray bad;
+                         for (auto& pr : a["params"].getDynamicObject()->getProperties())
+                         {
+                             if (auto* tu = dynamic_cast<SqTunePlugin*> (sp); tu != nullptr && P::findParam (*sp, pr.name.toString()) == nullptr)
+                             { if (auto e = applyTuneSetting (*tu, pr.name.toString(), pr.value); e.isNotEmpty()) bad.add (e); continue; }
+                             if (auto* ap = P::findParam (*sp, pr.name.toString())) ap->setParameter (ap->getValueRange().clipValue ((float) (double) pr.value), juce::sendNotification);
+                             else bad.add (pr.name.toString());
+                         }
+                         if (! bad.isEmpty())
+                         {
+                             juce::StringArray have; for (auto ap : sp->getAutomatableParameters()) have.add (ap->getParameterName());
+                             return ToolResult::error ("Not parameters of " + w.slotInfo (i).name + ": " + bad.joinIntoString (", ") + ". It has: " + have.joinIntoString (", "));
+                         }
+                     }
+                     if (flag (a, "open") && sp != nullptr) sp->showWindowExplicitly();
+                     return ToolResult::ok ({});
+                 }
+                 return ToolResult::error ("action must be add, get, styles, style, listen, fit, stage, key, set, undo or open");
+             });
+         });
+}

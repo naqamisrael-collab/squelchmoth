@@ -2472,11 +2472,12 @@ namespace Skins
     #include "SkinsSylph.inl"
     #include "SkinsSwarm.inl"
     #include "SkinsMimic.inl"
+    #include "SkinsSirenwing.inl"
     #include "SkinsFx181.inl"
     #include "SkinsSamplers2.inl"
     #include "SkinsPads.inl"
 
-    enum class Family { eq, filter, tilt, air, sub, dyn, gate, deess, transient, sat, tape, console, vinyl, bits, reverb, delay, ir, lfo, pitch, width, dither, trim, midi, synth, sampler, eight08, blossom, tune, tunefx, apexdyn, apexlim, apexmb, apexsub, aurora, opto, pulse, oilcan, ladder, ring, phase12, bbd, mothsynth2, venom, simmoth, minimoth, thump, dial10, hivepads, hexwing, toxin, lantern, lanternexo, larvabass, sylph, swarmchoir, mimic, thornbass, carapace, livedrum, drumpad, thumplive, timeweaver, larvafilter, triad, chrysalis2, mandible, pollen, cinder, wingbeat, foilplate, radiant, maw, mothkey, sirencomp, sireneq, hushdeess2, vellum, tremor, orbitpan, mirrorshift, shutter, shard, murmuration, masquerade, larva2, phase2, hiverack, sirenverb, miccloset, larynx, exhale, hivechoir, doublewing2, mutant, voxmoth, talkwing, cleanroom, spectra, torque, summit, atrium, apexmb2, sibyl, portcullis, kiln, spindle, fissure, duet, mote, mirrorwing, voltage, voltagePower, voltageTape, voltageConsole, voltageClip, voltageComp, voltageOpto, voltageMu, voltageBrigade, voltageSpring, voltagePlate, voltageBridge, voltageOverdrive, voltageCapture, generic };
+    enum class Family { eq, filter, tilt, air, sub, dyn, gate, deess, transient, sat, tape, console, vinyl, bits, reverb, delay, ir, lfo, pitch, width, dither, trim, midi, synth, sampler, eight08, blossom, tune, tunefx, apexdyn, apexlim, apexmb, apexsub, aurora, opto, pulse, oilcan, ladder, ring, phase12, bbd, mothsynth2, venom, simmoth, minimoth, thump, dial10, hivepads, hexwing, toxin, lantern, lanternexo, larvabass, sylph, swarmchoir, mimic, sirenwing, thornbass, carapace, livedrum, drumpad, thumplive, timeweaver, larvafilter, triad, chrysalis2, mandible, pollen, cinder, wingbeat, foilplate, radiant, maw, mothkey, sirencomp, sireneq, hushdeess2, vellum, tremor, orbitpan, mirrorshift, shutter, shard, murmuration, masquerade, larva2, phase2, hiverack, sirenverb, miccloset, larynx, exhale, hivechoir, doublewing2, mutant, voxmoth, talkwing, cleanroom, spectra, torque, summit, atrium, apexmb2, sibyl, portcullis, kiln, spindle, fissure, duet, mote, mirrorwing, voltage, voltagePower, voltageTape, voltageConsole, voltageClip, voltageComp, voltageOpto, voltageMu, voltageBrigade, voltageSpring, voltagePlate, voltageBridge, voltageOverdrive, voltageCapture, generic };
 
     /** App hooks for buttons that need the rest of Squelchmoth (set by MainComponent). */
     static inline std::function<juce::Array<juce::File> (int kit)> loadKitHook;   // renders / finds a kit's files (needs the Session)
@@ -2896,6 +2897,10 @@ namespace Skins
                                                          G ("COLOUR", { "Classic Spread", "Resonance Path", "Polarity", "Through-Zero", "Analog", "Drive", "Analog Post" }, false, 4),
                                                          G ("RHYTHM", { "Pattern", "Step Length", "Steps", "Groove", "Feel", "Smoothing" }, false, 3),
                                                          G ("ENVELOPE / ADSR", { "Trigger", "Env Attack", "Env Release", "Env Sensitivity", "Key Input", "Attack", "Decay", "Sustain", "Release" }, false, 5) }; }
+        else if (name == "Sirenwing")     { s.family = Family::sirenwing; s.knob = KnobStyle::ring; s.width = 1400; s.height = 760; s.vizH = 490; s.rowSplit = 2; s.row1Share = 0.5f; s.resizable = true;
+                                            s.groups = { G ("STAGES", { "Clean", "Tune", "De-Ess", "Tone", "Dynamics", "Colour", "Doubles", "Space" }, true, 8),
+                                                         G ("CHAIN", { "Style", "Input", "Output", "Mix" }, true, 4) };
+                                            s.hiddenPrefixes = { "Recycle", "Lane Balance", "Macro " }; }
         else if (name == "Hive Rack")     { s.family = Family::hiverack; s.knob = KnobStyle::ring; s.width = 1400; s.height = 880; s.vizH = 300; s.rowSplit = 3; s.row1Share = 0.55f; s.resizable = true;
                                             s.groups = { G ("SLOTS", { "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Slot 6", "Slot 7", "Slot 8" }, true, 4),
                                                          G ("RACK", { "Chain", "Routing", "Open Slot", "Lane Balance", "Input", "Output", "Mix" }, true, 3),
@@ -3705,6 +3710,18 @@ namespace Skins
                 ci ("Analog", SqTremorPlugin::analogNames(), p2p->analog); tb ("Analog Post", p2p->analogPost); tb ("Key Input", p2p->keyOn);
                 for (auto& hs : handleStore) if (hs->name == "Output" || hs->name == "Env Sensitivity") hs->bipolar = true;
             }
+            else if (auto swp = dynamic_cast<SqSirenwingPlugin*> (&plugin))
+            {
+                const auto stages = SqSirenwingPlugin::stageNames();
+                for (int i = 0; i < SqSirenwingPlugin::numStages; ++i)
+                {
+                    juce::StringArray ch { "Empty" }; ch.addArray (SqSirenwingPlugin::stageChoices (i));
+                    add (choice (stages[i], ch, [swp, i, ch] { return juce::jmax (0, ch.indexOf (swp->slotInfo (i).name)); }, [swp, i, ch] (int k) { if (ch[k] != swp->slotInfo (i).name) swp->setStage (i, ch[k], {}); }));
+                }
+                juce::StringArray styleNames { "(custom)" }; for (auto& st : SirenStyles::styles()) styleNames.add (st.name);
+                add (choice ("Style", styleNames, [swp] { return swp->loadedStyle + 1; }, [swp] (int k) { if (k > 0 && k - 1 != swp->loadedStyle) swp->applyStyle (k - 1); }));
+                for (auto& hs : handleStore) if (hs->name == "Output" || hs->name == "Input") hs->bipolar = true;
+            }
             else if (auto hrp = dynamic_cast<SqHiveRackPlugin*> (&plugin))
             {
                 auto um = &plugin.edit.getUndoManager();
@@ -4053,6 +4070,7 @@ namespace Skins
                 case Family::larva2: viz = std::make_unique<Larva2Viz> (handles, plugin, accent); break;
                 case Family::phase2: viz = std::make_unique<Phase2Viz> (handles, plugin, accent); break;
                 case Family::hiverack: viz = std::make_unique<HiveRackViz> (handles, plugin, accent); break;
+                case Family::sirenwing: viz = std::make_unique<SirenwingViz> (handles, plugin, accent); break;
                 case Family::sirenverb: viz = std::make_unique<SirenVerbViz> (handles, plugin, accent); break;
                 case Family::miccloset: viz = std::make_unique<MicClosetViz> (handles, plugin, accent); break;
                 case Family::larynx: viz = std::make_unique<LarynxViz> (handles, plugin, accent); break;
