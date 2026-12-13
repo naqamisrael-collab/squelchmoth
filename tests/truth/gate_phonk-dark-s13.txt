@@ -1,0 +1,7 @@
+record phonk-dark-s13
+bpm 130-145 built 134.00
+half_time yes
+snare ........x.......
+hat_rate 8
+kick x.....x...x.....
+kick x.....x..x....x.

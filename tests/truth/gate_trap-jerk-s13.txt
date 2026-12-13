@@ -1,0 +1,7 @@
+record trap-jerk-s13
+bpm 140-160 built 146.00
+half_time yes
+snare ........x.......
+hat_rate 8
+kick x..x..x...x..x..
+kick x.x...x...x.x...

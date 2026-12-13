@@ -911,6 +911,14 @@ namespace SqRef
                 // clap band barely answering (under 12 dB) and nothing left of it 8 to 20 ms on (shoulder under -7 dB;
                 // a clap over a kick holds -6 or better). No true snare on fifteen renders has all three; 12 false do.
                 if (snareHit && sf.c.shoulderDb < -7.0f && sf.backDb < 12.0f && struckDb (r.bars[b] + i * step) >= 9.0f) snareHit = false;
+                // ...and a kick with a hat on it, on a step where this stretch of the song has no backbeat. Scored on
+                // thirty-seven renders, 120 of the 147 false snares sat on a played kick. They jump in the snare band
+                // exactly as a snare over a kick does (sharp 17 dB against 17.5) - what differs is the step: the clap
+                // measure's local median there reads 9.4 where a true snare over a kick reads 15.5 and 10 at its
+                // weakest twentieth. So: low band struck 9 dB, snare band sharp 12 dB, and the step's local median
+                // under 9 dB - 1 true snare of 1698 written, 37 false. Sharp 12 to 14 and struck 7 to 12 are the same;
+                // the median is the live number (10: 8 true for 51).
+                if (snareHit && ! f.eC.empty() && sf.s.sharpDb > 12.0f && backMedB[b][(size_t) i] < 9.0f && struckDb (r.bars[b] + i * step) >= 9.0f) snareHit = false;
                 if (std::getenv ("SQ_SNARE_DEBUG") != nullptr)      // every step: t, snare, rise, sharp, level, shoulder, clap measure, its local median and floor, clap shoulder, flatness, struck, kick, step
                     std::printf ("[sn]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.3f\t%.2f\t%d\t%d\n", r.bars[b] + i * step, (int) snareHit, sf.s.riseDb, sf.s.sharpDb, dbRel (sf.s.peak, refS), sf.s.shoulderDb,
                                  sf.backDb, f.eC.empty() ? 0.0f : backMedB[b][(size_t) i], f.eC.empty() ? 0.0f : backFloorB[b], sf.c.shoulderDb,
