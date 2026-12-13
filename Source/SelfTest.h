@@ -132,6 +132,7 @@ inline int runSelfTest()
     engine->getPluginManager().createBuiltInType<SqSynth::SqLarvaBassPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqSylphPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqSwarmChoirPlugin>();
+    engine->getPluginManager().createBuiltInType<SqSynth::SqMimicPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqThornBassPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqCarapacePlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqLiveDrumSynthPlugin>();
@@ -3598,6 +3599,47 @@ inline int runSelfTest()
             auto g2 = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sw","action":"get"})"));
             check ((int) g2["syllable_count"] == 8, "Swarm Choir: a Words preset brings its words (" + g2["syllables"].toString() + ")");
             call ("delete_track", R"({"track":"Sw"})");
+        }
+
+        // 1d. Mimic (2.22): mouth drums and creatures. The engine's checks are in tests/tract_test.cpp; these are the
+        //     instrument in the app: the pads, no latency, the hat choke, a pad's own tune, presets, and a repeatable render.
+        {
+            call ("add_track", R"({"kind":"instrument","name":"Mi","instrument":"Mimic"})");
+            auto pl = juce::JSON::parse (call ("instrument", R"({"action":"preset","track":"Mi","list":true})"));
+            auto g0 = juce::JSON::parse (call ("mimic", R"({"track":"Mi","action":"get"})"));
+            check (pl["presets"].size() >= 40 && g0["pads"].size() == 24 && (int) g0["latency_ms"] == 0, "Mimic: " + juce::String (pl["presets"].size()) + " factory presets, " + juce::String (g0["pads"].size()) + " pads, no latency reported");
+            call ("mimic", R"({"track":"Mi","action":"set","params":{"room":0}})");
+            auto loadMi = [] (const juce::File& f, double& sr) { juce::AudioBuffer<float> b; juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f)); if (rd != nullptr) { b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); sr = rd->sampleRate; } return b; };
+            auto play = [&] (const char* name, const juce::String& notes) {
+                call ("create_midi_clip", "{\"track\":\"Mi\",\"length_bars\":1,\"notes\":[" + notes + "]}");
+                auto f = dir.getChildFile (name); call ("bounce", "{\"path\":\"" + f.getFullPathName() + "\",\"tracks\":[\"Mi\"],\"start_bar\":1,\"end_bar\":2,\"bit_depth\":32}");
+                call ("delete_clip", R"({"track":"Mi","clip":1})"); return f; };
+            auto hiShare = [] (const juce::AudioBuffer<float>& b, int from, int n) { double hi = 0, all = 0; float lp = 0; const float* p = b.getReadPointer (0); for (int i = from; i < juce::jmin (b.getNumSamples(), from + n); ++i) { lp += (p[i] - lp) * 0.42f; const float h = p[i] - lp; hi += h * h; all += p[i] * p[i]; } return all > 1e-12 ? hi / all : 0.0; };
+            auto rmsWin = [] (const juce::AudioBuffer<float>& b, double sr, double t0, double t1) { double s = 0; int n = 0; const float* p = b.getReadPointer (0); for (int i = (int) (t0 * sr); i < juce::jmin (b.getNumSamples(), (int) (t1 * sr)); ++i) { s += p[i] * p[i]; ++n; } return juce::Decibels::gainToDecibels ((float) std::sqrt (s / juce::jmax (1, n)), -140.0f); };
+            double sr = 44100.0;
+            auto fk = play ("mimic-kick.wav", R"({"pitch":36,"start_beat":0,"length_beats":0.5})"); auto K = loadMi (fk, sr);
+            auto fh = play ("mimic-hat.wav", R"({"pitch":42,"start_beat":0,"length_beats":0.5})"); auto H = loadMi (fh, sr);
+            float pkK = 0; for (int i = 0; i < K.getNumSamples(); ++i) pkK = juce::jmax (pkK, std::abs (K.getSample (0, i)));
+            int onset = -1; for (int i = 0; i < K.getNumSamples() && onset < 0; ++i) if (std::abs (K.getSample (0, i)) > 0.05f * pkK) onset = i;
+            const double onMs = onset >= 0 ? 1000.0 * onset / sr : 1e9, hk = hiShare (K, 0, (int) (0.15 * sr)), hh = hiShare (H, 0, (int) (0.06 * sr));
+            check (pkK > 0.05f && pkK < 1.0f && onMs < 6.0, "Mimic: the kick is heard " + juce::String (onMs, 2) + " ms after its note (peak " + juce::String (juce::Decibels::gainToDecibels (pkK), 1) + " dBFS)");
+            check (hk < 0.05 && hh > 0.3 && hh > 20.0 * hk, "Mimic: a kick is low and a hat is high (" + juce::String (hk * 100.0, 1) + " % and " + juce::String (juce::roundToInt (hh * 100.0)) + " % of their energy up high)");
+            auto O = loadMi (play ("mimic-open.wav", R"({"pitch":46,"start_beat":0,"length_beats":0.5})"), sr);
+            auto C = loadMi (play ("mimic-choke.wav", R"({"pitch":46,"start_beat":0,"length_beats":0.5},{"pitch":42,"start_beat":0.25,"length_beats":0.2})"), sr);
+            const double openDb = rmsWin (O, sr, 0.20, 0.26), chokedDb = rmsWin (C, sr, 0.20, 0.26);
+            check (openDb - chokedDb > 12.0, "Mimic: a closed hat cuts the open one (" + juce::String (openDb, 1) + " dB ringing alone, " + juce::String (chokedDb, 1) + " dB after the closed hat)");
+            auto fhum = play ("mimic-hum.wav", R"({"pitch":50,"start_beat":0,"length_beats":3})"); const double hz0 = pitchAt (fhum, 0.6, 0.2);
+            call ("mimic", R"({"track":"Mi","action":"pad","pad":"Hum","tune":7})");
+            auto fhum7 = play ("mimic-hum7.wav", R"({"pitch":50,"start_beat":0,"length_beats":3})"); const double hz7 = pitchAt (fhum7, 0.6, 0.2);
+            check (std::abs (cents (hz0, 110.0)) < 8.0 && std::abs (cents (hz7, hz0) - 700.0) < 8.0, "Mimic: the hum holds " + juce::String (hz0, 1) + " Hz for its note, and its own Tune +7 moves it " + juce::String (juce::roundToInt (cents (hz7, hz0))) + " cents");
+            const juce::String beat = R"({"pitch":36,"start_beat":0,"length_beats":0.25},{"pitch":42,"start_beat":0.5,"length_beats":0.25},{"pitch":38,"start_beat":1,"length_beats":0.25},{"pitch":42,"start_beat":1.5,"length_beats":0.25},{"pitch":36,"start_beat":2,"length_beats":0.25},{"pitch":46,"start_beat":2.5,"length_beats":0.25},{"pitch":40,"start_beat":3,"length_beats":0.25},{"pitch":62,"start_beat":3.5,"length_beats":0.4})";
+            auto B1 = loadMi (play ("mimic-beat1.wav", beat), sr), B2 = loadMi (play ("mimic-beat2.wav", beat), sr); const int nB = juce::jmin (B1.getNumSamples(), B2.getNumSamples());
+            float pkB = 0; for (int i = 0; i < B1.getNumSamples(); ++i) pkB = juce::jmax (pkB, std::abs (B1.getSample (0, i)));
+            check (nB > 0 && diffDb (B2, B1, nB) < -80.0 && pkB > 0.05f && pkB < 1.0f, "Mimic: a bar of beat with a wolf on the end renders the same twice (" + juce::String (nB > 0 ? diffDb (B2, B1, nB) : 0.0, 1) + " dB apart, peak " + juce::String (juce::Decibels::gainToDecibels (pkB), 1) + " dBFS)");
+            call ("mimic", R"({"track":"Mi","action":"preset","preset":"Trap | Sub Mouth"})");
+            auto g1 = juce::JSON::parse (call ("mimic", R"({"track":"Mi","action":"get"})"));
+            check (std::abs ((double) g1["pads"][0]["tune_st"] + 5.0) < 0.01 && std::abs ((double) g1["params"]["throat"] - 2.0) < 0.01, "Mimic: a kit preset tunes its pads (Deep Kick " + juce::String ((double) g1["pads"][0]["tune_st"], 1) + " st, throat +" + juce::String ((double) g1["params"]["throat"], 1) + " cm)");
+            call ("delete_track", R"({"track":"Mi"})");
         }
 
         // 2. the samplers' factory content: kit 808s in tune, the SoundFont bank plays the same as the zones, SFZ import maps and tunes

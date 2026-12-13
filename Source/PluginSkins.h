@@ -2471,11 +2471,12 @@ namespace Skins
     #include "SkinsSynths2.inl"
     #include "SkinsSylph.inl"
     #include "SkinsSwarm.inl"
+    #include "SkinsMimic.inl"
     #include "SkinsFx181.inl"
     #include "SkinsSamplers2.inl"
     #include "SkinsPads.inl"
 
-    enum class Family { eq, filter, tilt, air, sub, dyn, gate, deess, transient, sat, tape, console, vinyl, bits, reverb, delay, ir, lfo, pitch, width, dither, trim, midi, synth, sampler, eight08, blossom, tune, tunefx, apexdyn, apexlim, apexmb, apexsub, aurora, opto, pulse, oilcan, ladder, ring, phase12, bbd, mothsynth2, venom, simmoth, minimoth, thump, dial10, hivepads, hexwing, toxin, lantern, lanternexo, larvabass, sylph, swarmchoir, thornbass, carapace, livedrum, drumpad, thumplive, timeweaver, larvafilter, triad, chrysalis2, mandible, pollen, cinder, wingbeat, foilplate, radiant, maw, mothkey, sirencomp, sireneq, hushdeess2, vellum, tremor, orbitpan, mirrorshift, shutter, shard, murmuration, masquerade, larva2, phase2, hiverack, sirenverb, miccloset, larynx, exhale, hivechoir, doublewing2, mutant, voxmoth, talkwing, cleanroom, spectra, torque, summit, atrium, apexmb2, sibyl, portcullis, kiln, spindle, fissure, duet, mote, mirrorwing, voltage, voltagePower, voltageTape, voltageConsole, voltageClip, voltageComp, voltageOpto, voltageMu, voltageBrigade, voltageSpring, voltagePlate, voltageBridge, voltageOverdrive, voltageCapture, generic };
+    enum class Family { eq, filter, tilt, air, sub, dyn, gate, deess, transient, sat, tape, console, vinyl, bits, reverb, delay, ir, lfo, pitch, width, dither, trim, midi, synth, sampler, eight08, blossom, tune, tunefx, apexdyn, apexlim, apexmb, apexsub, aurora, opto, pulse, oilcan, ladder, ring, phase12, bbd, mothsynth2, venom, simmoth, minimoth, thump, dial10, hivepads, hexwing, toxin, lantern, lanternexo, larvabass, sylph, swarmchoir, mimic, thornbass, carapace, livedrum, drumpad, thumplive, timeweaver, larvafilter, triad, chrysalis2, mandible, pollen, cinder, wingbeat, foilplate, radiant, maw, mothkey, sirencomp, sireneq, hushdeess2, vellum, tremor, orbitpan, mirrorshift, shutter, shard, murmuration, masquerade, larva2, phase2, hiverack, sirenverb, miccloset, larynx, exhale, hivechoir, doublewing2, mutant, voxmoth, talkwing, cleanroom, spectra, torque, summit, atrium, apexmb2, sibyl, portcullis, kiln, spindle, fissure, duet, mote, mirrorwing, voltage, voltagePower, voltageTape, voltageConsole, voltageClip, voltageComp, voltageOpto, voltageMu, voltageBrigade, voltageSpring, voltagePlate, voltageBridge, voltageOverdrive, voltageCapture, generic };
 
     /** App hooks for buttons that need the rest of Squelchmoth (set by MainComponent). */
     static inline std::function<juce::Array<juce::File> (int kit)> loadKitHook;   // renders / finds a kit's files (needs the Session)
@@ -2662,6 +2663,12 @@ namespace Skins
                                                          G ("ENVELOPE", { "Attack", "Release" }, false, 2),
                                                          G ("STAGE", { "Stage Width", "Room", "Room Size", "Width", "Level" }, false, 3) };
                                             s.hiddenPrefixes = { "Voice Mode", "Glide Mode", "Unison", "Max Voices", "Quality" }; }
+        else if (name == "Mimic")         { s.family = Family::mimic; s.knob = KnobStyle::chicken; s.width = 1240; s.height = 800; s.vizH = 470; s.rowSplit = 3; s.row1Share = 0.36f;
+                                            s.groups = { G ("THE MOUTH", { "Air", "Throat", "Punch", "Variation" }, true, 4),
+                                                         G ("CLOSE MIC", { "Proximity", "Presence", "Squeeze" }, false, 3),
+                                                         G ("OUTPUT", { "Room", "Room Size", "Width", "Level" }, false, 4) };
+                                            s.hiddenPrefixes = { "Voice Mode", "Glide Mode", "Unison", "Max Voices", "Quality", "Bend Range", "Deep Kick", "Punch Kick", "Lip Snare", "K Snare", "Inward Snare", "Rimshot", "Closed Hat", "Half Hat", "Open Hat",
+                                                                 "Tongue Click", "Lip Pop", "Crash", "Lip Roll", "Throat Bass", "Hum ", "Siren", "Songbird", "Frog", "Wolf", "Big Cat", "Owl", "Seal", "Monkey", "Monster" }; }
         else if (name == "Thorn Bass")    { s.family = Family::thornbass; s.knob = KnobStyle::vintage; s.width = 1100; s.height = 640; s.vizH = 250;
                                             s.groups = { G ("STRING", { "Pick Position", "Pickup Position", "Neck / Bridge", "Tone", "Decay", "Body" }, true, 6),
                                                          G ("TECHNIQUE", { "Slap", "Palm Mute", "Fret Noise", "Round Robin", "Velocity", "Slide" }, false, 3),
@@ -4098,6 +4105,7 @@ namespace Skins
                 case Family::larvabass: viz = std::make_unique<LarvaViz> (handles, plugin, accent); break;
                 case Family::sylph:     viz = std::make_unique<SylphViz> (handles, plugin, accent); break;
                 case Family::swarmchoir: viz = std::make_unique<SwarmViz> (handles, plugin, accent); break;
+                case Family::mimic:     viz = std::make_unique<MimicViz> (handles, plugin, accent); break;
                 case Family::thornbass: viz = std::make_unique<ThornViz> (handles, plugin, accent); break;
                 case Family::carapace:  viz = std::make_unique<CarapaceViz> (handles, plugin, accent); break;
                 case Family::livedrum:  viz = std::make_unique<LiveDrumViz> (handles, plugin, accent); break;

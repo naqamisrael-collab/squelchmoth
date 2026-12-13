@@ -230,6 +230,7 @@ public:
         engine->getPluginManager().createBuiltInType<SqSynth::SqLarvaBassPlugin>();
         engine->getPluginManager().createBuiltInType<SqSynth::SqSylphPlugin>();
         engine->getPluginManager().createBuiltInType<SqSynth::SqSwarmChoirPlugin>();
+        engine->getPluginManager().createBuiltInType<SqSynth::SqMimicPlugin>();
         engine->getPluginManager().createBuiltInType<SqSynth::SqThornBassPlugin>();
         engine->getPluginManager().createBuiltInType<SqSynth::SqCarapacePlugin>();
         engine->getPluginManager().createBuiltInType<SqSynth::SqLiveDrumSynthPlugin>();

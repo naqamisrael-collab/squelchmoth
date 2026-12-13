@@ -13,6 +13,7 @@
 #include "SqSynths2.h"
 #include "SqSylph.h"
 #include "SqSwarmChoir.h"
+#include "SqMimic.h"
 #include "SqDrumSynths.h"
 #include "SqSamplers2.h"
 #include "SqPollen.h"
@@ -97,6 +98,7 @@ namespace Signature
             { "Larva Bass",       "sqmLarvaBass",    "Instruments", "Acid bass: saw / square, diode-style ladder, accent and slide, drive, and a 16-step sequencer with slide and accent per step", 0xffd4ff3a, "larvabass" },
             { "Sylph",            "sqmSylph",        "Instruments", "A singer made from nothing: a modelled throat, mouth and nose that sings the words you type, one syllable a note - size from child to bass, air, effort, breath, fry, vibrato that arrives late, consonants that hiss, hum and burst, and the mouth drawn as it moves", 0xffff7ad9, "sylph" },
             { "Swarm Choir",      "sqmSwarmChoir",   "Instruments", "A choir where every singer is a modelled throat and mouth of their own: up to sixteen at once, one to four on a note, sections from children to basses or a mixed choir that gives low notes to big voices - each a different size, entering at a different moment, tuned a few cents apart, with their own vibrato and a place on the stage; they sing the words you type, a chord on one syllable", 0xff8f7aff, "swarmchoir" },
+            { "Mimic",            "sqmMimic",        "Instruments", "Mouth drums and creatures from a modelled throat and mouth: sixteen beatbox sounds on the usual drum notes - kicks, three snares, rimshot, hats that choke, tongue click, lip pop, crash, lip roll, throat bass, hum, siren - and eight creatures from C4; every hit a little different, tune, decay, level and pan per pad, a close-microphone chain, and no latency", 0xffffb347, "mimic" },
             { "Thorn Bass",       "sqmThornBass",    "Instruments", "Electric bass model: plucked string, pick and pickup position, neck / bridge blend, amp, slap, palm mute, fret noise, round-robin picks", 0xffc98a4a, "thornbass" },
             { "Carapace",         "sqmCarapace",     "Instruments", "16-sound drum synth: membrane, metal, noise, wood and tom models plus the classic two-oscillator engine per sound, choke groups, master tone and drive", 0xffff7a3a, "carapace" },
             { "Live Drum Synth",  "sqmLiveDrumSynth","Instruments", "The acoustic-leaning drum synth: 12 kit pieces with pitch, decay, tone, snap and room per piece - play it live from pads", 0xffe0c23a, "livedrumsynth" },
