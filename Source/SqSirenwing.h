@@ -1,0 +1,377 @@
+#pragma once
+// Sirenwing (2.23): the vocal chain. One plug-in holding eight stages in the order a vocal is mixed - Clean, Tune,
+// De-Ess, Tone, Dynamics, Colour, Doubles, Space - each stage one of the Vocal Suite's own processors with one of its
+// presets, so nothing here is a cut-down copy of a processor: the tuner is Moth Tune, the compressor is Siren Comp.
+// A STYLE (SqSirenwingStyles.h) fills all eight stages at once. LISTEN measures the take on the track; FIT sets the
+// chain to what was measured and says which number led to which change. It is a Hive Rack underneath (same audio
+// path, same saved state), so a stage opens to the full plug-in and any Signature effect can be put in any stage.
+#include "SqSirenwingStyles.h"
+#include "VoiceCheck.h"
+
+namespace SirenListen
+{
+    /** What Listen measured. The VoiceCheck numbers are only valid when `pitched` is true (it needs sung or spoken
+        pitch to tell voice from room); the level and brightness numbers always are. */
+    struct Heard
+    {
+        bool ok = false, pitched = false;
+        double seconds = 0;
+        double peakDb = -120, loudDb = -120;       // the peak, and the level the loud lines sit at (90th percentile of 50 ms RMS)
+        double spreadDb = 0;                       // loud lines against quiet ones (90th - 20th percentile of the sung frames)
+        double brightDb = -120;                    // energy above 5 kHz against 300 Hz - 3 kHz
+        double floorDb = -120; int gapFrames = 0;  // the full-band level between lines (median of the 50 ms frames at least 20 dB under the loud lines)
+        VoiceCheck::Result v;
+        juce::String file;
+    };
+
+    inline Heard analyse (const float* mono, int n, double sr)
+    {
+        Heard h; if (mono == nullptr || n < (int) (sr * 1.0) || sr <= 0) return h;
+        h.seconds = n / sr;
+        const int w = juce::jmax (16, (int) (sr * 0.05));
+        std::vector<double> fr;
+        float pk = 0;
+        for (int i = 0; i + w <= n; i += w)
+        {
+            double s2 = 0; for (int k = i; k < i + w; ++k) { s2 += (double) mono[k] * mono[k]; pk = juce::jmax (pk, std::abs (mono[k])); }
+            fr.push_back (10.0 * std::log10 (s2 / w + 1.0e-12));
+        }
+        if (fr.empty() || pk < 1.0e-4f) return h;
+        h.peakDb = 20.0 * std::log10 ((double) pk);
+        auto sorted = fr; std::sort (sorted.begin(), sorted.end());
+        h.loudDb = sorted[(size_t) juce::jmin ((int) sorted.size() - 1, (int) (sorted.size() * 0.9))];
+        std::vector<double> sung; for (auto d : fr) if (d > h.loudDb - 30.0) sung.push_back (d);
+        std::sort (sung.begin(), sung.end());
+        if (sung.size() >= 10) h.spreadDb = sung[(size_t) (sung.size() * 0.9)] - sung[(size_t) (sung.size() * 0.2)];
+        { std::vector<double> gaps; for (auto d : fr) if (d < h.loudDb - 20.0) gaps.push_back (d);
+          std::sort (gaps.begin(), gaps.end()); h.gapFrames = (int) gaps.size(); if (! gaps.empty()) h.floorDb = gaps[gaps.size() / 2]; }
+        // brightness over the sung frames only, so a noisy room between lines does not count as a bright voice
+        {
+            juce::IIRFilter hp1, hp2, bl, bh;
+            hp1.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, juce::jmin (5000.0, sr * 0.45)));
+            hp2.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, juce::jmin (5000.0, sr * 0.45)));
+            bl.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 300.0));
+            bh.setCoefficients (juce::IIRCoefficients::makeLowPass (sr, 3000.0));
+            double a = 0, b = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                const float hi = hp2.processSingleSampleRaw (hp1.processSingleSampleRaw (mono[i]));
+                const float md = bh.processSingleSampleRaw (bl.processSingleSampleRaw (mono[i]));
+                const size_t f = (size_t) (i / w);
+                if (f < fr.size() && fr[f] > h.loudDb - 30.0) { a += (double) hi * hi; b += (double) md * md; }
+            }
+            h.brightDb = 10.0 * std::log10 ((a + 1.0e-12) / (b + 1.0e-12));
+        }
+        h.v = VoiceCheck::analyse (mono, n, sr);
+        h.pitched = h.v.ok;
+        h.ok = true;
+        return h;
+    }
+
+    inline juce::var toVar (const Heard& h)
+    {
+        auto* o = new juce::DynamicObject(); juce::var v (o);
+        auto r1 = [] (double d) { return std::round (d * 10.0) / 10.0; };
+        o->setProperty ("file", h.file); o->setProperty ("seconds", r1 (h.seconds));
+        o->setProperty ("peak_dbfs", r1 (h.peakDb)); o->setProperty ("loud_lines_dbfs", r1 (h.loudDb));
+        o->setProperty ("loud_to_quiet_db", r1 (h.spreadDb)); o->setProperty ("brightness_db", r1 (h.brightDb));
+        o->setProperty ("pitched", h.pitched);
+        if (h.gapFrames >= 5) o->setProperty ("noise_floor_dbfs", r1 (h.floorDb));
+        if (h.pitched)
+        {
+            o->setProperty ("range", VoiceCheck::noteName (h.v.lowMidi) + " to " + VoiceCheck::noteName (h.v.highMidi));
+            o->setProperty ("hum_hz", h.v.humDb > -60.0 ? r1 (h.v.humHz) : 0.0); o->setProperty ("hum_db", r1 (h.v.humDb));
+            o->setProperty ("gaps_fall_db", h.v.roomDb > -119.0 ? r1 (-h.v.roomDb) : 0.0);
+            o->setProperty ("plosives", h.v.plosives); o->setProperty ("sibilance_percent", r1 (h.v.sibilantShare * 100.0));
+            o->setProperty ("low_end_over_mids_db", r1 (h.v.proximityDb)); o->setProperty ("clipped_samples", h.v.clippedSamples);
+        }
+        return v;
+    }
+    inline juce::String n0 (double d) { return juce::String (juce::roundToInt (d)); }      // juce::String with 0 decimal places prints every decimal of a double
+    inline juce::String lines (const Heard& h)
+    {
+        if (! h.ok) return "Nothing measured yet.";
+        juce::String s;
+        s << "LEVEL   loud lines " << juce::String (h.loudDb, 1) << " dBFS, peak " << juce::String (h.peakDb, 1) << " dBFS\n"
+          << "RANGE   loud to quiet " << juce::String (h.spreadDb, 1) << " dB\n"
+          << "TOP     " << juce::String (h.brightDb, 1) << " dB above 5 kHz against the mids\n"
+          << "FLOOR   " << (h.gapFrames >= 5 ? juce::String (h.floorDb, 1) + " dBFS between lines" : juce::String ("the take never goes quiet long enough to measure")) << "\n";
+        if (h.pitched)
+        {
+            if (h.v.roomDb > -119.0) s << "GAPS    fall " << n0 (-h.v.roomDb) << " dB between lines\n";
+            if (h.v.humDb > -60.0) s << "HUM     " << SirenListen::n0 (h.v.humHz) << " Hz at " << SirenListen::n0 (h.v.humDb) << " dB\n";
+            s << "ESS     " << SirenListen::n0 (h.v.sibilantShare * 100.0) << " % of the voice\n"
+              << "LOW END " << juce::String (h.v.proximityDb, 1) << " dB over the mids, " << h.v.plosives << " pops\n"
+              << "NOTES   " << VoiceCheck::noteName (h.v.lowMidi) << " to " << VoiceCheck::noteName (h.v.highMidi) << "\n";
+        }
+        else s << "No steady pitch found, so room, hum and ess were not measured.\n";
+        return s;
+    }
+}
+
+//==============================================================================
+class SqSirenwingPlugin : public SqHiveRackPlugin
+{
+public:
+    SQ_COLOUR_IDENTITY (SqSirenwingPlugin, "Sirenwing", "sqmSirenwing", "Sirenwing")
+    enum Stage { clean, tune, deEss, tone, dynamics, colour, doubles, space, numStages };
+    static juce::StringArray stageNames() { return { "Clean", "Tune", "De-Ess", "Tone", "Dynamics", "Colour", "Doubles", "Space" }; }
+    /** The processors made for each stage (any Signature effect can still be put in any stage). */
+    static juce::StringArray stageChoices (int i)
+    {
+        switch (i)
+        {
+            case clean:    return { "Clean Room" };
+            case tune:     return { "Moth Tune", "Moth Tune FX 2" };
+            case deEss:    return { "Hush De-Ess 2", "Sibyl De-Ess" };
+            case tone:     return { "Siren EQ", "Mic Closet" };
+            case dynamics: return { "Siren Comp" };
+            case colour:   return { "Cinder", "Ember Tape", "Exhale", "Masquerade", "Larva Filter 2", "Mutant" };
+            case doubles:  return { "Double Wing 2", "Hive Choir", "Mirror Shift" };
+            case space:    return { "Siren Verb", "Wingbeat Echo" };
+            default:       return {};
+        }
+    }
+
+    SqSirenwingPlugin (te::PluginCreationInfo info) : SqHiveRackPlugin (info)
+    {
+        auto um = getUndoManager();
+        style.referTo (state, "style", um, -1);
+        heard.referTo (state, "heard", nullptr, {});
+        loadedStyle = (int) std::round ((double) state.getProperty ("style", -1));
+    }
+    ~SqSirenwingPlugin() override { notifyListenersOfDeletion(); }
+
+    juce::CachedValue<int> style;
+    juce::CachedValue<juce::String> heard;        // what Listen last measured, as the face shows it
+    int loadedStyle = -1;
+    juce::StringArray lastFit;                    // what Fit last changed and why
+
+    // ---------------------------------------------------------------- styles
+    static int findStyle (const juce::String& name)
+    {
+        const auto& ss = SirenStyles::styles();
+        for (int i = 0; i < (int) ss.size(); ++i) if (juce::String (ss[(size_t) i].name).equalsIgnoreCase (name)) return i;
+        for (int i = 0; i < (int) ss.size(); ++i) if (juce::String (ss[(size_t) i].name).fromFirstOccurrenceOf (" | ", false, false).equalsIgnoreCase (name)) return i;
+        for (int i = 0; i < (int) ss.size(); ++i) if (juce::String (ss[(size_t) i].name).containsIgnoreCase (name)) return i;
+        return -1;
+    }
+    juce::String styleName() const
+    {
+        const auto& ss = SirenStyles::styles();
+        return loadedStyle >= 0 && loadedStyle < (int) ss.size() ? juce::String (ss[(size_t) loadedStyle].name) : juce::String ("(custom)");
+    }
+    /** Loads style k into all eight stages. The song's key stays on the tuner; the last chain can be brought back. */
+    void applyStyle (int k)
+    {
+        resetProps (getUndoManager());
+        state.setProperty ("style", k, getUndoManager());
+    }
+    void resetProps (juce::UndoManager* um) override
+    {
+        if (! restoring) { pushUndo(); rememberKey(); }
+        style.setValue (-1, um); loadedStyle = -1;
+        SqHiveRackPlugin::resetProps (um);
+    }
+    void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id) override
+    {
+        if (v == state && id == juce::Identifier ("style") && ! restoring)
+        {
+            const int k = (int) std::round ((double) state.getProperty ("style", -1));
+            if (k != loadedStyle) loadStyle (k);
+        }
+        SqHiveRackPlugin::valueTreePropertyChanged (v, id);
+    }
+
+    // ---------------------------------------------------------------- stages
+    bool stageOn (int i) const { auto* p = slotPlugin (i); return p != nullptr && p->isEnabled(); }
+    void setStageOn (int i, bool on) { if (auto* p = slotPlugin (i)) { p->setEnabled (on); changed(); } }
+    /** Puts a processor (and one of its presets) in a stage; the tuner keeps the song's key. */
+    juce::String setStage (int i, const juce::String& pluginName, const juce::String& presetName)
+    {
+        if (i < 0 || i >= numStages) return "Stage must be 1-8 or one of " + stageNames().joinIntoString (", ");
+        pushUndo(); rememberKey();
+        auto e = setSlot (i, pluginName, presetName);
+        if (e.isEmpty()) { restoreKey(); loadedStyle = -1; state.setProperty ("style", -1, nullptr); }
+        return e;
+    }
+    SqTunePlugin* tuner() const
+    {
+        for (int i = 0; i < numSlots; ++i) if (auto* t = dynamic_cast<SqTunePlugin*> (slotPlugin (i))) return t;
+        return nullptr;
+    }
+    double getLatencySeconds() override
+    {
+        double t = 0; for (int i = 0; i < numSlots; ++i) if (auto* p = slotPlugin (i)) if (p->isEnabled()) t += p->getLatencySeconds();
+        return t;
+    }
+
+    // ---------------------------------------------------------------- undo (the rack's slots are not on the edit's undo list)
+    bool canUndo() const { return ! undoStack.empty(); }
+    bool undoLast()
+    {
+        if (undoStack.empty()) return false;
+        auto t = undoStack.back(); undoStack.pop_back();
+        for (int i = state.getNumChildren(); --i >= 0;) if (state.getChild (i).hasType ("HIVESLOT")) state.removeChild (i, nullptr);
+        for (int i = 0; i < t.getNumChildren(); ++i) state.appendChild (t.getChild (i).createCopy(), nullptr);
+        rebuildFromState();
+        loadedStyle = (int) t.getProperty ("style", -1); state.setProperty ("style", loadedStyle, nullptr);
+        bank.params[(size_t) input]->setParameter ((float) (double) t.getProperty ("input", 0.0), juce::sendNotification);
+        loadedStyleEdited = (bool) t.getProperty ("edited", false); lastFit.clear();
+        changed();
+        return true;
+    }
+
+    // ---------------------------------------------------------------- listen and fit
+    /** Measures the longest audio clip on this plug-in's track (or `file`). Returns an error text or empty. */
+    juce::String listen (SirenListen::Heard& h, juce::File file = {})
+    {
+        if (file == juce::File())
+        {
+            auto* t = dynamic_cast<te::AudioTrack*> (getOwnerTrack());
+            if (t == nullptr) return "Sirenwing is not on an audio track";
+            double longest = 0;
+            for (auto c : t->getClips())
+                if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c))
+                {
+                    const double len = wc->getPosition().getLength().inSeconds();
+                    if (len > longest) { longest = len; file = te::AudioFile (wc->getPlaybackFile()).getFile(); }
+                }
+            if (file == juce::File()) return "No audio clip on \"" + t->getName() + "\" to listen to. Record or import the vocal first.";
+        }
+        if (! file.existsAsFile()) return "No file at \"" + file.getFullPathName() + "\"";
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (file));
+        if (r == nullptr) return "\"" + file.getFileName() + "\" is not audio this program can read";
+        const int n = (int) juce::jmin ((juce::int64) (r->sampleRate * 300.0), (juce::int64) r->lengthInSamples);
+        if (n < (int) r->sampleRate) return "That is under a second of audio.";
+        juce::AudioBuffer<float> buf ((int) juce::jmax (1u, r->numChannels), n);
+        r->read (&buf, 0, n, 0, true, true);
+        std::vector<float> mono ((size_t) n);
+        for (int i = 0; i < n; ++i) { double s = 0; for (int ch = 0; ch < buf.getNumChannels(); ++ch) s += buf.getSample (ch, i); mono[(size_t) i] = (float) (s / buf.getNumChannels()); }
+        h = SirenListen::analyse (mono.data(), n, r->sampleRate);
+        h.file = file.getFileName();
+        if (! h.ok) return "\"" + file.getFileName() + "\" is silent.";
+        lastHeard = h; heard.setValue (SirenListen::lines (h), nullptr);
+        changed();
+        return {};
+    }
+    SirenListen::Heard lastHeard;
+
+    /** The level the chain's presets are set up for: loud lines at this many dBFS (RMS). */
+    static constexpr double targetLoudDb = -18.0;
+
+    /** Sets the chain to what Listen measured. Every change is one line: the number, the rule, what was set.
+        The rules are fixed and written here in full; nothing is learned or guessed at run time. */
+    juce::StringArray fit (const SirenListen::Heard& h)
+    {
+        juce::StringArray out; if (! h.ok) return out;
+        using SirenListen::n0;
+        pushUndo();
+        auto setP = [] (te::Plugin* p, const char* id, float v) -> float
+        {
+            if (p == nullptr) return 0;
+            if (auto* ap = findParam (*p, id)) { ap->setParameter (ap->getValueRange().clipValue (v), juce::sendNotification); return ap->getCurrentValue(); }
+            return 0;
+        };
+        auto getP = [] (te::Plugin* p, const char* id) -> float { if (p != nullptr) if (auto* ap = findParam (*p, id)) return ap->getCurrentValue(); return 0; };
+        auto presetIn = [this] (int stage, const char* plug, const char* preset) { rememberKey(); setSlot (stage, plug, preset); restoreKey(); };
+
+        // 1. level: every compressor and de-esser threshold in the chain assumes loud lines near -18 dBFS
+        {
+            const float g = (float) juce::jlimit (-24.0, 12.0, targetLoudDb - h.loudDb);
+            const float room = (float) juce::jmax (0.0, -1.0 - h.peakDb);          // never push the take's own peak past -1 dBFS
+            const float use = std::round (juce::jmin (g, room) * 2.0f) / 2.0f;
+            bank.params[(size_t) input]->setParameter (use, juce::sendNotification);
+            out.add ("Input " + juce::String (use > 0 ? "+" : "") + juce::String (use, 1) + " dB: loud lines sit at " + juce::String (h.loudDb, 1) + " dBFS, the chain is set up for "
+                     + SirenListen::n0 (targetLoudDb) + (use < g - 0.4f ? " (held back so the " + juce::String (h.peakDb, 1) + " dBFS peak stays under -1)" : juce::String()));
+        }
+        // 2. clean: hum first, then noise by the level between lines; a quiet take gets nothing
+        if (h.pitched && h.v.humDb > -50.0) { presetIn (clean, "Clean Room", "Hum & Buzz | Hum Only Auto"); out.add ("Clean -> Hum Only Auto: " + n0 (h.v.humHz) + " Hz hum at " + n0 (h.v.humDb) + " dB (acts above -50)"); }
+        else if (h.gapFrames < 5)       out.add ("Clean left as the style set it: the take never goes quiet long enough to measure its noise floor");
+        else if (h.floorDb > -45.0)     { presetIn (clean, "Clean Room", "Noise & Hiss | Broadband Strong"); out.add ("Clean -> Broadband Strong: " + juce::String (h.floorDb, 1) + " dBFS between lines (above -45)"); }
+        else if (h.floorDb > -55.0)     { presetIn (clean, "Clean Room", "One Knob | Standard Clean"); out.add ("Clean -> Standard Clean: " + juce::String (h.floorDb, 1) + " dBFS between lines (-55 to -45)"); }
+        else if (h.floorDb > -68.0)     { presetIn (clean, "Clean Room", "One Knob | Light Clean"); out.add ("Clean -> Light Clean: " + juce::String (h.floorDb, 1) + " dBFS between lines (-68 to -55)"); }
+        else if (slotPlugin (clean) != nullptr) { setStageOn (clean, false); out.add ("Clean off: " + juce::String (h.floorDb, 1) + " dBFS between lines is already under -68"); }
+        if (h.pitched)
+        {
+            if (h.v.roomDb > -18.0) out.add ("Note, nothing changed: between lines the sound only falls " + n0 (-h.v.roomDb) + " dB. A ringing room reads like that, and so does a take sung without gaps - if you can hear the room, try stage 1, Clean Room, a Rooms preset.");
+
+            // 3. de-ess: a lot of ess gets more range, very little gets less (the stage stays on - Tone and Dynamics bring ess up)
+            if (auto* d = dynamic_cast<SqHushDeEss2Plugin*> (slotPlugin (deEss)))
+            {
+                const double pc = h.v.sibilantShare * 100.0;
+                if (pc > 25.0)      { const float a = setP (d, "softRange", getP (d, "softRange") + 4.0f), b = setP (d, "hardRange", getP (d, "hardRange") + 3.0f); out.add ("De-Ess range up to " + SirenListen::n0 (a) + " / " + SirenListen::n0 (b) + " dB: ess is " + SirenListen::n0 (pc) + " % of the voice (above 25)"); }
+                else if (pc < 6.0)  { const float a = setP (d, "softRange", getP (d, "softRange") - 3.0f), b = setP (d, "hardRange", getP (d, "hardRange") - 3.0f); out.add ("De-Ess range down to " + SirenListen::n0 (a) + " / " + SirenListen::n0 (b) + " dB: ess is only " + SirenListen::n0 (pc) + " % of the voice (under 6)"); }
+            }
+            // 4. tone: a boomy close mic gets the low cut raised
+            if (auto* q = dynamic_cast<SqSirenEqPlugin*> (slotPlugin (tone)))
+            {
+                if (h.v.proximityDb > 6.0)
+                {
+                    const float want = h.v.proximityDb > 10.0 ? 140.0f : 110.0f;
+                    if (getP (q, "hpFreq") < want) { setP (q, "hpFreq", want); out.add ("Tone low cut " + SirenListen::n0 (want) + " Hz: the low end is " + juce::String (h.v.proximityDb, 1) + " dB over the mids (above 6)"); }
+                }
+                else if (h.v.plosives >= 3 && getP (q, "hpFreq") < 90.0f) { setP (q, "hpFreq", 90.0f); out.add ("Tone low cut 90 Hz: " + juce::String (h.v.plosives) + " pops under 120 Hz (3 or more)"); }
+            }
+        }
+        // 5. tone: a dull or a sharp top (measured against the mids over the sung parts only)
+        if (auto* q = dynamic_cast<SqSirenEqPlugin*> (slotPlugin (tone)))
+        {
+            if (h.brightDb < -36.0)      { const float a = setP (q, "airGain", getP (q, "airGain") + 3.0f); out.add ("Tone Air +3 dB (now " + juce::String (a, 1) + "): the top is " + juce::String (h.brightDb, 1) + " dB against the mids (duller than -36)"); }
+            else if (h.brightDb > -14.0) { const float a = setP (q, "airGain", getP (q, "airGain") - 3.0f); out.add ("Tone Air -3 dB (now " + juce::String (a, 1) + "): the top is " + juce::String (h.brightDb, 1) + " dB against the mids (brighter than -14)"); }
+        }
+        // 6. dynamics: a very uneven take is caught earlier, an already even one later
+        if (auto* c = dynamic_cast<SqSirenCompPlugin*> (slotPlugin (dynamics)))
+        {
+            if (h.spreadDb > 15.0)     { const float a = setP (c, "thr1", getP (c, "thr1") - 3.0f); out.add ("Dynamics threshold 3 dB lower (now " + juce::String (a, 1) + " dB): loud and quiet lines are " + juce::String (h.spreadDb, 1) + " dB apart (above 15)"); }
+            else if (h.spreadDb < 6.0) { const float a = setP (c, "thr1", getP (c, "thr1") + 4.0f); out.add ("Dynamics threshold 4 dB higher (now " + juce::String (a, 1) + " dB): the take is already even, " + juce::String (h.spreadDb, 1) + " dB loud to quiet (under 6)"); }
+        }
+        if (h.pitched && h.v.clippedSamples > 0) out.add ("Not fixable here: " + juce::String (h.v.clippedSamples) + " samples of this take are clipped. Record it again lower.");
+        loadedStyleEdited = true;
+        lastFit = out;
+        changed();
+        return out;
+    }
+    bool loadedStyleEdited = false;
+
+private:
+    std::vector<juce::ValueTree> undoStack;
+    int keptRoot = -1, keptScale = -1;
+
+    void pushUndo()
+    {
+        bool any = false; for (int i = 0; i < numSlots; ++i) any = any || slotPlugin (i) != nullptr;
+        if (! any) return;
+        writeSlotsToState();
+        juce::ValueTree t ("SIRENSNAP"); t.setProperty ("style", loadedStyle, nullptr); t.setProperty ("input", (double) bank[input], nullptr); t.setProperty ("edited", loadedStyleEdited, nullptr);
+        for (int i = 0; i < state.getNumChildren(); ++i) if (state.getChild (i).hasType ("HIVESLOT")) t.appendChild (state.getChild (i).createCopy(), nullptr);
+        undoStack.push_back (t);
+        if (undoStack.size() > 12) undoStack.erase (undoStack.begin());
+    }
+    void rememberKey()
+    {
+        if (auto* t = tuner()) { keptRoot = t->keyRoot.get(); keptScale = t->scaleIndex.get(); }
+        else if (keptRoot < 0 && edit.state.hasProperty ("sqmKeyRoot")) { keptRoot = (int) edit.state["sqmKeyRoot"]; keptScale = (int) edit.state.getProperty ("sqmKeyScale", 0); }
+    }
+    void restoreKey()
+    {
+        if (keptRoot < 0) return;
+        if (auto* t = tuner()) { t->keyRoot.setValue (keptRoot, nullptr); t->scaleIndex.setValue (keptScale, nullptr); }
+    }
+    void loadStyle (int k)
+    {
+        const auto& ss = SirenStyles::styles();
+        if (k < 0 || k >= (int) ss.size()) { loadedStyle = -1; return; }
+        const auto& s = ss[(size_t) k];
+        for (int i = 0; i < numStages; ++i)
+        {
+            if (s.slots[i].plugin[0] == 0) clearSlot (i);
+            else setSlot (i, s.slots[i].plugin, s.slots[i].preset);
+        }
+        routing.setValue (0, nullptr);
+        restoreKey();
+        loadedStyle = k; loadedStyleEdited = false;
+        changed();
+    }
+};

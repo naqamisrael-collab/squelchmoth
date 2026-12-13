@@ -110,6 +110,7 @@ inline int runSelfTest()
     engine->getPluginManager().createBuiltInType<SqVoxMothPlugin>();
     engine->getPluginManager().createBuiltInType<SqTalkWingPlugin>();
     engine->getPluginManager().createBuiltInType<SqCleanRoomPlugin>();
+    engine->getPluginManager().createBuiltInType<SqSirenwingPlugin>();
     engine->getPluginManager().createBuiltInType<SqMothKeyPlugin>();
     engine->getPluginManager().createBuiltInType<SqSirenCompPlugin>();
     engine->getPluginManager().createBuiltInType<SqSirenEqPlugin>();
@@ -3640,6 +3641,106 @@ inline int runSelfTest()
             auto g1 = juce::JSON::parse (call ("mimic", R"({"track":"Mi","action":"get"})"));
             check (std::abs ((double) g1["pads"][0]["tune_st"] + 5.0) < 0.01 && std::abs ((double) g1["params"]["throat"] - 2.0) < 0.01, "Mimic: a kit preset tunes its pads (Deep Kick " + juce::String ((double) g1["pads"][0]["tune_st"], 1) + " st, throat +" + juce::String ((double) g1["params"]["throat"], 1) + " cm)");
             call ("delete_track", R"({"track":"Mi"})");
+        }
+
+        // 1e. Sirenwing (2.23): the vocal chain. Every style must load exactly the presets it names, the song's key must
+        //     survive a change of style, a stage switched off must pass the voice untouched, Listen must measure a take
+        //     whose level this test set itself, Fit must act on those numbers and Undo must bring the chain back.
+        {
+            auto sdir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sm_sirenwing"); sdir.createDirectory();
+            const double fs = 48000.0, amp = 0.05034;                       // loud lines at -28 dBFS RMS: 0.7909 * amp
+            const double madeLoudDb = 20.0 * std::log10 (0.7909 * amp), madeNoiseDb = -52.0;
+            juce::AudioBuffer<float> take (1, (int) (fs * 10.0)); take.clear();
+            { juce::Random rnd (23); double ph = 0; int w = 0; const float na = (float) (std::pow (10.0, madeNoiseDb / 20.0) * std::sqrt (3.0));
+              const int mids[] = { 45, 48, 50, 52, 57, 55, 52, 50, 48, 45, 52, 57, 55, 50, 45, 48 };
+              for (int m : mids)
+              {
+                  const double f = 440.0 * std::pow (2.0, (m - 69) / 12.0); const int len = (int) (fs * 0.5), gap = (int) (fs * 0.12);
+                  for (int i = 0; i < len && w < take.getNumSamples(); ++i, ++w)
+                  { const double t = i / fs; ph += 2.0 * juce::MathConstants<double>::pi * f / fs; const double env = juce::jmin (1.0, t / 0.02) * juce::jmin (1.0, (0.5 - t) / 0.04);
+                    take.setSample (0, w, (float) ((std::sin (ph) + 0.45 * std::sin (2 * ph) + 0.22 * std::sin (3 * ph)) * amp * env)); }
+                  w += gap;
+              }
+              for (int i = 0; i < take.getNumSamples(); ++i) take.setSample (0, i, take.getSample (0, i) + (rnd.nextFloat() * 2.0f - 1.0f) * na); }
+            auto wav = sdir.getChildFile ("take.wav");
+            { juce::WavAudioFormat fmt; wav.deleteFile();
+              if (auto os = std::unique_ptr<juce::OutputStream> (wav.createOutputStream()))
+                  if (auto wr = std::unique_ptr<juce::AudioFormatWriter> (fmt.createWriterFor (os.get(), fs, 1, 24, {}, 0))) { os.release(); wr->writeFromAudioSampleBuffer (take, 0, take.getNumSamples()); } }
+            call ("add_track", R"({"kind":"audio","name":"SV"})");
+            call ("import_audio", R"({"track":"SV","path":")" + wav.getFullPathName().replace ("\\", "/") + R"(","start_bar":1})");
+            auto g0 = juce::JSON::parse (call ("sirenwing", R"({"track":"SV","action":"add"})"));
+            SqSirenwingPlugin* sw = nullptr;
+            if (auto* tt = session->findTrack ("SV")) for (auto pl : tt->pluginList) if (auto x = dynamic_cast<SqSirenwingPlugin*> (pl)) sw = x;
+            check (sw != nullptr && g0["stages"].size() == 8 && g0["style"].toString() == "Natural | Just Polish" && g0["stages"][1]["plugin"].toString() == "Moth Tune",
+                   "Sirenwing: a new one is a working chain (" + g0["style"].toString() + "), eight stages, the tuner in stage 2");
+            if (sw != nullptr)
+            {
+                // every style, every stage
+                const auto& ss = SirenStyles::styles(); int wrong = 0, stagesSet = 0; juce::String firstWrong; std::set<juce::String> banks;
+                for (int k = 0; k < (int) ss.size(); ++k)
+                {
+                    sw->applyStyle (k); banks.insert (ss[(size_t) k].category);
+                    for (int i = 0; i < 8; ++i)
+                    {
+                        const auto si = sw->slotInfo (i); const juce::String wantP (ss[(size_t) k].slots[i].plugin), wantPr (ss[(size_t) k].slots[i].preset);
+                        if (wantP.isNotEmpty()) ++stagesSet;
+                        if (si.name != wantP || si.preset != wantPr || (wantP.isNotEmpty() && sw->slotPlugin (i) == nullptr)) { ++wrong; if (firstWrong.isEmpty()) firstWrong = juce::String (ss[(size_t) k].name) + " stage " + juce::String (i + 1) + ": wanted " + wantP + " / " + wantPr + ", got " + si.name + " / " + si.preset; }
+                    }
+                }
+                auto pl = juce::JSON::parse (call ("sirenwing", R"({"track":"SV","action":"styles"})"));
+                check (ss.size() >= 160 && banks.size() >= 15 && wrong == 0, "Sirenwing: " + juce::String ((int) ss.size()) + " styles in " + juce::String ((int) banks.size()) + " banks, and all " + juce::String (stagesSet)
+                                                                            + " stages they name load that plug-in with that preset" + (wrong ? " - " + juce::String (wrong) + " wrong, first: " + firstWrong : juce::String()));
+                // the key belongs to the song, not to the style
+                call ("sirenwing", R"({"track":"SV","action":"style","style":"Melodic Rap | Night Drive Lead"})");
+                call ("sirenwing", R"({"track":"SV","action":"key","root":"F#","scale":"minor"})");
+                auto k1 = juce::JSON::parse (call ("sirenwing", R"({"track":"SV","action":"style","style":"Glass Chorus"})"));
+                check (k1["style"].toString() == "Pop | Glass Chorus" && k1["key"].toString().startsWith ("F#") && k1["key"].toString().containsIgnoreCase ("min"), "Sirenwing: changing the style keeps the song's key on the tuner (" + k1["key"].toString() + " after going to " + k1["style"].toString() + ")");
+                // off means untouched
+                auto loadS = [] (const juce::File& f) { juce::AudioBuffer<float> b; juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f)); if (rd != nullptr) { b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); } return b; };
+                auto bounceSV = [&] (const char* name) { auto f = sdir.getChildFile (name); f.deleteFile(); call ("bounce", "{\"path\":\"" + f.getFullPathName().replace ("\\", "/") + "\",\"tracks\":[\"SV\"],\"start_bar\":1,\"end_bar\":6,\"bit_depth\":32}"); return loadS (f); };
+                auto peakOf = [] (const juce::AudioBuffer<float>& b) { float p = 0; for (int c = 0; c < b.getNumChannels(); ++c) p = juce::jmax (p, b.getMagnitude (c, 0, b.getNumSamples())); return p; };
+                auto rmsOf = [] (const juce::AudioBuffer<float>& b) { if (b.getNumSamples() == 0) return 0.0; double s = 0; auto* p = b.getReadPointer (0); for (int i = 0; i < b.getNumSamples(); ++i) s += (double) p[i] * p[i]; return std::sqrt (s / b.getNumSamples()); };
+                call ("sirenwing", R"({"track":"SV","action":"style","style":"Rap No Tune | Upfront Bars"})");
+                const auto onBuf = bounceSV ("siren-on.wav");
+                for (int i = 1; i <= 8; ++i) if (sw->slotPlugin (i - 1) != nullptr) call ("sirenwing", "{\"track\":\"SV\",\"action\":\"stage\",\"stage\":" + juce::String (i) + ",\"on\":false}");
+                auto gOff = juce::JSON::parse (call ("sirenwing", R"({"track":"SV","action":"get"})"));
+                const auto offBuf = bounceSV ("siren-off.wav");
+                sw->setEnabled (false); const auto dryBuf = bounceSV ("siren-dry.wav"); sw->setEnabled (true);      // the same take with Sirenwing bypassed by the engine
+                double worst = -200.0; { const int n = juce::jmin (offBuf.getNumSamples(), dryBuf.getNumSamples()); double s = 0, r = 0; if (n > 0) { auto* p = offBuf.getReadPointer (0); auto* q = dryBuf.getReadPointer (0); for (int i = 0; i < n; ++i) { const double d = p[i] - q[i]; s += d * d; r += (double) q[i] * q[i]; } worst = 10.0 * std::log10 ((s + 1e-20) / (r + 1e-20)); } }
+                const double onVsOff = 20.0 * std::log10 ((rmsOf (onBuf) + 1e-12) / (rmsOf (offBuf) + 1e-12));
+                check (offBuf.getNumSamples() > 0 && dryBuf.getNumSamples() > 0 && rmsOf (dryBuf) > 1.0e-4 && worst < -60.0 && (double) gOff["latency_ms"] == 0.0, "Sirenwing: with every stage switched off the take comes out as it went in (" + juce::String (worst, 1) + " dB apart, no delay reported)");
+                check (onBuf.getNumSamples() > 0 && peakOf (onBuf) < 1.0f && std::abs (onVsOff) > 1.0, "Sirenwing: switched on, the chain works on the take (" + juce::String (onVsOff, 1) + " dB against the untouched take, peak " + juce::String (juce::Decibels::gainToDecibels (peakOf (onBuf)), 1) + " dBFS)");
+                // listen: the level this test made is the level it reports
+                call ("sirenwing", R"({"track":"SV","action":"style","style":"Natural | Just Polish"})");
+                auto hv = juce::JSON::parse (call ("sirenwing", R"({"track":"SV","action":"listen"})"));
+                const double heardLoud = (double) hv["heard"]["loud_lines_dbfs"], heardFloor = (double) hv["heard"]["noise_floor_dbfs"];
+                check (hv["heard"].isObject() && std::abs (heardLoud - madeLoudDb) < 1.5 && (bool) hv["heard"]["pitched"] && ! hv.hasProperty ("fit_changes") && (double) hv["input_db"] == 0.0,
+                       "Sirenwing: Listen reports the loud lines at " + juce::String (heardLoud, 1) + " dBFS (made at " + juce::String (madeLoudDb, 1) + ") and changes nothing");
+                check (std::abs (heardFloor - madeNoiseDb) < 2.0, "Sirenwing: Listen reports the noise between lines at " + juce::String (heardFloor, 1) + " dBFS (made at " + juce::String (madeNoiseDb, 0) + ")");
+                // fit: the input follows the level, every change carries its number, undo brings the chain back
+                auto fv = juce::JSON::parse (call ("sirenwing", R"({"track":"SV","action":"fit"})"));
+                const double inDb = (double) fv["input_db"]; int withNumber = 0; juce::String all;
+                if (auto* arr = fv["fit_changes"].getArray()) for (auto& l : *arr) { if (l.toString().containsAnyOf ("0123456789")) ++withNumber; all << l.toString() << " / "; }
+                check (std::abs (inDb - (-18.0 - madeLoudDb)) <= 1.0 && fv["fit_changes"].size() >= 3 && withNumber == fv["fit_changes"].size() && (bool) fv["fitted"],
+                       "Sirenwing: Fit brings the loud lines to -18 dBFS (Input " + juce::String (inDb, 1) + " dB) and gives " + juce::String (fv["fit_changes"].size()) + " changes, each with its number: " + all.substring (0, 360));
+                const auto fitBuf = bounceSV ("siren-fit.wav");
+                check (fitBuf.getNumSamples() > 0 && peakOf (fitBuf) < 1.0f && peakOf (fitBuf) > 0.05f, "Sirenwing: the fitted chain does not clip (peak " + juce::String (juce::Decibels::gainToDecibels (peakOf (fitBuf)), 1) + " dBFS)");
+                auto uv = juce::JSON::parse (call ("sirenwing", R"({"track":"SV","action":"undo"})"));
+                check ((double) uv["input_db"] == 0.0 && uv["style"].toString() == "Natural | Just Polish" && ! (bool) uv["fitted"] && ! uv.hasProperty ("fit_changes"), "Sirenwing: Undo brings back the chain from before the fit (Input " + juce::String ((double) uv["input_db"], 1) + " dB)");
+                // a stage's own parameter, and saving
+                auto pv = juce::JSON::parse (call ("sirenwing", R"({"track":"SV","action":"stage","stage":"Dynamics","params":{"Threshold 1":-27.5}})"));
+                auto* cp = sw->slotPlugin (SqSirenwingPlugin::dynamics); auto* thr = cp != nullptr ? SqHiveRackPlugin::findParam (*cp, "Threshold 1") : nullptr;
+                call ("sirenwing", R"({"track":"SV","action":"stage","stage":6,"plugin":"Ember Tape","preset":"Vocal Warmth"})");
+                call ("sirenwing", R"({"track":"SV","action":"stage","stage":3,"on":false})");
+                sw->flushPluginStateToValueTree();
+                auto st = sw->state.createCopy(); st.removeProperty (te::IDs::id, nullptr);
+                auto np = session->edit->getPluginCache().createNewPlugin (st);
+                auto* cpy = dynamic_cast<SqSirenwingPlugin*> (np.get());
+                auto* thr2 = cpy != nullptr && cpy->slotPlugin (SqSirenwingPlugin::dynamics) != nullptr ? SqHiveRackPlugin::findParam (*cpy->slotPlugin (SqSirenwingPlugin::dynamics), "Threshold 1") : nullptr;
+                check (thr != nullptr && std::abs (thr->getCurrentValue() + 27.5f) < 0.01f && cpy != nullptr && thr2 != nullptr && std::abs (thr2->getCurrentValue() + 27.5f) < 0.01f
+                       && cpy->slotInfo (5).name == "Ember Tape" && cpy->slotInfo (5).preset.endsWith ("Vocal Warmth") && ! cpy->stageOn (2) && cpy->stageOn (4),
+                       "Sirenwing: a stage's own setting (Dynamics Threshold 1 at -27.5 dB), a swapped stage (Ember Tape) and a stage switched off all come back from a saved session");
+            }
         }
 
         // 2. the samplers' factory content: kit 808s in tune, the SoundFont bank plays the same as the zones, SFZ import maps and tunes

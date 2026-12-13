@@ -296,7 +296,7 @@ public:
         if (signatureName.isEmpty() || signatureName == "Empty") { clearSlot (i); return {}; }
         juce::String nm, ty;
         if (! HiveHost::resolve (signatureName, nm, ty)) return "No Signature plug-in called '" + signatureName + "'";
-        if (ty == xmlTypeName) return "Hive Rack can't hold itself";
+        if (ty == xmlTypeName || ty == "sqmSirenwing") return "A rack can't hold a rack";
         auto np = edit.engine.getPluginManager().createNewPlugin (edit, ty, {});
         if (np == nullptr) return "Couldn't create " + nm;
         const auto usedPreset = HiveHost::applyPreset (*np, ty, presetName);
@@ -457,7 +457,7 @@ public:
     }
     int loadedChain = -1;
 
-private:
+protected:      // Sirenwing (SqSirenwing.h) is a rack with eight named stages
     struct Slot { te::Plugin::Ptr plugin; juce::String name, type, preset; std::atomic<bool> allowed { true }; };
     std::array<Slot, numSlots> slots;
     juce::CriticalSection slotLock;

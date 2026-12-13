@@ -464,6 +464,7 @@ private:
         registerSylphTools();
         registerSwarmTools();
         registerMimicTools();
+        registerSirenwingTools();
         registerReferenceTools();
         registerArchitectTools();
         registerAtlasTools();
@@ -510,6 +511,7 @@ private:
     #include "McpToolsSylph.h"
     #include "McpToolsSwarm.h"
     #include "McpToolsMimic.h"
+    #include "McpToolsSirenwing.h"
     #include "McpToolsReference.h"
     #include "McpToolsArchitect.h"
     #include "McpToolsAtlas.h"

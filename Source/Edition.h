@@ -20,7 +20,7 @@ namespace Edition
         static const std::vector<Product> p {
             { "CORE",     "Squelchmoth",           "$189.99", "$299.99", "The full program: unlimited tracks, every core plug-in and instrument, Mastering, Cut Lab, stems and DDP" },
             { "COMPLETE", "Squelchmoth Complete",  "$399.99", "$699.99", "Squelchmoth and every add-on pack, Color & Space and the whole Vocal Suite included" },
-            { "VOCAL",    "Vocal Suite",           "$149",    "$249",    "The whole Voice family: Moth Tune, Moth Tune FX 2, Moth Key, Siren Comp, Siren EQ, Sibyl De-Ess, Hush De-Ess 2, Siren Verb, Mic Closet, Larynx, Exhale, Hive Choir, Double Wing 2, Double Wing ADT, Mutant, Vox Moth, Talk Wing and Clean Room" },
+            { "VOCAL",    "Vocal Suite",           "$149",    "$249",    "The whole Voice family: Moth Tune, Moth Tune FX 2, Moth Key, Siren Comp, Siren EQ, Sibyl De-Ess, Hush De-Ess 2, Siren Verb, Mic Closet, Larynx, Exhale, Hive Choir, Double Wing 2, Double Wing ADT, Mutant, Vox Moth, Talk Wing, Clean Room, and Sirenwing - the whole vocal chain in one plug-in with 169 styles" },
             { "MASTER",   "Mastering Suite",       "$99",     "$149",    "Spectra EQ, Torque Comp, Summit Limiter, Apex Multiband 2, Portcullis Gate, the Apex series, Pulse EQ and Opto Leveler" },
             { "INSTR",    "Instrument Collection", "$99",     "$149",    "Hexwing, Toxin FM, Lantern, Lantern Exo, Pollen, Blossom 2, Thorn Bass, Larva Bass, Sylph, Swarm Choir, Chrysalis 2 and Chrysalis SF" },
             { "BEAT",     "Beat Lab Expansion",    "$49",     "$79",     "Carapace, Live Drum Synth, Drum Pad Model, Thump Live, Mimic, Mandible, Mandible Lite, ten more kits and 51 genre loops" },
@@ -72,7 +72,7 @@ namespace Edition
             { "sqmMothKey", Pack::vocal }, { "sqmSirenComp", Pack::vocal }, { "sqmSirenEq", Pack::vocal }, { "sqmHushDeEss2", Pack::vocal },
             { "sqmSirenVerb", Pack::vocal }, { "sqmMicCloset", Pack::vocal }, { "sqmLarynx", Pack::vocal }, { "sqmExhale", Pack::vocal },
             { "sqmHiveChoir", Pack::vocal }, { "sqmDoubleWing2", Pack::vocal }, { "sqmMutant", Pack::vocal },
-            { "sqmVoxMoth", Pack::vocal }, { "sqmTalkWing", Pack::vocal }, { "sqmCleanRoom", Pack::vocal },
+            { "sqmVoxMoth", Pack::vocal }, { "sqmTalkWing", Pack::vocal }, { "sqmCleanRoom", Pack::vocal }, { "sqmSirenwing", Pack::vocal },
             { "sqmSpectraEq", Pack::mastering }, { "sqmTorqueComp", Pack::mastering }, { "sqmSummitLim", Pack::mastering }, { "sqmApexMB2", Pack::mastering }, { "sqmPortcullis", Pack::mastering }, { "sqmApexDyn", Pack::mastering }, { "sqmApexLim", Pack::mastering }, { "sqmApexMB", Pack::mastering }, { "sqmApexSub", Pack::mastering },
             { "sqmApexTriad", Pack::mastering }, { "sqmPulse", Pack::mastering }, { "sqmOpto", Pack::mastering },
             { "sqmHexwing", Pack::instruments }, { "sqmToxin", Pack::instruments }, { "sqmLantern", Pack::instruments }, { "sqmLanternExo", Pack::instruments },

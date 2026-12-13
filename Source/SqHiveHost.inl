@@ -10,7 +10,7 @@ namespace HiveHost
         for (auto& e : Signature::entries())
         {
             const juce::String cat (e.category), ty (e.type);
-            if (cat == "Instruments" || cat.startsWith ("Instrument") || ty == "sqmHiveRack" || ty.startsWith ("sqmRack") || ty == "sqmMothKey" || ty == "midiModifier") continue;
+            if (cat == "Instruments" || cat.startsWith ("Instrument") || ty == "sqmHiveRack" || ty == "sqmSirenwing" || ty.startsWith ("sqmRack") || ty == "sqmMothKey" || ty == "midiModifier") continue;
             a.addIfNotAlreadyThere (e.name);
         }
         return a;
