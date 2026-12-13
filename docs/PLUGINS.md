@@ -33,7 +33,7 @@ presets and full control from Claude.
 | **Lantern Exo** | The vintage synth re-imagined: morphing wavetables plus analogue oscillators, dual filters, 32 voices, mod matrix, drift, FX (40 presets) |
 | **Larva Bass** | Acid bass: saw / square, diode-style ladder, accent and slide, drive, 16-step sequencer (40 presets) |
 | **Sylph** | A singer made from a modelled throat, mouth and nose: type the words and each note sings the next syllable; size from child to bass, air, effort, breath, fry, late vibrato (50 presets) |
-| **Swarm Choir** | A choir of modelled singers: up to sixteen at once, one to four on a note, six sections, each singer a different size, timing, tuning and vibrato; sings typed words, a chord on one syllable (44 presets) |
+| **Swarm Choir** | A choir of modelled singers: up to sixteen at once, one to four on a note, six sections, each singer a different size, timing, tuning and vibrato; sings typed words, a chord on one syllable (44 presets) **Harmony (2.25):** one played note sings the chord in the key you set - octaves, third above or below, sixth below, triad above or below, seventh, fifths, or four parts (the played note on top, two parts and a bass under it); ten One Finger presets. |
 | **Mimic** | Mouth drums and creatures from a modelled mouth: sixteen beatbox sounds on the usual drum notes and eight creatures from C4, tune / decay / level / pan per pad, close-microphone chain, no latency (44 presets) |
 | **Thorn Bass** | Electric bass model: plucked string, pick and pickup position, neck / bridge blend, amp, slap, palm mute, fret noise (40 presets) |
 | **Carapace** | 16-sound drum synth: membrane, metal, noise, wood and tom models plus the classic two-oscillator engine per sound, choke groups (40 presets) |

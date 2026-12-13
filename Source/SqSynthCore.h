@@ -684,7 +684,7 @@ namespace SqSynth
                 if (cc == 1) modWheel = val;
                 else if (cc == 74) modX = val * 2.0f - 1.0f;       // FL Mod X convention: cutoff
                 else if (cc == 71) modY = val * 2.0f - 1.0f;       // Mod Y: resonance
-                else if (cc == 64) { sustainPedal = val > 0.5f; if (! sustainPedal) for (auto& v : voices) if (v.active && ! held.contains (v.note)) v.release(); }
+                else if (cc == 64) { sustainPedal = val > 0.5f; if (! sustainPedal) for (auto& v : voices) if (v.active && ! voiceHeld (v)) v.release(); }
                 else if (cc == 123 || cc == 120) { for (auto& v : voices) v.release(); held.clearQuick(); }
             }
             else if (m.isChannelPressure()) aftertouch = m.getChannelPressureValue() / 127.0f;
@@ -750,6 +750,8 @@ namespace SqSynth
         } decimL, decimR;
         float modWheel = 0, aftertouch = 0, modX = 0, modY = 0, pitchBend = 0, lastNoteHz = 220.0f, displayEnv = 0;
         bool sustainPedal = false;
+        /** Is the key that started this voice still down? (An instrument that adds its own notes to a played one answers for those.) */
+        virtual bool voiceHeld (const VoiceT& v) const   { return held.contains (v.note); }
         int tailSamples = 0;
         juce::Array<int> held;
         struct Ev { int sample; juce::MidiMessage msg; };
