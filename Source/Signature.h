@@ -11,6 +11,7 @@
 #include "SqInstruments.h"
 #include "SqSynths.h"
 #include "SqSynths2.h"
+#include "SqSylph.h"
 #include "SqDrumSynths.h"
 #include "SqSamplers2.h"
 #include "SqPollen.h"
@@ -93,6 +94,7 @@ namespace Signature
             { "Lantern",          "sqmLantern",      "Instruments", "Vintage polysynth: two drifting oscillators, self-oscillating ladder, ensemble, 8-voice vintage mode, three eras", 0xffffb347, "lantern" },
             { "Lantern Exo",      "sqmLanternExo",   "Instruments", "The vintage synth re-imagined: morphing wavetables plus analogue oscillators, dual filters, 32 voices, mod matrix, drift, FX", 0xff47c8ff, "lanternexo" },
             { "Larva Bass",       "sqmLarvaBass",    "Instruments", "Acid bass: saw / square, diode-style ladder, accent and slide, drive, and a 16-step sequencer with slide and accent per step", 0xffd4ff3a, "larvabass" },
+            { "Sylph",            "sqmSylph",        "Instruments", "A singer made from nothing: a modelled throat, mouth and nose that sings the words you type, one syllable a note - size from child to bass, air, effort, breath, fry, vibrato that arrives late, consonants that hiss, hum and burst, and the mouth drawn as it moves", 0xffff7ad9, "sylph" },
             { "Thorn Bass",       "sqmThornBass",    "Instruments", "Electric bass model: plucked string, pick and pickup position, neck / bridge blend, amp, slap, palm mute, fret noise, round-robin picks", 0xffc98a4a, "thornbass" },
             { "Carapace",         "sqmCarapace",     "Instruments", "16-sound drum synth: membrane, metal, noise, wood and tom models plus the classic two-oscillator engine per sound, choke groups, master tone and drive", 0xffff7a3a, "carapace" },
             { "Live Drum Synth",  "sqmLiveDrumSynth","Instruments", "The acoustic-leaning drum synth: 12 kit pieces with pitch, decay, tone, snap and room per piece - play it live from pads", 0xffe0c23a, "livedrumsynth" },
@@ -317,6 +319,8 @@ namespace Signature
         for (auto& pr : preset.props)
         {
             juce::Identifier id (pr.id);
+            if (auto* sy = dynamic_cast<SqSynth::SqSylphPlugin*> (&p); sy != nullptr && id == juce::Identifier ("wordSet"))
+            { sy->setLyrics (SqSynth::SqSylphPlugin::wordSets()[juce::jlimit (0, SqSynth::SqSylphPlugin::wordSets().size() - 1, (int) std::round (pr.value))]); continue; }
             if (dynamic_cast<te::LowPassPlugin*> (&p) != nullptr && id == te::IDs::mode)
                 p.state.setProperty (id, pr.value > 0.5f ? "highpass" : "lowpass", um);
             else if (juce::String (pr.id).endsWith ("On") || juce::String (pr.id) == "sidechainTrigger" || juce::String (pr.id) == "ampAnalog")

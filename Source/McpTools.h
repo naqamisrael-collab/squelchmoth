@@ -461,6 +461,7 @@ private:
         registerFissureTools();
         registerDuetTools();
         registerMirrorwingTools();
+        registerSylphTools();
         registerReferenceTools();
         registerArchitectTools();
         registerAtlasTools();
@@ -504,6 +505,7 @@ private:
     #include "McpToolsFissure.h"
     #include "McpToolsDuet.h"
     #include "McpToolsMirrorwing.h"
+    #include "McpToolsSylph.h"
     #include "McpToolsReference.h"
     #include "McpToolsArchitect.h"
     #include "McpToolsAtlas.h"

@@ -1,0 +1,193 @@
+// tract_test.cpp - the voice engine on its own, without the app (about a second to build and run).
+//   tract_test          the checks
+//   tract_test --fit    search the articulator settings that put each vowel's resonances on the published formants
+//   tract_test --wav f "text" [hz]   sing the text to a 16-bit mono wav
+#include "../Source/SqVoiceTractDsp.h"
+#include <cstdio>
+#include <cstring>
+#include <complex>
+#include <chrono>
+#include <cstdarg>
+using namespace SqTract;
+
+static void fft (std::vector<std::complex<double>>& a)
+{
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i) { size_t bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) std::swap (a[i], a[j]); }
+    for (size_t len = 2; len <= n; len <<= 1)
+    {
+        const double ang = -2.0 * pi / (double) len; const std::complex<double> wl (std::cos (ang), std::sin (ang));
+        for (size_t i = 0; i < n; i += len) { std::complex<double> w (1); for (size_t k = 0; k < len / 2; ++k) { auto u = a[i + k], v = a[i + k + len / 2] * w; a[i + k] = u + v; a[i + k + len / 2] = u - v; w *= wl; } }
+    }
+}
+// the tract's first three resonances for a shape: its impulse response, peak-picked
+static std::array<double, 3> formants (const Shape& s, float cm, double rate = 96000.0, size_t N = 16384)
+{
+    Tract t; t.configure (rate, cm); t.setShape (s); t.reset();
+    std::vector<std::complex<double>> x (N);
+    for (size_t i = 0; i < N; ++i) x[i] = t.step (i == 0 ? 1.0f : 0.0f, 0.0f) * (0.5 - 0.5 * std::cos (2 * pi * (i + N) / (2.0 * N)));
+    fft (x);
+    std::array<double, 3> f { 0, 0, 0 }; int k = 0; const double hzPer = rate / N;
+    std::vector<double> m (N / 2); for (size_t i = 0; i < N / 2; ++i) m[i] = std::abs (x[i]);
+    for (size_t i = (size_t) (150 / hzPer); i < (size_t) (4500 / hzPer) && k < 3; ++i)
+        if (m[i] > m[i - 1] && m[i] >= m[i + 1] && m[i] > m[i - 3] && m[i] > m[i + 3])
+        {
+            const double a = m[i - 1], b = m[i], c = m[i + 1], off = 0.5 * (a - c) / (a - 2 * b + c);
+            f[(size_t) k++] = (i + off) * hzPer;
+        }
+    return f;
+}
+struct Target { Ph p; double f1, f2, f3; };
+// Peterson and Barney's averages for men (1952); AX is the neutral tube
+static const Target targets[] = { { IY, 270, 2290, 3010 }, { IH, 390, 1990, 2550 }, { EH, 530, 1840, 2480 }, { AE, 660, 1720, 2410 }, { AA, 730, 1090, 2440 },
+                                  { AO, 570, 840, 2410 }, { UH, 440, 1020, 2240 }, { UW, 300, 870, 2240 }, { AH, 640, 1190, 2390 }, { ER, 490, 1350, 1690 },
+                                  { EY, 440, 2050, 2600 }, { OW, 470, 900, 2300 }, { AX, 500, 1500, 2500 } };
+static Shape toShape (const VowelShape& v)   { Shape s; s.tongueX = v.tongueX; s.tongueD = v.tongueD; s.mouthD = v.mouthD; s.pharynxD = v.pharynxD; s.lipD = v.lipD; return s; }
+static double err (const std::array<double, 3>& f, const Target& t)
+{
+    if (f[0] <= 0 || f[1] <= 0 || f[2] <= 0) return 99;
+    auto e = [] (double a, double b) { const double d = std::log2 (a / b); return d * d; };
+    return e (f[0], t.f1) + e (f[1], t.f2) + 0.4 * e (f[2], t.f3);
+}
+static int passed = 0, failed = 0;
+static void check (bool ok, const char* fmt, ...)
+{
+    char buf[512]; va_list ap; va_start (ap, fmt); vsnprintf (buf, sizeof buf, fmt, ap); va_end (ap);
+    std::printf ("  %s %s\n", ok ? "PASS" : "FAIL", buf); (ok ? passed : failed)++;
+}
+static std::string syl (const std::string& text)
+{
+    std::string o; for (auto& s : toSyllables (text)) { if (! o.empty()) o += " | "; for (Ph p : s.onset) { o += phName (p); o += ' '; } o += phName (s.vowel); for (Ph p : s.coda) { o += ' '; o += phName (p); } }
+    return o;
+}
+static std::vector<float> sing (const std::string& text, double hz, double sr, double noteSecs, Controls c = Controls(), float cm = 16.5f, uint32_t seed = 7)
+{
+    Singer s; s.prepare (sr, cm, seed); s.c = c; auto sy = toSyllables (text); std::vector<float> out;
+    const int chunk = 32;
+    for (size_t k = 0; k < std::max<size_t> (1, sy.size()); ++k)
+    {
+        if (! sy.empty()) s.start (sy[k], hz, false);
+        const int n = (int) (noteSecs * sr);
+        for (int i = 0; i < n; i += chunk) { s.control ((float) (chunk / sr)); const size_t at = out.size(); out.resize (at + chunk, 0.0f); s.render (out.data() + at, chunk); }
+        s.stop();
+        for (int i = 0; i < (int) (0.3 * sr); i += chunk) { s.control ((float) (chunk / sr)); const size_t at = out.size(); out.resize (at + chunk, 0.0f); s.render (out.data() + at, chunk); }
+    }
+    return out;
+}
+static double pitchOf (const std::vector<float>& x, size_t from, size_t len, double sr)
+{
+    double best = 0; int bl = 0;
+    for (int lag = (int) (sr / 1000); lag < (int) (sr / 60); ++lag) { double s = 0; for (size_t i = from; i < from + len; ++i) s += x[i] * x[i + (size_t) lag]; if (s > best * 1.02) { best = s; bl = lag; } }
+    auto c = [&] (int lag) { double s = 0; for (size_t i = from; i < from + len; ++i) s += x[i] * x[i + (size_t) lag]; return s; };
+    const double a = c (bl - 1), b = c (bl), d = c (bl + 1); return sr / (bl + 0.5 * (a - d) / (a - 2 * b + d));
+}
+// spectral centroid over a window, in Hz
+static double centroid (const std::vector<float>& x, size_t from, double sr)
+{
+    const size_t N = 4096; std::vector<std::complex<double>> a (N); for (size_t i = 0; i < N; ++i) a[i] = from + i < x.size() ? x[from + i] * (0.5 - 0.5 * std::cos (2 * pi * i / N)) : 0.0; fft (a);
+    double num = 0, den = 0; for (size_t i = 1; i < N / 2; ++i) { const double m = std::norm (a[i]); num += m * i * sr / N; den += m; } return den > 0 ? num / den : 0;
+}
+static double rms (const std::vector<float>& x, size_t a, size_t b)   { double s = 0; b = std::min (b, x.size()); for (size_t i = a; i < b; ++i) s += x[i] * x[i]; return std::sqrt (s / std::max<size_t> (1, b - a)); }
+
+int main (int argc, char** argv)
+{
+    if (argc > 1 && std::strcmp (argv[1], "--fit") == 0)
+    {
+        // The search starts from a shape a phonetics text would draw for the vowel and is charged for leaving it: the
+        // formants alone are satisfied by shapes no mouth makes (the first, unconstrained fit put the neutral vowel's lips
+        // nearly shut), and a glide between two such shapes passes through nonsense.
+        Rng r; r.seed (99);
+        for (auto& t : targets)
+        {
+            const VowelShape prior = vowelShape (t.p);
+            auto cost = [&] (const VowelShape& v)
+            {
+                auto q = [] (float a, float b, float scale) { const float d = (a - b) / scale; return (double) d * d; };
+                return err (formants (toShape (v), 16.5f, 96000.0, 4096), t)
+                     + 0.012 * (q (v.tongueX, prior.tongueX, 0.12f) + q (v.tongueD, prior.tongueD, 0.5f) + q (v.mouthD, prior.mouthD, 0.6f) + q (v.pharynxD, prior.pharynxD, 0.6f) + q (v.lipD, prior.lipD, 0.5f));
+            };
+            VowelShape best = prior; double be = cost (best); float span = 0.35f;
+            for (int it = 0; it < 6000; ++it)
+            {
+                VowelShape v = best; v.tongueX = std::min (0.86f, std::max (0.22f, v.tongueX + 0.3f * span * r.next())); v.tongueD = std::max (0.3f, v.tongueD + span * r.next());
+                v.mouthD = std::max (0.8f, v.mouthD + span * r.next()); v.pharynxD = std::max (0.5f, v.pharynxD + span * r.next()); v.lipD = std::max (0.35f, v.lipD + span * r.next());
+                const double e = cost (v); if (e < be) { be = e; best = v; }
+                if (it % 1000 == 999) span *= 0.6f;
+            }
+            auto f = formants (toShape (best), 16.5f);
+            std::printf ("            /* %s */ { %.3ff, %.3ff, %.3ff, %.3ff, %.3ff },   // %.0f %.0f %.0f for %.0f %.0f %.0f\n", phName (t.p), best.tongueX, best.tongueD, best.mouthD, best.pharynxD, best.lipD, f[0], f[1], f[2], t.f1, t.f2, t.f3);
+        }
+        return 0;
+    }
+    if (argc > 3 && std::strcmp (argv[1], "--wav") == 0)
+    {
+        const double sr = 48000, hz = argc > 4 ? std::atof (argv[4]) : 196.0; auto x = sing (argv[3], hz, sr, 0.55);
+        FILE* f = std::fopen (argv[2], "wb"); const uint32_t n = (uint32_t) x.size() * 2, rate = (uint32_t) sr, br = rate * 2, riff = 36 + n, sixteen = 16; const uint16_t pcm = 1, ch = 1, ba = 2, bits = 16;
+        std::fwrite ("RIFF", 1, 4, f); std::fwrite (&riff, 4, 1, f); std::fwrite ("WAVEfmt ", 1, 8, f); std::fwrite (&sixteen, 4, 1, f); std::fwrite (&pcm, 2, 1, f); std::fwrite (&ch, 2, 1, f); std::fwrite (&rate, 4, 1, f); std::fwrite (&br, 4, 1, f); std::fwrite (&ba, 2, 1, f); std::fwrite (&bits, 2, 1, f); std::fwrite ("data", 1, 4, f); std::fwrite (&n, 4, 1, f);
+        for (float v : x) { const int16_t s = (int16_t) std::lround (std::max (-1.0f, std::min (1.0f, v)) * 32767.0f); std::fwrite (&s, 2, 1, f); }
+        std::fclose (f); return 0;
+    }
+
+    std::printf ("== the voice engine ==\n");
+    // 1. vowels land on the published formants
+    for (auto& t : targets)
+    {
+        auto f = formants (toShape (vowelShape (t.p)), 16.5f);
+        const double e1 = 100 * (f[0] / t.f1 - 1), e2 = 100 * (f[1] / t.f2 - 1);
+        check (std::abs (e1) < 5.0 && std::abs (e2) < 5.0, "%s: F1 %.0f Hz (%+.1f %%), F2 %.0f Hz (%+.1f %%), F3 %.0f Hz for %.0f / %.0f / %.0f", phName (t.p), f[0], e1, f[1], e2, f[2], t.f1, t.f2, t.f3);
+    }
+    // 2. size scales the resonances the way a longer throat does
+    {
+        auto a = formants (toShape (vowelShape (AX)), 13.0f), b = formants (toShape (vowelShape (AX)), 19.5f);
+        check (a[1] / b[1] > 1.38 && a[1] / b[1] < 1.62, "a 13 cm tract resonates %.2f times higher than a 19.5 cm one (lengths: 1.50)", a[1] / b[1]);
+    }
+    // 3. words to sounds
+    check (syl ("hello") == "HH AX | L OW", "hello -> %s", syl ("hello").c_str());
+    check (syl ("singing") == "S IH | NG IH NG" || syl ("singing") == "S IH NG | IH NG", "singing -> %s", syl ("singing").c_str());
+    check (syl ("make") == "M EY K", "make -> %s", syl ("make").c_str());
+    check (syl ("street") == "S T R IY T", "street -> %s", syl ("street").c_str());
+    check (syl ("[D EY1 Z IY0]") == "D EY | Z IY", "[D EY1 Z IY0] -> %s", syl ("[D EY1 Z IY0]").c_str());
+    check (toSyllables ("la ~ la").size() == 3, "la ~ la is three notes");
+    check (syl ("the night is over") == "DH AX | N AY T | IH Z | OW | V ER", "the night is over -> %s", syl ("the night is over").c_str());
+    // 4. sings in tune, and the same twice
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+    {
+        Controls c; c.vibCents = 0; c.drift = 0; c.scoop = 0; auto x = sing ("[AA]", 220.0, sr, 1.0, c);
+        const double hz = pitchOf (x, (size_t) (0.4 * sr), (size_t) (0.2 * sr), sr), cents = 1200 * std::log2 (hz / 220.0);
+        bool finite = true; float pk = 0; for (float v : x) { finite = finite && std::isfinite (v); pk = std::max (pk, std::abs (v)); }
+        check (finite && std::abs (cents) < 3.0 && pk > 0.05f && pk < 1.0f, "%.0f Hz: A3 sung at %.2f Hz (%+.1f cents), peak %.1f dBFS", sr, hz, cents, 20 * std::log10 (pk));
+    }
+    {
+        auto a = sing ("hello world", 196.0, 48000, 0.4), b = sing ("hello world", 196.0, 48000, 0.4); bool same = a.size() == b.size(); for (size_t i = 0; same && i < a.size(); ++i) same = a[i] == b[i];
+        check (same, "two renders of the same words are identical to the bit");
+    }
+    // 5. consonants are there: S is hiss (bright, no pitch), M hums through the nose, a stop is silent then bursts
+    {
+        const double sr = 48000; Controls c; c.vibCents = 0;
+        auto s = sing ("[S AA]", 196, sr, 0.5, c), a = sing ("[AA]", 196, sr, 0.5, c);
+        const double cs = centroid (s, (size_t) (0.03 * sr), sr), ca = centroid (a, (size_t) (0.25 * sr), sr);
+        check (cs > 4000 && cs < 9500 && cs > 2.5 * ca, "S: centroid %.0f Hz against %.0f Hz for the vowel", cs, ca);
+        auto m = sing ("[M AA]", 196, sr, 0.5, c);
+        const double lm = rms (m, (size_t) (0.03 * sr), (size_t) (0.07 * sr)), la = rms (m, (size_t) (0.25 * sr), (size_t) (0.35 * sr));
+        check (lm > 0.02 * la && lm < 0.8 * la && centroid (m, (size_t) (0.02 * sr), sr) < 1200, "M: a hum %.1f dB under the vowel, centroid %.0f Hz", 20 * std::log10 (lm / la), centroid (m, (size_t) (0.02 * sr), sr));
+        auto t = sing ("[T AA]", 196, sr, 0.5, c);
+        const double closed = rms (t, (size_t) (0.02 * sr), (size_t) (0.05 * sr)), burst = rms (t, (size_t) (0.064 * sr), (size_t) (0.085 * sr));
+        check (closed < 0.25 * burst && burst > 0.002, "T: closed %.1f dB under its burst", 20 * std::log10 ((closed + 1e-9) / burst));
+        auto ap = sing ("[AA P]", 196, sr, 0.4, c); bool fin = true; for (float v : ap) fin = fin && std::isfinite (v);
+        check (fin && rms (ap, ap.size() - (size_t) (0.05 * sr), ap.size()) < 1e-4, "a closing consonant ends in silence (%.1f dBFS)", 20 * std::log10 (rms (ap, ap.size() - (size_t) (0.05 * sr), ap.size()) + 1e-12));
+    }
+    // 6. effort and breath do what they say
+    {
+        const double sr = 48000; Controls lo, hi; lo.vibCents = hi.vibCents = 0; lo.effort = 0.1f; hi.effort = 0.9f;
+        const double cl = centroid (sing ("[AA]", 196, sr, 0.6, lo), (size_t) (0.3 * sr), sr), ch = centroid (sing ("[AA]", 196, sr, 0.6, hi), (size_t) (0.3 * sr), sr);
+        check (ch > 1.15 * cl, "pressed is brighter than breathy: centroid %.0f against %.0f Hz", ch, cl);
+    }
+    // 7. cost
+    {
+        const double sr = 48000; auto t0 = std::chrono::steady_clock::now(); auto x = sing ("[AA]", 196, sr, 10.0);
+        const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count(), pct = 100.0 * secs / (x.size() / sr);
+        check (pct < 4.0, "one voice at 48 kHz costs %.2f %% of a core on this machine", pct);
+    }
+    std::printf ("== %d passed, %d failed ==\n", passed, failed);
+    return failed ? 1 : 0;
+}

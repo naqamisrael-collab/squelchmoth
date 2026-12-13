@@ -1,0 +1,198 @@
+#pragma once
+// SqSylph.h - Sylph: one singer made from a modelled throat and mouth (SqVoiceTractDsp.h). Type the words; each
+// note sings the next syllable. With no words it sings the vowel on the dial. On the shared synth scaffolding
+// (SqSynthCore.h: MIDI, legato, glide, HD, the FX), so it behaves in the rack like every other instrument.
+
+#include "SqSynths2.h"
+#include "SqVoiceTractDsp.h"
+
+namespace SqSynth
+{
+    struct SylphVoice : public VoiceBase
+    {
+        SqTract::Singer singer;
+        SqTract::Syl next;                      // set by the plug-in just before start
+        float cm = 16.5f; bool fresh = true;
+        float tmp[128] = {};
+
+        void prepare (double rate)   { VoiceBase::prepare (rate); singer.prepare (rate, cm, 0x5eed1234u); fresh = true; }
+        void start (int n, float vel, float glideSecs, float fromHz)
+        {
+            startBase (n, vel, glideSecs, fromHz);
+            if (std::abs (singer.lengthCm - cm) > 0.05f || singer.finished) { singer.prepare (sr, cm, 0x5eed1234u); }
+            singer.start (next, hz, false);
+        }
+        /** The next syllable on a note that joins the one before (legato). */
+        void slur (int n, float glideSecs)   { retarget (n, glideSecs); releasing = false; singer.start (next, hz, true); }
+        void release() override              { VoiceBase::release(); singer.stop(); }
+        void kill() override                 { VoiceBase::kill(); singer.prepare (sr, cm, 0x5eed1234u); }
+        inline void render (float* l, float* r, int n)
+        {
+            singer.setPitch (chunkFrequency (bend));
+            for (int pos = 0; pos < n; pos += 64)
+            {
+                const int m = juce::jmin (64, n - pos);
+                singer.control ((float) (m / sr));
+                juce::FloatVectorOperations::clear (tmp, m);
+                singer.render (tmp, m);
+                for (int i = 0; i < m; ++i) { l[pos + i] += tmp[i]; r[pos + i] += tmp[i]; }
+            }
+            if (singer.finished) active = false;
+        }
+    };
+
+    class SqSylphPlugin : public SynthPluginBase<SylphVoice, 1>
+    {
+    public:
+        enum P { size, air, effort, movement, bright, breath, rough, fry, ring, nasal, vowel, glide, vibRate, vibDepth, vibDelay, scoop, drift,
+                 attack, release, consonants, speed, velSens, doubleMix, fxDelay, fxDelayTime, fxDelayFb, fxReverb, fxSize, width, level, numParams };
+        static constexpr const char* xmlTypeName = "sqmSylph";
+        static const char* getPluginName()   { return NEEDS_TRANS("Sylph"); }
+        juce::String getName() const override { return "Sylph"; }
+        juce::String getPluginType() override { return xmlTypeName; }
+        juce::String getShortName (int) override { return "Sylph"; }
+        juce::String getSelectableDescription() override { return "Sylph singing voice"; }
+
+        /** The words the "Words" presets load (a preset names one by its place here). */
+        static juce::StringArray wordSets()   { return { "hello world", "la la la la", "ooh ~ ah ~", "daisy daisy give me your answer do" }; }
+        static juce::StringArray vowelNames()   { return { "AH (father)", "A (cat)", "UH (cup)", "AW (law)", "EH (bed)", "ER (bird)", "AY (day)", "IH (sit)", "EE (see)", "OH (go)", "U (book)", "OO (blue)" }; }
+        static SqTract::Ph vowelPh (int i)
+        {
+            static const SqTract::Ph v[] = { SqTract::AA, SqTract::AE, SqTract::AH, SqTract::AO, SqTract::EH, SqTract::ER, SqTract::EY, SqTract::IH, SqTract::IY, SqTract::OW, SqTract::UH, SqTract::UW };
+            return v[juce::jlimit (0, 11, i)];
+        }
+
+        SqSylphPlugin (te::PluginCreationInfo info) : SynthPluginBase<SylphVoice, 1> (info)
+        {
+            const std::vector<SqDsp::ParamSpec> specs = {
+                { "size", "Size", 10.5f, 19.5f, 16.5f, 1, " cm", 1 }, { "air", "Air", 0, 100, 60, 1, " %", 0 }, { "effort", "Effort", 0, 100, 45, 1, " %", 0 }, { "movement", "Movement", 0, 150, 100, 1, " %", 0 },
+                { "bright", "Bright", -12, 12, 0, 1, " dB", 1 }, { "breath", "Breath", 0, 100, 15, 1, " %", 0 }, { "rough", "Rough", 0, 100, 0, 1, " %", 0 }, { "fry", "Fry", 0, 100, 0, 1, " %", 0 },
+                { "ring", "Ring", 0, 100, 20, 1, " %", 0 }, { "nasal", "Nasal", 0, 100, 10, 1, " %", 0 }, { "vowel", "Vowel", 0, 11, 0, 1, "", 0 }, { "glide", "Glide", 0, 2000, 60, 0.4f, " ms", 0 },
+                { "vibRate", "Vibrato Rate", 3, 8, 5.6f, 1, " Hz", 1 }, { "vibDepth", "Vibrato Depth", 0, 200, 35, 0.6f, " ct", 0 }, { "vibDelay", "Vibrato Delay", 0, 2000, 350, 0.6f, " ms", 0 },
+                { "scoop", "Scoop", 0, 300, 40, 0.6f, " ct", 0 }, { "drift", "Drift", 0, 30, 6, 1, " ct", 0 }, { "attack", "Attack", 1, 2000, 25, 0.35f, " ms", 0 }, { "release", "Release", 5, 4000, 180, 0.35f, " ms", 0 },
+                { "consonants", "Consonants", 0, 200, 100, 1, " %", 0 }, { "speed", "Articulation", 50, 200, 100, 1, " %", 0 }, { "velSens", "Velocity", 0, 100, 50, 1, " %", 0 },
+                { "doubleMix", "Double", 0, 100, 0, 1, " %", 0 }, { "fxDelay", "Delay", 0, 100, 0, 1, " %", 0 }, { "fxDelayTime", "Delay Time", 0.125f, 2, 0.5f, 1, " beats", 3 }, { "fxDelayFb", "Delay FB", 0, 95, 35, 1, " %", 0 },
+                { "fxReverb", "Reverb", 0, 100, 18, 1, " %", 0 }, { "fxSize", "Reverb Size", 0, 100, 55, 1, " %", 0 }, { "width", "Width", 0, 200, 100, 1, " %", 0 }, { "level", "Level", -24, 12, 0, 1, " dB", 1 } };
+            jassert ((int) specs.size() == numParams);
+            bank.create (*this, specs);
+            lyrics.referTo (state, "lyrics", getUndoManager(), juce::String());
+            polyMode = 2; glideMode = 2; maxPoly = 1; quality = 0; defaultQuality = 0;      // the tract already runs at twice the rate
+            parseLyrics();
+        }
+        ~SqSylphPlugin() override {}
+        void resetProps (juce::UndoManager* um) override   { SynthPluginBase::resetProps (um); polyMode.setValue (2, um); glideMode.setValue (2, um); maxPoly.setValue (1, um); quality.setValue (0, um); }
+
+        //==========================================================================
+        // The words
+        juce::CachedValue<juce::String> lyrics;
+        void setLyrics (const juce::String& text)   { lyrics.setValue (text, getUndoManager()); parseLyrics(); }
+        juce::String getLyrics() const              { return lyrics.get(); }
+        void restartLyrics()                        { lyricPos = 0; }
+        int lyricPosition() const                   { return lyricPos.load(); }
+        int syllableCount() const                   { const juce::SpinLock::ScopedLockType sl (lock); return (int) syllables.size(); }
+        /** The syllables as text, e.g. "HH AX | L OW", for the display and for Claude. */
+        juce::String describeSyllables() const
+        {
+            const juce::SpinLock::ScopedLockType sl (lock); juce::StringArray parts;
+            for (auto& s : syllables)
+            {
+                if (s.text == "~") { parts.add ("~"); continue; }
+                juce::String t; for (auto p : s.onset) t << SqTract::phName (p) << " "; t << SqTract::phName (s.vowel); for (auto p : s.coda) t << " " << SqTract::phName (p);
+                parts.add (t);
+            }
+            return parts.joinIntoString (" | ");
+        }
+        void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id) override
+        {
+            SynthPluginBase::valueTreePropertyChanged (v, id);
+            if (v == state && id == juce::Identifier ("lyrics")) { lyrics.forceUpdateOfCachedValue(); parseLyrics(); }
+        }
+        void restorePluginStateFromValueTree (const juce::ValueTree& v) override
+        {
+            SynthPluginBase::restorePluginStateFromValueTree (v);
+            if (v.hasProperty ("lyrics")) lyrics.setValue (v.getProperty ("lyrics").toString(), nullptr);
+            parseLyrics();
+        }
+
+        //==========================================================================
+        void prepared (double rate) override
+        {
+            ringEq.reset(); brightEq.reset(); lastRing = lastBright = -999.0f; masterRate = rate; lyricPos = 0; wasPlaying = false;
+        }
+        void noteOn (int note, float vel) override
+        {
+            held.removeAllInstancesOf (note); held.add (note);
+            auto& v = voices[0];
+            // the next syllable: from the words, or the vowel on the dial
+            SqTract::Syl s; s.vowel = vowelPh ((int) std::lround (bank[vowel]));
+            {
+                const juce::SpinLock::ScopedTryLockType sl (lock);
+                if (sl.isLocked() && ! pods.empty()) { const int n = (int) pods.size(); s = pods[(size_t) (lyricPos.load() % n)]; lyricPos = (lyricPos.load() + 1) % n; }
+            }
+            v.next = s; v.cm = bank[size]; v.bend = pitchBend;
+            const bool joined = v.active && ! v.releasing;
+            if (joined) { v.slur (note, glideSeconds (true)); v.velocity = vel; }
+            else v.start (note, vel, 0.0f, lastNoteHz);
+            lastNoteHz = (float) SqDsp::noteHz (note); lastNoteNumber = note;
+        }
+        void noteOff (int note) override
+        {
+            held.removeAllInstancesOf (note);
+            auto& v = voices[0];
+            if (! held.isEmpty()) { if (v.active && ! v.releasing && v.note == note) v.retarget (held.getLast(), glideSeconds (true)); return; }   // back to the note still held, on the same vowel
+            if (sustainPedal) return;
+            if (v.active && ! v.releasing) v.release();
+        }
+        void updateChunk (const ModValues& mv) override
+        {
+            if (transportPlaying && ! wasPlaying) lyricPos = 0;          // the song starts: so do the words
+            wasPlaying = transportPlaying;
+            auto& c = voices[0].singer.c; const float vel = voices[0].velocity, vs = bank[velSens] * 0.01f;
+            c.air = juce::jlimit (0.0f, 1.0f, bank[air] * 0.01f * (1.0f - vs + vs * (0.4f + 0.75f * vel)) + 0.5f * aftertouch);
+            c.effort = juce::jlimit (0.0f, 1.0f, bank[effort] * 0.01f + 0.15f * vs * (vel - 0.6f)); c.breath = bank[breath] * 0.01f; c.rough = bank[rough] * 0.01f; c.fry = bank[fry] * 0.01f;
+            c.nasal = bank[nasal] * 0.01f; c.movement = bank[movement] * 0.01f; c.consonants = bank[consonants] * 0.01f; c.speed = bank[speed] * 0.01f;
+            c.vibRate = bank[vibRate]; c.vibCents = bank[vibDepth] * (1.0f + 1.5f * mv.v[(int) ModSource::modWheel]); c.vibDelay = bank[vibDelay] * 0.001f; c.scoop = bank[scoop]; c.drift = bank[drift];
+            c.attack = bank[attack] * 0.001f; c.release = bank[release] * 0.001f;
+            glideTime = bank[glide] * 0.001f;
+            const float rg = bank[ring] * 0.09f, br = bank[bright];
+            if (std::abs (rg - lastRing) > 0.01f) { ringEq.peak (masterRate, 3000.0, 1.6, rg); lastRing = rg; }
+            if (std::abs (br - lastBright) > 0.01f) { brightEq.highShelf (masterRate, 3500.0, br); lastBright = br; }
+        }
+        void renderMaster (float* l, float* r, int n) override
+        {
+            for (int i = 0; i < n; ++i) { const float y = brightEq.process (ringEq.process (l[i])); l[i] = y; r[i] = y; }       // the voice is mono until here
+            renderFx (l, r, n, bank[doubleMix] * 0.006f, bank[fxDelay] * 0.01f, bank[fxDelayTime], bank[fxDelayFb] * 0.01f, bank[fxReverb] * 0.01f, bank[fxSize] * 0.01f, bank[width] * 0.01f, bank[level]);
+        }
+        /** For the face: the mouth's shape now (diameter of every section, glottis first) and what it is singing. */
+        int tractSections() const                 { return voices[0].singer.tract.n; }
+        float tractDiameter (int i) const         { return voices[0].singer.tract.d[(size_t) juce::jlimit (0, SqTract::maxSections - 1, i)]; }
+        float velumOpening() const                { return voices[0].singer.tract.velumNow; }
+        float voiceLevel() const                  { return voices[0].singer.level; }
+
+    private:
+        void renderFx (float* l, float* r, int n, float chorusMix, float delayMix, float delayBeats, float delayFb, float reverbMix, float reverbSize, float wid, float levelDb)
+        {
+            const float dt = juce::jlimit (0.02f, 2.0f, (float) (60.0 / bpm) * delayBeats);
+            for (int i = 0; i < n; ++i)
+            {
+                if (chorusMix > 0.001f) chorus.process (l[i], r[i], 0.35f, 0.5f, chorusMix);
+                if (delayMix > 0.001f) delay.process (l[i], r[i], dt, dt * 0.75f, delayFb, 5000.0f, delayMix, true);
+            }
+            reverb.set (reverbSize, 0.4f, 1.0f, reverbMix); reverb.process (l, r, n);
+            const float g = juce::Decibels::decibelsToGain (levelDb);
+            for (int i = 0; i < n; ++i) { const float mid = 0.5f * (l[i] + r[i]), side = 0.5f * (l[i] - r[i]) * wid; l[i] = (mid + side) * g; r[i] = (mid - side) * g; }
+        }
+        void parseLyrics()
+        {
+            auto parsed = SqTract::toSyllables (lyrics.get().toStdString());
+            std::vector<SqTract::Syl> flat; flat.reserve (parsed.size()); for (auto& x : parsed) flat.emplace_back (x);
+            const juce::SpinLock::ScopedLockType sl (lock);
+            syllables.swap (parsed); pods.swap (flat); lyricPos = 0;
+        }
+        mutable juce::SpinLock lock;
+        std::vector<SqTract::Syllable> syllables; std::vector<SqTract::Syl> pods;
+        std::atomic<int> lyricPos { 0 };
+        bool wasPlaying = false;
+        SqTract::Biquad ringEq, brightEq; float lastRing = -999.0f, lastBright = -999.0f; double masterRate = 48000.0;
+    };
+}
