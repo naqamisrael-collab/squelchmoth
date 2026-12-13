@@ -20,7 +20,7 @@ namespace SqSynth
     {
         SqTract::Singer singer; SqTract::Syl next;
         float cm = 16.5f, pan = 0.0f, gain = 1.0f, detune = 0.0f, vibMul = 1.0f, vibPhase0 = 0.0f;
-        int slot = 0, countdown = 0; bool started = false, stopAtStart = false; uint32_t seed = 1;
+        int slot = 0, countdown = 0, parent = -1; bool started = false, stopAtStart = false; uint32_t seed = 1;
         float tmp[64] = {};
 
         void prepare (double rate)   { VoiceBase::prepare (rate); singer.prepare (rate, cm, seed); started = false; }
@@ -57,13 +57,46 @@ namespace SqSynth
     {
     public:
         enum P { section, singers, body, sizeSpread, tuneSpread, tightness, air, effort, breath, bright, ring, nasal, vowel, vibRate, vibDepth, vibDelay, vibAgree,
-                 scoop, drift, attack, release, consonants, speed, velSens, spread, room, roomSize, width, level, numParams };
+                 scoop, drift, attack, release, consonants, speed, velSens, spread, room, roomSize, width, level, harmony, harmKey, harmScale, numParams };
         static constexpr const char* xmlTypeName = "sqmSwarmChoir";
         static const char* getPluginName()   { return NEEDS_TRANS("Swarm Choir"); }
         juce::String getName() const override { return "Swarm Choir"; }
         juce::String getPluginType() override { return xmlTypeName; }
         juce::String getShortName (int) override { return "Swarm"; }
         juce::String getSelectableDescription() override { return "Swarm Choir"; }
+
+        // ---- Harmony (2.25): one played note brings on the other parts, in the key
+        static juce::StringArray harmonyNames()   { return { "OFF", "OCTAVES", "THIRD ABOVE", "THIRD BELOW", "SIXTH BELOW", "TRIAD ABOVE", "TRIAD BELOW", "SEVENTH", "FIFTHS", "FOUR PARTS" }; }
+        static juce::StringArray harmScaleNames() { return { "MAJOR", "MINOR" }; }
+        /** A note moved `steps` places along the key's scale. A note outside the key keeps its distance from the scale note under it. */
+        static int diatonic (int note, int steps, int key, bool minor)
+        {
+            static const int maj[7] = { 0, 2, 4, 5, 7, 9, 11 }, mnr[7] = { 0, 2, 3, 5, 7, 8, 10 };
+            const int* sc = minor ? mnr : maj;
+            const int rel = note - key, oct = (int) std::floor (rel / 12.0), pc = rel - 12 * oct;
+            int deg = 0; for (int i = 0; i < 7; ++i) if (sc[i] <= pc) deg = i;
+            const int off = pc - sc[deg], d = deg + steps, dOct = (int) std::floor (d / 7.0), dd = d - 7 * dOct;
+            return key + 12 * (oct + dOct) + sc[dd] + off;
+        }
+        /** The notes a played note brings with it (not counting itself). Returns how many. */
+        static int harmonyNotes (int mode, int note, int key, bool minor, int out[3])
+        {
+            auto st = [&] (int steps) { return juce::jlimit (0, 127, diatonic (note, steps, key, minor)); };
+            switch (mode)
+            {
+                case 1: out[0] = juce::jlimit (0, 127, note - 12); out[1] = juce::jlimit (0, 127, note + 12); return 2;
+                case 2: out[0] = st (2); return 1;
+                case 3: out[0] = st (-2); return 1;
+                case 4: out[0] = st (-5); return 1;
+                case 5: out[0] = st (2); out[1] = st (4); return 2;
+                case 6: out[0] = st (-2); out[1] = st (-4); return 2;
+                case 7: out[0] = st (2); out[1] = st (4); out[2] = st (6); return 3;
+                case 8: out[0] = juce::jlimit (0, 127, note + 7); out[1] = juce::jlimit (0, 127, note + 12); return 2;
+                case 9: out[0] = st (-2); out[1] = st (-4); out[2] = juce::jlimit (0, 127, st (-4) - 12); return 3;      // the played note on top, two parts under it, the bass on the root of that chord an octave lower
+                default: return 0;
+            }
+        }
+        bool voiceHeld (const ChoirVoice& v) const override   { return held.contains (v.parent); }
 
         static juce::StringArray sectionNames()   { return { "MIXED (BY PITCH)", "SOPRANOS", "ALTOS", "TENORS", "BASSES", "CHILDREN" }; }
         /** How long a singer's throat is: by section, or - in a mixed choir - by the note (low notes go to big voices). */
@@ -86,7 +119,8 @@ namespace SqSynth
                 { "vibRate", "Vibrato Rate", 3, 8, 5.4f, 1, " Hz", 1 }, { "vibDepth", "Vibrato Depth", 0, 200, 22, 0.6f, " ct", 0 }, { "vibDelay", "Vibrato Delay", 0, 2000, 450, 0.6f, " ms", 0 }, { "vibAgree", "Vibrato Agree", 0, 100, 30, 1, " %", 0 },
                 { "scoop", "Scoop", 0, 300, 25, 0.6f, " ct", 0 }, { "drift", "Drift", 0, 30, 8, 1, " ct", 0 }, { "attack", "Attack", 1, 2000, 70, 0.35f, " ms", 0 }, { "release", "Release", 5, 4000, 350, 0.35f, " ms", 0 },
                 { "consonants", "Consonants", 0, 200, 90, 1, " %", 0 }, { "speed", "Articulation", 50, 200, 100, 1, " %", 0 }, { "velSens", "Velocity", 0, 100, 40, 1, " %", 0 },
-                { "spread", "Stage Width", 0, 100, 75, 1, " %", 0 }, { "room", "Room", 0, 100, 32, 1, " %", 0 }, { "roomSize", "Room Size", 0, 100, 70, 1, " %", 0 }, { "width", "Width", 0, 200, 100, 1, " %", 0 }, { "level", "Level", -24, 12, -9, 1, " dB", 1 } };   // -9: three notes with two singers each measured -3.2 dBFS at -3
+                { "spread", "Stage Width", 0, 100, 75, 1, " %", 0 }, { "room", "Room", 0, 100, 32, 1, " %", 0 }, { "roomSize", "Room Size", 0, 100, 70, 1, " %", 0 }, { "width", "Width", 0, 200, 100, 1, " %", 0 }, { "level", "Level", -24, 12, -9, 1, " dB", 1 },
+                { "harmony", "Harmony", 0, 9, 0, 1, "", 0 }, { "harmKey", "Key", 0, 11, 0, 1, "", 0 }, { "harmScale", "Scale", 0, 1, 0, 1, "", 0 } };   // -9: three notes with two singers each measured -3.2 dBFS at -3
             jassert ((int) specs.size() == numParams);
             bank.create (*this, specs);
             SylphDictionary::load();
@@ -180,11 +214,20 @@ namespace SqSynth
                     current = pods[(size_t) (at % n)]; lyricPos = at + 1;
                 }
             }
+            sing (note, note, vel);
+            int extra[3]; const int ne = harmonyNotes ((int) std::lround (bank[harmony]), note, juce::jlimit (0, 11, (int) std::lround (bank[harmKey])), bank[harmScale] > 0.5f, extra);
+            for (int i = 0; i < ne; ++i) if (extra[i] != note) sing (extra[i], note, vel * 0.85f);       // the played line a little in front of its harmony
+            lastNoteHz = (float) SqDsp::noteHz (note); lastNoteNumber = note;
+        }
+        /** Brings on this note's singers. `parent` is the key that was played: letting it go lets these go. */
+        void sing (int note, int parent, float vel)
+        {
             const int count = juce::jlimit (1, 4, (int) std::lround (bank[singers])), sec = juce::jlimit (0, 5, (int) std::lround (bank[section]));
             const float base = throatFor (sec, note) + bank[body], g = 1.0f / std::sqrt ((float) count);
             for (int u = 0; u < count; ++u)
             {
                 auto* v = allocateVoice(); if (v == nullptr) break;
+                v->parent = parent;
                 // who this singer is: always the same for the same note and place in the section, so a song renders the same twice
                 const float h1 = choirHash (note, u, 1), h2 = choirHash (note, u, 2), h3 = choirHash (note, u, 3), h4 = choirHash (note, u, 4), h5 = choirHash (note, u, 5), h6 = choirHash (note, u, 6);
                 v->cm = juce::jlimit (10.5f, 19.5f, base + 1.6f * bank[sizeSpread] * 0.01f * h1);
@@ -195,13 +238,12 @@ namespace SqSynth
                 v->gain = g; v->seed = (uint32_t) (1000003 * (note + 1) + 7919 * (u + 1)); v->next = current; v->bend = pitchBend; v->unisonIndex = u;
                 v->start (note, vel, 0.0f, 0.0f);
             }
-            lastNoteHz = (float) SqDsp::noteHz (note); lastNoteNumber = note;
         }
         void noteOff (int note) override
         {
             held.removeAllInstancesOf (note);
             if (sustainPedal) return;
-            for (auto& v : voices) if (v.active && v.note == note && ! v.releasing) v.release();
+            for (auto& v : voices) if (v.active && v.parent == note && ! v.releasing) v.release();
         }
         void updateChunk (const ModValues& mv) override
         {

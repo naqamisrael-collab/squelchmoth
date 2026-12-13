@@ -3599,6 +3599,42 @@ inline int runSelfTest()
             call ("swarm_choir", R"({"track":"Sw","action":"preset","preset":"Words | Hallelujah"})");
             auto g2 = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sw","action":"get"})"));
             check ((int) g2["syllable_count"] == 8, "Swarm Choir: a Words preset brings its words (" + g2["syllables"].toString() + ")");
+            // 2.25 Harmony: one played note, the chord in the key
+            {
+                using SC = SqSynth::SqSwarmChoirPlugin;
+                int o1[3], o2[3], o3[3];
+                const bool tables = SC::diatonic (60, 2, 0, false) == 64 && SC::diatonic (64, 2, 0, false) == 67 && SC::diatonic (61, 2, 0, false) == 65 && SC::diatonic (57, -2, 9, true) == 53 && SC::diatonic (71, 1, 0, false) == 72
+                                    && SC::harmonyNotes (5, 57, 9, true, o1) == 2 && o1[0] == 60 && o1[1] == 64 && SC::harmonyNotes (5, 57, 9, false, o2) == 2 && o2[0] == 61 && o2[1] == 64
+                                    && SC::harmonyNotes (9, 69, 9, true, o3) == 3 && o3[0] == 65 && o3[1] == 62 && o3[2] == 50 && SC::harmonyNotes (0, 60, 0, false, o3) == 0;
+                check (tables, "Swarm Choir Harmony: A in A minor brings C and E, in A major C# and E; four parts under an A are F, D and a low D; a note outside the key keeps its distance");
+                call ("add_track", R"({"kind":"instrument","name":"Sh","instrument":"Swarm Choir"})");
+                call ("swarm_choir", R"({"track":"Sh","action":"set","params":{"singers":1,"tuneSpread":0,"tightness":0,"vibDepth":0,"drift":0,"scoop":0,"room":0,"spread":0,"harmony":"triad above","key":"A","scale":"minor"}})");
+                call ("create_midi_clip", R"({"track":"Sh","length_bars":1,"notes":[{"pitch":57,"start_beat":0,"length_beats":3}]})");
+                auto bounceSh = [&] (const char* name) { auto f = dir.getChildFile (name); f.deleteFile(); call ("bounce", "{\"path\":\"" + f.getFullPathName() + "\",\"tracks\":[\"Sh\"],\"start_bar\":1,\"end_bar\":3,\"bit_depth\":32}"); return f; };
+                double hsr = 44100.0;
+                auto loadSh = [&] (const juce::File& f) { juce::AudioBuffer<float> b; juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f)); if (rd != nullptr) { b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); hsr = rd->sampleRate; } return b; };
+                auto toneDb = [&] (const juce::AudioBuffer<float>& b, double hz) { const int i0 = (int) (0.5 * hsr), i1 = juce::jmin (b.getNumSamples(), (int) (1.3 * hsr)); if (i1 <= i0) return -200.0; double re = 0, im = 0; auto* p = b.getReadPointer (0);
+                    for (int i = i0; i < i1; ++i) { const double w = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * (i - i0) / (double) (i1 - i0)), ph = 2.0 * juce::MathConstants<double>::pi * hz * i / hsr; re += w * p[i] * std::cos (ph); im += w * p[i] * std::sin (ph); }
+                    return 20.0 * std::log10 (2.0 * std::sqrt (re * re + im * im) / (0.5 * (i1 - i0)) + 1e-12); };
+                auto tailDb = [&] (const juce::AudioBuffer<float>& b) { const int i0 = (int) (3.0 * hsr), i1 = juce::jmin (b.getNumSamples(), (int) (3.9 * hsr)); if (i1 <= i0) return 0.0; double s2 = 0; auto* p = b.getReadPointer (0); for (int i = i0; i < i1; ++i) s2 += (double) p[i] * p[i]; return 10.0 * std::log10 (s2 / (i1 - i0) + 1e-20); };
+                const double A3 = 220.0, C4 = 261.626, Cs4 = 277.183, E4 = 329.628;
+                const auto Mi = loadSh (bounceSh ("swarm-harm-minor.wav")); const double miA = toneDb (Mi, A3), miC = toneDb (Mi, C4), miCs = toneDb (Mi, Cs4), miE = toneDb (Mi, E4);
+                call ("swarm_choir", R"({"track":"Sh","action":"set","params":{"scale":"major"}})");
+                const auto Ma = loadSh (bounceSh ("swarm-harm-major.wav")); const double maC = toneDb (Ma, C4), maCs = toneDb (Ma, Cs4), maE = toneDb (Ma, E4);
+                call ("swarm_choir", R"({"track":"Sh","action":"set","params":{"harmony":"off"}})");
+                const auto Of = loadSh (bounceSh ("swarm-harm-off.wav")); const double ofA = toneDb (Of, A3), ofC = toneDb (Of, C4), ofE = toneDb (Of, E4);
+                check (Mi.getNumSamples() > 0 && miA > -60.0 && miC > miCs + 15.0 && miE > miCs + 15.0 && maCs > maC + 15.0 && maE > maC + 15.0,
+                       "Swarm Choir Harmony: one A3 with Triad Above sings C4 and E4 in A minor (C4 " + juce::String (miC, 1) + ", E4 " + juce::String (miE, 1) + ", C#4 " + juce::String (miCs, 1) + " dB) and C#4 and E4 in A major (C#4 " + juce::String (maCs, 1) + ", C4 " + juce::String (maC, 1) + " dB)");
+                check (Of.getNumSamples() > 0 && ofA > -60.0 && ofC < miC - 15.0 && ofE < miE - 15.0, "Swarm Choir Harmony: switched off, only the played note sings (C4 " + juce::String (ofC, 1) + " dB against " + juce::String (miC, 1) + ", E4 " + juce::String (ofE, 1) + " against " + juce::String (miE, 1) + ")");
+                // the choir's own tail falls about 25 dB a second with or without harmony; a part left singing would not fall at all
+                auto sungDb = [&] (const juce::AudioBuffer<float>& b) { const int i0 = (int) (1.0 * hsr), i1 = juce::jmin (b.getNumSamples(), (int) (1.4 * hsr)); if (i1 <= i0) return 0.0; double s2 = 0; auto* p = b.getReadPointer (0); for (int i = i0; i < i1; ++i) s2 += (double) p[i] * p[i]; return 10.0 * std::log10 (s2 / (i1 - i0) + 1e-20); };
+                const double fallH = sungDb (Mi) - tailDb (Mi), fallO = sungDb (Of) - tailDb (Of);
+                check (fallH > 35.0 && fallH > fallO - 3.0 && peakOf (dir.getChildFile ("swarm-harm-minor.wav")) < 1.0f, "Swarm Choir Harmony: letting the key go lets every part go (the chord has fallen " + juce::String (fallH, 1) + " dB a second and a half after the note ends, a single note " + juce::String (fallO, 1) + ")");
+                auto gh = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"preset","preset":"One Finger | Four Part Minor"})"));
+                auto gh2 = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"get"})"));
+                check (gh2["harmony_name"].toString() == "four parts" && gh2["harmony_key"].toString() == "A minor", "Swarm Choir Harmony: a One Finger preset sets the mode and the key (" + gh2["harmony_name"].toString() + ", " + gh2["harmony_key"].toString() + ")");
+                call ("delete_track", R"({"track":"Sh"})");
+            }
             call ("delete_track", R"({"track":"Sw"})");
         }
 
