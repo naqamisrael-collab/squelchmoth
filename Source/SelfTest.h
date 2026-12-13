@@ -3740,6 +3740,75 @@ inline int runSelfTest()
                 check (thr != nullptr && std::abs (thr->getCurrentValue() + 27.5f) < 0.01f && cpy != nullptr && thr2 != nullptr && std::abs (thr2->getCurrentValue() + 27.5f) < 0.01f
                        && cpy->slotInfo (5).name == "Ember Tape" && cpy->slotInfo (5).preset.endsWith ("Vocal Warmth") && ! cpy->stageOn (2) && cpy->stageOn (4),
                        "Sirenwing: a stage's own setting (Dynamics Threshold 1 at -27.5 dB), a swapped stage (Ember Tape) and a stage switched off all come back from a saved session");
+                // 2.24 Match: a reference made from this very take by a KNOWN equaliser must come back as that equaliser's
+                // curve, the matched bounce must have the reference's tone, and Match at 0 % must leave the chain as it was.
+                {
+                    juce::AudioBuffer<float> rich (1, (int) (fs * 10.0)); rich.clear();
+                    { juce::Random rnd (24); int w = 0; const int mids[] = { 45, 50, 52, 57, 55, 52, 48, 45, 50, 57, 52, 55, 48, 50, 45, 52 };
+                      for (int m : mids)
+                      {
+                          const double f = 440.0 * std::pow (2.0, (m - 69) / 12.0); const int len = (int) (fs * 0.5), gap = (int) (fs * 0.12); double ph = 0;
+                          for (int i = 0; i < len && w < rich.getNumSamples(); ++i, ++w)
+                          { const double t = i / fs; ph += 2.0 * juce::MathConstants<double>::pi * f / fs; const double env = juce::jmin (1.0, t / 0.02) * juce::jmin (1.0, (0.5 - t) / 0.04);
+                            double v = 0; for (int h = 1; h <= 40; ++h) v += std::sin (h * ph) / h; rich.setSample (0, w, (float) (v * 0.06 * env)); }
+                          w += gap;
+                      }
+                      for (int i = 0; i < rich.getNumSamples(); ++i) rich.setSample (0, i, rich.getSample (0, i) + (rnd.nextFloat() * 2.0f - 1.0f) * 0.0006f); }
+                    auto writeWav = [] (const juce::File& f, const juce::AudioBuffer<float>& b, double rate) { juce::WavAudioFormat fmt; f.deleteFile();
+                        if (auto os = std::unique_ptr<juce::OutputStream> (f.createOutputStream())) if (auto wr = std::unique_ptr<juce::AudioFormatWriter> (fmt.createWriterFor (os.get(), rate, (unsigned int) b.getNumChannels(), 24, {}, 0))) { os.release(); wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); } };
+                    auto richWav = sdir.getChildFile ("rich take.wav"); writeWav (richWav, rich, fs);
+                    call ("add_track", R"({"kind":"audio","name":"SM"})");
+                    call ("import_audio", R"({"track":"SM","path":")" + richWav.getFullPathName().replace ("\\", "/") + R"(","start_bar":1})");
+                    call ("sirenwing", R"({"track":"SM","action":"add","preset":"Rap No Tune | Upfront Bars"})");
+                    call ("sirenwing", R"({"track":"SM","action":"stage","stage":8,"on":false})");
+                    SqSirenwingPlugin* sm = nullptr;
+                    if (auto* tt = session->findTrack ("SM")) for (auto pl : tt->pluginList) if (auto x = dynamic_cast<SqSirenwingPlugin*> (pl)) sm = x;
+                    double bsr = 44100.0;
+                    auto loadR = [&] (const juce::File& f) { juce::AudioBuffer<float> b; juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f)); if (rd != nullptr) { b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); bsr = rd->sampleRate; } return b; };
+                    auto bounceSM = [&] (const char* name) { auto f = sdir.getChildFile (name); f.deleteFile(); call ("bounce", "{\"path\":\"" + f.getFullPathName().replace ("\\", "/") + "\",\"tracks\":[\"SM\"],\"start_bar\":1,\"end_bar\":6,\"bit_depth\":32}"); return loadR (f); };
+                    const auto A = bounceSM ("match-a.wav");
+                    // the known equaliser: +6 dB shelf from 4 kHz, -5 dB bell at 300 Hz
+                    const auto shelf = juce::IIRCoefficients::makeHighShelf (bsr, 4000.0, 0.707, juce::Decibels::decibelsToGain (6.0f)), bell = juce::IIRCoefficients::makePeakFilter (bsr, 300.0, 1.0, juce::Decibels::decibelsToGain (-5.0f));
+                    juce::AudioBuffer<float> ref (1, A.getNumSamples());
+                    if (A.getNumSamples() > 0) { ref.copyFrom (0, 0, A, 0, 0, A.getNumSamples()); juce::IIRFilter f1, f2; f1.setCoefficients (shelf); f2.setCoefficients (bell); f1.processSamples (ref.getWritePointer (0), ref.getNumSamples()); f2.processSamples (ref.getWritePointer (0), ref.getNumSamples()); }
+                    auto refWav = sdir.getChildFile ("reference.wav"); writeWav (refWav, ref, bsr);
+                    auto toneGap = [&] (const juce::AudioBuffer<float>& x, const juce::AudioBuffer<float>& y) -> double
+                    {
+                        SirenMatch::Bands X, Y; if (x.getNumSamples() == 0 || y.getNumSamples() == 0 || ! SirenMatch::ltas (x.getReadPointer (0), x.getNumSamples(), bsr, X) || ! SirenMatch::ltas (y.getReadPointer (0), y.getNumSamples(), bsr, Y)) return 99.0;
+                        double mean = 0; int cnt = 0; for (int k = 0; k < SirenMatch::numBands; ++k) if (SirenMatch::centreHz (k) >= 200.0 && SirenMatch::centreHz (k) <= 8000.0) { mean += X[(size_t) k] - Y[(size_t) k]; ++cnt; }
+                        mean /= juce::jmax (1, cnt); double worst = 0;
+                        for (int k = 0; k < SirenMatch::numBands; ++k) if (SirenMatch::centreHz (k) >= 100.0 && SirenMatch::centreHz (k) <= 8000.0) worst = juce::jmax (worst, std::abs (X[(size_t) k] - Y[(size_t) k] - mean));
+                        return worst;
+                    };
+                    const double gapBefore = toneGap (ref, A);
+                    auto mv = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match","path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})"));
+                    // what the curve should be: the known equaliser at each band centre, level taken out, eased like the curve is
+                    std::array<double, SirenMatch::numBands> known {}; double km = 0; int kc = 0;
+                    for (int k = 0; k < SirenMatch::numBands; ++k) { known[(size_t) k] = SirenMatch::peakDbAt (shelf, SirenMatch::centreHz (k), bsr) + SirenMatch::peakDbAt (bell, SirenMatch::centreHz (k), bsr); if (SirenMatch::centreHz (k) >= 200.0 && SirenMatch::centreHz (k) <= 8000.0) { km += known[(size_t) k]; ++kc; } }
+                    km /= juce::jmax (1, kc); double curveErr = 0; juce::String curveTxt;
+                    for (int k = 0; k < SirenMatch::numBands; ++k)
+                    {
+                        if (SirenMatch::centreHz (k) < 100.0 || SirenMatch::centreHz (k) > 8000.0) continue;
+                        const double want = 0.25 * known[(size_t) juce::jmax (0, k - 1)] + 0.5 * known[(size_t) k] + 0.25 * known[(size_t) juce::jmin (SirenMatch::numBands - 1, k + 1)] - km;
+                        const double got = (double) mv["match"]["curve"][k]["db"]; curveErr = juce::jmax (curveErr, std::abs (got - want));
+                        if (k == 6 || k == 12 || k == 18) curveTxt << juce::roundToInt (SirenMatch::centreHz (k)) << " Hz " << juce::String (got, 1) << " (made " << juce::String (want, 1) << ")  ";
+                    }
+                    check (A.getNumSamples() > 0 && mv["match"].isObject() && mv["match"]["curve"].size() == SirenMatch::numBands && curveErr < 1.0 && (int) mv["match"]["bands_held_at_limit"] == 0,
+                           "Sirenwing Match: a reference made from the take by a known equaliser comes back as that equaliser, within " + juce::String (curveErr, 2) + " dB in every band from 100 Hz to 8 kHz - " + curveTxt);
+                    const auto B = bounceSM ("match-b.wav"); const double gapAfter = toneGap (ref, B);
+                    check (B.getNumSamples() > 0 && gapBefore > 3.0 && gapAfter < 1.0 && peakOf (B) < 1.0f, "Sirenwing Match: the matched bounce has the reference's tone (furthest band " + juce::String (gapBefore, 1) + " dB away before, " + juce::String (gapAfter, 2) + " dB after)");
+                    call ("sirenwing", R"({"track":"SM","action":"set","match_amount":0})");
+                    const auto C = bounceSM ("match-c.wav");
+                    double cd = -200.0; { const int n = juce::jmin (A.getNumSamples(), C.getNumSamples()); double s = 0, r = 0; if (n > 0) { auto* p = A.getReadPointer (0); auto* q = C.getReadPointer (0); for (int i = 0; i < n; ++i) { const double d = p[i] - q[i]; s += d * d; r += (double) p[i] * p[i]; } cd = 10.0 * std::log10 ((s + 1e-20) / (r + 1e-20)); } }
+                    check (C.getNumSamples() > 0 && cd < -60.0, "Sirenwing Match: at 0 % the chain is as it was before the match (" + juce::String (cd, 1) + " dB apart)");
+                    call ("sirenwing", R"({"track":"SM","action":"set","match_amount":100})");
+                    const bool had = sm != nullptr && sm->hasMatch();
+                    auto sv = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"style","style":"Natural | Just Polish"})"));
+                    auto uv2 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"undo"})"));
+                    check (had && ! sv.hasProperty ("match") && uv2["match"].isObject() && uv2["style"].toString() == "Rap No Tune | Upfront Bars", "Sirenwing Match: choosing another style clears the match (it was measured against the old chain) and Undo brings both back");
+                    auto ev = call ("sirenwing", R"({"track":"SM","action":"match","path":")" + sdir.getChildFile ("not there.wav").getFullPathName().replace ("\\", "/") + R"("})", false);
+                    check (ev.contains ("No file"), "Sirenwing Match: a reference that is not there is refused in words");
+                }
             }
         }
 

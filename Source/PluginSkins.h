@@ -2899,7 +2899,7 @@ namespace Skins
                                                          G ("ENVELOPE / ADSR", { "Trigger", "Env Attack", "Env Release", "Env Sensitivity", "Key Input", "Attack", "Decay", "Sustain", "Release" }, false, 5) }; }
         else if (name == "Sirenwing")     { s.family = Family::sirenwing; s.knob = KnobStyle::ring; s.width = 1400; s.height = 760; s.vizH = 490; s.rowSplit = 2; s.row1Share = 0.5f; s.resizable = true;
                                             s.groups = { G ("STAGES", { "Clean", "Tune", "De-Ess", "Tone", "Dynamics", "Colour", "Doubles", "Space" }, true, 8),
-                                                         G ("CHAIN", { "Style", "Input", "Output", "Mix" }, true, 4) };
+                                                         G ("CHAIN", { "Style", "Match", "Input", "Output", "Mix" }, true, 5) };
                                             s.hiddenPrefixes = { "Recycle", "Lane Balance", "Macro " }; }
         else if (name == "Hive Rack")     { s.family = Family::hiverack; s.knob = KnobStyle::ring; s.width = 1400; s.height = 880; s.vizH = 300; s.rowSplit = 3; s.row1Share = 0.55f; s.resizable = true;
                                             s.groups = { G ("SLOTS", { "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Slot 6", "Slot 7", "Slot 8" }, true, 4),
@@ -3719,6 +3719,7 @@ namespace Skins
                     add (choice (stages[i], ch, [swp, i, ch] { return juce::jmax (0, ch.indexOf (swp->slotInfo (i).name)); }, [swp, i, ch] (int k) { if (ch[k] != swp->slotInfo (i).name) swp->setStage (i, ch[k], {}); }));
                 }
                 juce::StringArray styleNames { "(custom)" }; for (auto& st : SirenStyles::styles()) styleNames.add (st.name);
+                add (choice ("Match", { "Off", "25 %", "50 %", "75 %", "100 %" }, [swp] { return juce::jlimit (0, 4, juce::roundToInt (swp->matchAmount.get() / 25.0f)); }, [swp] (int k) { swp->matchAmount.setValue (25.0f * (float) k, &swp->edit.getUndoManager()); }));
                 add (choice ("Style", styleNames, [swp] { return swp->loadedStyle + 1; }, [swp] (int k) { if (k > 0 && k - 1 != swp->loadedStyle) swp->applyStyle (k - 1); }));
                 for (auto& hs : handleStore) if (hs->name == "Output" || hs->name == "Input") hs->bipolar = true;
             }
