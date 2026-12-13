@@ -363,10 +363,15 @@ namespace SqTract
     // anything in [square brackets] is taken as the sounds themselves, e.g. [HH AH L OW].
     struct Syllable { std::vector<Ph> onset, coda; Ph vowel = AH; std::string text; };
 
+    /** A full pronouncing dictionary, when the app has one loaded (Sylph installs it): word in lower case -> sounds. */
+    using DictLookup = bool (*) (const std::string& word, std::vector<Ph>& out);
+    inline DictLookup& dictionary()   { static DictLookup f = nullptr; return f; }
+
     inline void lettersToSounds (const std::string& wordIn, std::vector<Ph>& out)
     {
-        std::string w; for (char ch : wordIn) if (std::isalpha ((unsigned char) ch)) w += (char) std::tolower ((unsigned char) ch);
+        std::string w, wa; for (char ch : wordIn) { if (std::isalpha ((unsigned char) ch)) { w += (char) std::tolower ((unsigned char) ch); wa += (char) std::tolower ((unsigned char) ch); } else if (ch == '\'') wa += ch; }
         if (w.empty()) return;
+        if (auto f = dictionary(); f != nullptr && (f (wa, out) || (wa != w && f (w, out)))) return;
         struct Ex { const char* w; std::initializer_list<Ph> p; };
         static const Ex ex[] = {
             { "the", { DH, AX } }, { "a", { AX } }, { "i", { AY } }, { "you", { Y, UW } }, { "to", { T, UW } }, { "do", { D, UW } }, { "of", { AH, V } }, { "one", { W, AH, N } },

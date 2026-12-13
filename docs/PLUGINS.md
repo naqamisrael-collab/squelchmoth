@@ -32,6 +32,7 @@ presets and full control from Claude.
 | **Lantern** | Vintage polysynth: two drifting oscillators, self-oscillating ladder, ensemble, three eras, 8-voice vintage mode (40 presets) |
 | **Lantern Exo** | The vintage synth re-imagined: morphing wavetables plus analogue oscillators, dual filters, 32 voices, mod matrix, drift, FX (40 presets) |
 | **Larva Bass** | Acid bass: saw / square, diode-style ladder, accent and slide, drive, 16-step sequencer (40 presets) |
+| **Sylph** | A singer made from a modelled throat, mouth and nose: type the words and each note sings the next syllable; size from child to bass, air, effort, breath, fry, late vibrato (50 presets) |
 | **Thorn Bass** | Electric bass model: plucked string, pick and pickup position, neck / bridge blend, amp, slap, palm mute, fret noise (40 presets) |
 | **Carapace** | 16-sound drum synth: membrane, metal, noise, wood and tom models plus the classic two-oscillator engine per sound, choke groups (40 presets) |
 | **Live Drum Synth** | Twelve acoustic-leaning kit pieces with pitch, decay, tone, snap and room each, played live from pads (41 presets) |

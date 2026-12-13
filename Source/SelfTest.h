@@ -3537,7 +3537,26 @@ inline int runSelfTest()
             auto pr = juce::JSON::parse (call ("sylph", R"({"track":"Sy","action":"preset","preset":"Words | Daisy"})"));
             auto g1 = juce::JSON::parse (call ("sylph", R"({"track":"Sy","action":"get"})"));
             check ((int) g1["syllable_count"] == 10 && g1["words"].toString().startsWith ("daisy"), "Sylph: a Words preset brings its words (" + juce::String ((int) g1["syllable_count"]) + " syllables: " + g1["syllables"].toString() + ")");
+            // 2.20: the dictionary, and words that belong to their notes
+            check (SqSynth::SylphDictionary::wordCount() > 120000, "Sylph: the pronouncing dictionary is loaded (" + juce::String (SqSynth::SylphDictionary::wordCount()) + " words)");
+            auto d1 = juce::JSON::parse (call ("sylph", R"({"track":"Sy","action":"words","text":"tomorrow people rhythm through don't beautiful"})"));
+            check (d1["syllables"].toString() == "T AX | M AA | R OW | P IY | P AX L | R IH | DH AX M | TH R UW | D OW N T | B Y UW | T AX | F AX L",
+                   "Sylph: words the rules get wrong are right from the dictionary: " + d1["syllables"].toString());
+            auto d2 = juce::JSON::parse (call ("sylph", R"({"track":"Sy","action":"words","text":"zorbleflux"})"));
+            check ((int) d2["syllable_count"] >= 2, "Sylph: a word in no dictionary still gets sounds by rule: " + d2["syllables"].toString());
             call ("delete_track", R"({"track":"Sy"})");
+            call ("add_track", R"({"kind":"instrument","name":"Sy2","instrument":"Sylph"})");
+            call ("sylph", R"({"track":"Sy2","action":"words","text":"one two three four five"})");
+            call ("create_midi_clip", R"({"track":"Sy2","length_bars":2,"notes":[{"pitch":57,"start_beat":0,"length_beats":1},{"pitch":59,"start_beat":2,"length_beats":1},{"pitch":60,"start_beat":4,"length_beats":1},{"pitch":62,"start_beat":6,"length_beats":1}]})");
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (700);
+            auto fAll = dir.getChildFile ("sylph-bound-all.wav"), fHalf = dir.getChildFile ("sylph-bound-half.wav");
+            call ("bounce", "{\"path\":\"" + fAll.getFullPathName() + "\",\"tracks\":[\"Sy2\"],\"start_bar\":1,\"end_bar\":3,\"bit_depth\":32}");
+            auto b1 = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"get"})"));
+            call ("bounce", "{\"path\":\"" + fHalf.getFullPathName() + "\",\"tracks\":[\"Sy2\"],\"start_bar\":2,\"end_bar\":3,\"bit_depth\":32}");
+            auto b2 = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"get"})"));
+            check ((int) b1["next_syllable"] == 5 && (int) b2["next_syllable"] == 5 && (int) b2["notes_in_clips"] == 4,
+                   "Sylph: played from bar 2, the third note still sings the third word (next syllable after the whole song " + juce::String ((int) b1["next_syllable"]) + ", after bar 2 alone " + juce::String ((int) b2["next_syllable"]) + "; " + juce::String ((int) b2["notes_in_clips"]) + " notes in clips)");
+            call ("delete_track", R"({"track":"Sy2"})");
         }
 
         // 2. the samplers' factory content: kit 808s in tune, the SoundFont bank plays the same as the zones, SFZ import maps and tunes

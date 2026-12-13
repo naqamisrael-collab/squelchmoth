@@ -8,6 +8,39 @@
 
 namespace SqSynth
 {
+    /** The pronouncing dictionary (Resources/voice/sqdict.bin.gz, packed by scripts/make_dict.py): unpacked once, on the
+        message thread, the first time a Sylph is made; looked up by binary search. */
+    struct SylphDictionary
+    {
+        static juce::MemoryBlock& blob()   { static juce::MemoryBlock b; return b; }
+        static int wordCount()             { return blob().getSize() >= 4 ? (int) juce::ByteOrder::littleEndianInt (blob().getData()) : 0; }
+        static void load()
+        {
+            if (blob().getSize() > 0) return;
+            int size = 0;
+            if (auto* data = BinaryData::getNamedResource ("sqdict_bin_gz", size))
+            {
+                juce::MemoryInputStream in (data, (size_t) size, false);
+                juce::GZIPDecompressorInputStream gz (&in, false, juce::GZIPDecompressorInputStream::gzipFormat);
+                gz.readIntoMemoryBlock (blob());
+            }
+            if (wordCount() > 0) SqTract::dictionary() = &lookup;
+        }
+        static bool lookup (const std::string& word, std::vector<SqTract::Ph>& out)
+        {
+            const auto* base = static_cast<const juce::uint8*> (blob().getData()); const int n = wordCount();
+            int lo = 0, hi = n - 1;
+            while (lo <= hi)
+            {
+                const int mid = (lo + hi) / 2; const auto* e = base + juce::ByteOrder::littleEndianInt (base + 4 + 4 * mid);
+                const int c = std::strcmp (word.c_str(), reinterpret_cast<const char*> (e));
+                if (c == 0) { e += std::strlen (reinterpret_cast<const char*> (e)) + 1; while (*e != 0xff) out.push_back ((SqTract::Ph) *e++); return true; }
+                if (c < 0) hi = mid - 1; else lo = mid + 1;
+            }
+            return false;
+        }
+    };
+
     struct SylphVoice : public VoiceBase
     {
         SqTract::Singer singer;
@@ -75,11 +108,13 @@ namespace SqSynth
                 { "fxReverb", "Reverb", 0, 100, 18, 1, " %", 0 }, { "fxSize", "Reverb Size", 0, 100, 55, 1, " %", 0 }, { "width", "Width", 0, 200, 100, 1, " %", 0 }, { "level", "Level", -24, 12, 0, 1, " dB", 1 } };
             jassert ((int) specs.size() == numParams);
             bank.create (*this, specs);
+            SylphDictionary::load();
             lyrics.referTo (state, "lyrics", getUndoManager(), juce::String());
+            poll.owner = this; poll.startTimer (300);
             polyMode = 2; glideMode = 2; maxPoly = 1; quality = 0; defaultQuality = 0;      // the tract already runs at twice the rate
             parseLyrics();
         }
-        ~SqSylphPlugin() override {}
+        ~SqSylphPlugin() override   { poll.stopTimer(); }
         void resetProps (juce::UndoManager* um) override   { SynthPluginBase::resetProps (um); polyMode.setValue (2, um); glideMode.setValue (2, um); maxPoly.setValue (1, um); quality.setValue (0, um); }
 
         //==========================================================================
@@ -115,8 +150,34 @@ namespace SqSynth
         }
 
         //==========================================================================
+        // Which syllable a note sings. While the song plays, a note in a clip sings the syllable of its own place in the
+        // track - the count of notes before it - so playing from the middle of the song sings the right word. The places
+        // are read from the clips on the message thread; a note that is not in a clip (keys played live) takes the next one.
+        void refreshNoteMap()
+        {
+            std::vector<double> starts;
+            if (auto* at = dynamic_cast<te::AudioTrack*> (getOwnerTrack()))
+                for (auto* c : at->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                    {
+                        const auto range = mc->getPosition().time; auto& seq = mc->isLooping() ? mc->getSequenceLooped() : mc->getSequence();
+                        for (auto* n : seq.getNotes())
+                        {
+                            const auto t = n->getEditStartTime (*mc);
+                            if (t >= range.getStart() && t < range.getEnd()) starts.push_back (edit.tempoSequence.toBeats (t).inBeats());
+                        }
+                    }
+            std::sort (starts.begin(), starts.end());
+            starts.erase (std::unique (starts.begin(), starts.end(), [] (double a, double b) { return std::abs (a - b) < 1.0e-3; }), starts.end());   // a chord is one syllable
+            if (starts == noteStarts) return;
+            const juce::SpinLock::ScopedLockType sl (lock);
+            noteStarts.swap (starts);
+        }
+        int notesInClips() const   { const juce::SpinLock::ScopedLockType sl (lock); return (int) noteStarts.size(); }
+
         void prepared (double rate) override
         {
+            if (juce::MessageManager::getInstance()->isThisTheMessageThread()) refreshNoteMap();
             ringEq.reset(); brightEq.reset(); lastRing = lastBright = -999.0f; masterRate = rate; lyricPos = 0; wasPlaying = false;
         }
         void noteOn (int note, float vel) override
@@ -127,7 +188,17 @@ namespace SqSynth
             SqTract::Syl s; s.vowel = vowelPh ((int) std::lround (bank[vowel]));
             {
                 const juce::SpinLock::ScopedTryLockType sl (lock);
-                if (sl.isLocked() && ! pods.empty()) { const int n = (int) pods.size(); s = pods[(size_t) (lyricPos.load() % n)]; lyricPos = (lyricPos.load() + 1) % n; }
+                if (sl.isLocked() && ! pods.empty())
+                {
+                    const int n = (int) pods.size(); int at = lyricPos.load();
+                    if (transportPlaying && ! noteStarts.empty())
+                    {
+                        const double now = chunkBeat() + (double) eventOffsetInChunk / sr * bpm / 60.0;
+                        const auto it = std::upper_bound (noteStarts.begin(), noteStarts.end(), now + 0.03);
+                        if (it != noteStarts.begin() && std::abs (*(it - 1) - now) < 0.06) at = (int) (it - noteStarts.begin()) - 1;      // this note is in a clip: its own place
+                    }
+                    s = pods[(size_t) (at % n)]; lyricPos = at + 1;
+                }
             }
             v.next = s; v.cm = bank[size]; v.bend = pitchBend;
             const bool joined = v.active && ! v.releasing;
@@ -190,7 +261,8 @@ namespace SqSynth
             syllables.swap (parsed); pods.swap (flat); lyricPos = 0;
         }
         mutable juce::SpinLock lock;
-        std::vector<SqTract::Syllable> syllables; std::vector<SqTract::Syl> pods;
+        std::vector<SqTract::Syllable> syllables; std::vector<SqTract::Syl> pods; std::vector<double> noteStarts;
+        struct Poll : public juce::Timer { SqSylphPlugin* owner = nullptr; void timerCallback() override { if (owner != nullptr) owner->refreshNoteMap(); } } poll;
         std::atomic<int> lyricPos { 0 };
         bool wasPlaying = false;
         SqTract::Biquad ringEq, brightEq; float lastRing = -999.0f, lastBright = -999.0f; double masterRate = 48000.0;
