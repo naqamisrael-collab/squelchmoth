@@ -199,6 +199,15 @@ int main (int argc, char** argv)
         const double pct = 100.0 * std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() / len;
         check (pct < 50.0, "sixteen voices at 48 kHz cost %.1f %% of a core on this machine", pct);
     }
+    // 8b. Release is the time to fall 60 dB (2.26; it used to be the time to fall 8.7 dB)
+    {
+        const double sr = 48000; Controls c; c.release = 0.2f; c.breath = 0.0f;
+        auto x = sing ("[AA]", 220.0, sr, 0.7, c);
+        const size_t end = (size_t) (0.7 * sr);
+        const double held = rms (x, end - (size_t) (0.1 * sr), end), half = rms (x, end + (size_t) (0.09 * sr), end + (size_t) (0.11 * sr)), full = rms (x, end + (size_t) (0.19 * sr), end + (size_t) (0.21 * sr));
+        const double dHalf = 20 * std::log10 (held / (half + 1e-12)), dFull = 20 * std::log10 (held / (full + 1e-12));
+        check (dHalf > 22 && dHalf < 38 && dFull > 50 && dFull < 72, "a 200 ms release: %.1f dB down after 100 ms, %.1f dB down after 200 ms", dHalf, dFull);
+    }
     // 9. mouth drums and creatures
     {
         const double sr = 48000;
