@@ -130,6 +130,7 @@ inline int runSelfTest()
     engine->getPluginManager().createBuiltInType<SqSynth::SqLanternPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqLanternExoPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqLarvaBassPlugin>();
+    engine->getPluginManager().createBuiltInType<SqSynth::SqSylphPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqThornBassPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqCarapacePlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqLiveDrumSynthPlugin>();
@@ -3496,6 +3497,47 @@ inline int runSelfTest()
                 else check (pk > 0.02f && pk < 1.01f, nm + " sounds, peak " + juce::String (juce::Decibels::gainToDecibels (pk), 1) + " dBFS");
                 call ("delete_track", "{\"track\":\"" + tr + "\"}");
             }
+        }
+
+        // 1b. Sylph (2.19): the singer made from a modelled throat. The engine's own checks are tests/tract_test.cpp (formants,
+        //     consonants, cost); these are the instrument in the app: presets, words, tuning, and that words and size change the sound.
+        {
+            call ("add_track", R"({"kind":"instrument","name":"Sy","instrument":"Sylph"})");
+            auto pl = juce::JSON::parse (call ("instrument", R"({"action":"preset","track":"Sy","list":true})"));
+            check (pl["presets"].size() >= 40, "Sylph: " + juce::String (pl["presets"].size()) + " factory presets");
+            auto g0 = juce::JSON::parse (call ("sylph", R"({"track":"Sy","action":"get"})"));
+            check (g0["params"].getDynamicObject() != nullptr && g0["params"].getDynamicObject()->getProperties().size() >= 28 && (int) g0["syllable_count"] == 0,
+                   "Sylph: get reports " + juce::String (g0["params"].getDynamicObject() != nullptr ? g0["params"].getDynamicObject()->getProperties().size() : 0) + " parameters and no words yet");
+            auto w = juce::JSON::parse (call ("sylph", R"({"track":"Sy","action":"words","text":"hello world"})"));
+            check (w["syllables"].toString() == "HH AX | L OW | W ER L D" && (int) w["syllable_count"] == 3, "Sylph: 'hello world' is sung as " + w["syllables"].toString());
+            call ("sylph", R"({"track":"Sy","action":"words","text":""})");
+            call ("sylph", R"({"track":"Sy","action":"set","params":{"vibDepth":0,"drift":0,"scoop":0,"fxReverb":0,"doubleMix":0}})");
+            call ("create_midi_clip", R"({"track":"Sy","length_bars":1,"notes":[{"pitch":57,"start_beat":0,"length_beats":3}]})");
+            auto bounceSy = [&] (const char* name) { auto f = dir.getChildFile (name); call ("bounce", "{\"path\":\"" + f.getFullPathName() + "\",\"tracks\":[\"Sy\"],\"start_bar\":1,\"end_bar\":2,\"bit_depth\":32}"); return f; };
+            auto loadSy = [] (const juce::File& f) { juce::AudioBuffer<float> b; juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f)); if (rd != nullptr) { b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); } return b; };
+            auto fa = bounceSy ("sylph-a.wav"); const double hz = pitchAt (fa, 0.6, 0.2); const float pk = peakOf (fa);
+            check (pk > 0.05f && pk < 1.0f && std::abs (cents (hz, 220.0)) < 5.0, "Sylph: sings A3 at " + juce::String (hz, 2) + " Hz (" + juce::String (cents (hz, 220.0), 1) + " ct), peak " + juce::String (juce::Decibels::gainToDecibels (pk), 1) + " dBFS");
+            auto fb = bounceSy ("sylph-b.wav"); auto A = loadSy (fa), B = loadSy (fb); const int nS = juce::jmin (A.getNumSamples(), B.getNumSamples());
+            check (nS > 0 && diffDb (A, B, nS) < -80.0, "Sylph: the same bar sung twice is the same (" + juce::String (nS > 0 ? diffDb (A, B, nS) : 0.0, 1) + " dB apart)");
+            call ("sylph", R"({"track":"Sy","action":"set","params":{"vowel":8}})");
+            auto C = loadSy (bounceSy ("sylph-ee.wav"));
+            check (diffDb (C, A, juce::jmin (nS, C.getNumSamples())) > -10.0, "Sylph: EE is not AH (" + juce::String (diffDb (C, A, juce::jmin (nS, C.getNumSamples())), 1) + " dB apart)");
+            call ("sylph", R"({"track":"Sy","action":"set","params":{"vowel":0,"size":12.0}})");
+            auto D = loadSy (bounceSy ("sylph-small.wav"));
+            check (diffDb (D, A, juce::jmin (nS, D.getNumSamples())) > -10.0, "Sylph: a 12 cm throat is not a 16.5 cm one (" + juce::String (diffDb (D, A, juce::jmin (nS, D.getNumSamples())), 1) + " dB apart)");
+            call ("sylph", R"({"track":"Sy","action":"set","params":{"size":16.5}})");
+            call ("sylph", R"({"track":"Sy","action":"words","text":"[S AA]"})");
+            auto E = loadSy (bounceSy ("sylph-s.wav"));
+            {
+                // the S: the first 80 ms have far more of their energy above 4 kHz than the vowel does (a one-pole high-pass, energy ratio)
+                auto hiShare = [] (const juce::AudioBuffer<float>& b, int from, int n) { double hi = 0, all = 0; float lp = 0; const float* p = b.getReadPointer (0); for (int i = from; i < juce::jmin (b.getNumSamples(), from + n); ++i) { lp += (p[i] - lp) * 0.42f; const float h = p[i] - lp; hi += h * h; all += p[i] * p[i]; } return all > 1e-12 ? hi / all : 0.0; };
+                const double sr = 44100.0; const double hs = hiShare (E, (int) (0.02 * sr), (int) (0.07 * sr)), hv = hiShare (A, (int) (0.4 * sr), (int) (0.1 * sr));
+                check (hs > 0.25 && hs > 10.0 * hv, "Sylph: 'sa' starts with a hiss (" + juce::String (juce::roundToInt (hs * 100.0)) + " % of its energy up high in the first 90 ms, the vowel " + juce::String (hv * 100.0, 1) + " %)");   // the window takes in the start of the vowel: 44 against 1.6 measured
+            }
+            auto pr = juce::JSON::parse (call ("sylph", R"({"track":"Sy","action":"preset","preset":"Words | Daisy"})"));
+            auto g1 = juce::JSON::parse (call ("sylph", R"({"track":"Sy","action":"get"})"));
+            check ((int) g1["syllable_count"] == 10 && g1["words"].toString().startsWith ("daisy"), "Sylph: a Words preset brings its words (" + juce::String ((int) g1["syllable_count"]) + " syllables: " + g1["syllables"].toString() + ")");
+            call ("delete_track", R"({"track":"Sy"})");
         }
 
         // 2. the samplers' factory content: kit 808s in tune, the SoundFont bank plays the same as the zones, SFZ import maps and tunes
