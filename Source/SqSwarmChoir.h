@@ -1,0 +1,257 @@
+#pragma once
+// SqSwarmChoir.h - Swarm Choir: many singers, each one a modelled throat and mouth of its own (SqVoiceTractDsp.h).
+// A chorus effect copies one voice; here every note, and every singer on a note, is a separate person: a different
+// throat length, a different moment of entry, a different vibrato, tuning a few cents apart, standing somewhere else.
+// They share the words: a chord sings one syllable together. On the shared synth scaffolding (SqSynthCore.h).
+
+#include "SqSylph.h"
+
+namespace SqSynth
+{
+    /** A number in -1..1 that is always the same for the same three inputs (so a render is repeatable). */
+    inline float choirHash (int a, int b, int c)
+    {
+        uint32_t x = (uint32_t) a * 73856093u ^ (uint32_t) b * 19349663u ^ (uint32_t) c * 83492791u;
+        x ^= x >> 13; x *= 0x5bd1e995u; x ^= x >> 15; x *= 0x27d4eb2du; x ^= x >> 13;
+        return (float) (x & 0xffffff) / 8388608.0f - 1.0f;
+    }
+
+    struct ChoirVoice : public VoiceBase
+    {
+        SqTract::Singer singer; SqTract::Syl next;
+        float cm = 16.5f, pan = 0.0f, gain = 1.0f, detune = 0.0f, vibMul = 1.0f, vibPhase0 = 0.0f;
+        int slot = 0, countdown = 0; bool started = false, stopAtStart = false; uint32_t seed = 1;
+        float tmp[64] = {};
+
+        void prepare (double rate)   { VoiceBase::prepare (rate); singer.prepare (rate, cm, seed); started = false; }
+        void start (int n, float vel, float, float)
+        {
+            startBase (n, vel, 0.0f, 0.0f);
+            singer.prepare (sr, cm, seed); started = false; stopAtStart = false;
+        }
+        void release() override   { VoiceBase::release(); if (started) singer.stop(); else stopAtStart = true; }      // let go before it came in: it still sings its syllable, short
+        inline void render (float* l, float* r, int n)
+        {
+            const double f = chunkFrequency (bend, detune);
+            const float gl = gain * std::sqrt (0.5f * (1.0f - pan)), gr = gain * std::sqrt (0.5f * (1.0f + pan));
+            for (int pos = 0; pos < n; pos += 64)
+            {
+                const int m = juce::jmin (64, n - pos);
+                if (! started)
+                {
+                    if (countdown >= m) { countdown -= m; continue; }
+                    singer.start (next, f, false); singer.vibPhase = vibPhase0; started = true;
+                    if (stopAtStart) singer.stop();
+                }
+                singer.setPitch (f);
+                singer.control ((float) (m / sr));
+                juce::FloatVectorOperations::clear (tmp, m);
+                singer.render (tmp, m);
+                for (int i = 0; i < m; ++i) { l[pos + i] += tmp[i] * gl; r[pos + i] += tmp[i] * gr; }
+            }
+            if (started && singer.finished) active = false;
+        }
+    };
+
+    class SqSwarmChoirPlugin : public SynthPluginBase<ChoirVoice, 16>
+    {
+    public:
+        enum P { section, singers, body, sizeSpread, tuneSpread, tightness, air, effort, breath, bright, ring, nasal, vowel, vibRate, vibDepth, vibDelay, vibAgree,
+                 scoop, drift, attack, release, consonants, speed, velSens, spread, room, roomSize, width, level, numParams };
+        static constexpr const char* xmlTypeName = "sqmSwarmChoir";
+        static const char* getPluginName()   { return NEEDS_TRANS("Swarm Choir"); }
+        juce::String getName() const override { return "Swarm Choir"; }
+        juce::String getPluginType() override { return xmlTypeName; }
+        juce::String getShortName (int) override { return "Swarm"; }
+        juce::String getSelectableDescription() override { return "Swarm Choir"; }
+
+        static juce::StringArray sectionNames()   { return { "MIXED (BY PITCH)", "SOPRANOS", "ALTOS", "TENORS", "BASSES", "CHILDREN" }; }
+        /** How long a singer's throat is: by section, or - in a mixed choir - by the note (low notes go to big voices). */
+        static float throatFor (int sectionIndex, int note)
+        {
+            switch (sectionIndex)
+            {
+                case 1: return 14.0f; case 2: return 15.2f; case 3: return 17.0f; case 4: return 19.0f; case 5: return 12.0f;
+                default: return juce::jlimit (13.6f, 19.2f, 17.0f - (float) (note - 55) * 0.15f);
+            }
+        }
+
+        SqSwarmChoirPlugin (te::PluginCreationInfo info) : SynthPluginBase<ChoirVoice, 16> (info)
+        {
+            const std::vector<SqDsp::ParamSpec> specs = {
+                { "section", "Section", 0, 5, 0, 1, "", 0 }, { "singers", "Singers", 1, 4, 2, 1, "", 0 }, { "body", "Body", -2.5f, 2.5f, 0, 1, " cm", 1 }, { "sizeSpread", "Size Spread", 0, 100, 50, 1, " %", 0 },
+                { "tuneSpread", "Tuning Spread", 0, 35, 9, 1, " ct", 0 }, { "tightness", "Looseness", 0, 60, 18, 1, " ms", 0 },
+                { "air", "Air", 0, 100, 58, 1, " %", 0 }, { "effort", "Effort", 0, 100, 42, 1, " %", 0 }, { "breath", "Breath", 0, 100, 18, 1, " %", 0 }, { "bright", "Bright", -12, 12, 0, 1, " dB", 1 },
+                { "ring", "Ring", 0, 100, 20, 1, " %", 0 }, { "nasal", "Nasal", 0, 100, 10, 1, " %", 0 }, { "vowel", "Vowel", 0, 11, 0, 1, "", 0 },
+                { "vibRate", "Vibrato Rate", 3, 8, 5.4f, 1, " Hz", 1 }, { "vibDepth", "Vibrato Depth", 0, 200, 22, 0.6f, " ct", 0 }, { "vibDelay", "Vibrato Delay", 0, 2000, 450, 0.6f, " ms", 0 }, { "vibAgree", "Vibrato Agree", 0, 100, 30, 1, " %", 0 },
+                { "scoop", "Scoop", 0, 300, 25, 0.6f, " ct", 0 }, { "drift", "Drift", 0, 30, 8, 1, " ct", 0 }, { "attack", "Attack", 1, 2000, 70, 0.35f, " ms", 0 }, { "release", "Release", 5, 4000, 350, 0.35f, " ms", 0 },
+                { "consonants", "Consonants", 0, 200, 90, 1, " %", 0 }, { "speed", "Articulation", 50, 200, 100, 1, " %", 0 }, { "velSens", "Velocity", 0, 100, 40, 1, " %", 0 },
+                { "spread", "Stage Width", 0, 100, 75, 1, " %", 0 }, { "room", "Room", 0, 100, 32, 1, " %", 0 }, { "roomSize", "Room Size", 0, 100, 70, 1, " %", 0 }, { "width", "Width", 0, 200, 100, 1, " %", 0 }, { "level", "Level", -24, 12, -9, 1, " dB", 1 } };   // -9: three notes with two singers each measured -3.2 dBFS at -3
+            jassert ((int) specs.size() == numParams);
+            bank.create (*this, specs);
+            SylphDictionary::load();
+            lyrics.referTo (state, "lyrics", getUndoManager(), juce::String());
+            for (int i = 0; i < (int) voices.size(); ++i) voices[(size_t) i].slot = i;
+            poll.owner = this; poll.startTimer (300);
+            polyMode = 0; glideMode = 0; maxPoly = 16; quality = 0; defaultQuality = 0;
+            parseLyrics();
+        }
+        ~SqSwarmChoirPlugin() override   { poll.stopTimer(); }
+        void resetProps (juce::UndoManager* um) override   { SynthPluginBase::resetProps (um); quality.setValue (0, um); maxPoly.setValue (16, um); }
+
+        //==========================================================================
+        // The words (the same rules as Sylph: one syllable a note, a chord sings one together, a note in a clip sings
+        // the syllable of its own place in the track)
+        juce::CachedValue<juce::String> lyrics;
+        void setLyrics (const juce::String& text)   { lyrics.setValue (text, getUndoManager()); parseLyrics(); }
+        juce::String getLyrics() const              { return lyrics.get(); }
+        void restartLyrics()                        { lyricPos = 0; }
+        int lyricPosition() const                   { return lyricPos.load(); }
+        int syllableCount() const                   { const juce::SpinLock::ScopedLockType sl (lock); return (int) syllables.size(); }
+        int notesInClips() const                    { const juce::SpinLock::ScopedLockType sl (lock); return (int) noteStarts.size(); }
+        juce::String describeSyllables() const
+        {
+            const juce::SpinLock::ScopedLockType sl (lock); juce::StringArray parts;
+            for (auto& s : syllables)
+            {
+                if (s.text == "~") { parts.add ("~"); continue; }
+                juce::String t; for (auto p : s.onset) t << SqTract::phName (p) << " "; t << SqTract::phName (s.vowel); for (auto p : s.coda) t << " " << SqTract::phName (p);
+                parts.add (t);
+            }
+            return parts.joinIntoString (" | ");
+        }
+        void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id) override
+        {
+            SynthPluginBase::valueTreePropertyChanged (v, id);
+            if (v == state && id == juce::Identifier ("lyrics")) { lyrics.forceUpdateOfCachedValue(); parseLyrics(); }
+        }
+        void restorePluginStateFromValueTree (const juce::ValueTree& v) override
+        {
+            SynthPluginBase::restorePluginStateFromValueTree (v);
+            if (v.hasProperty ("lyrics")) lyrics.setValue (v.getProperty ("lyrics").toString(), nullptr);
+            parseLyrics();
+        }
+        void refreshNoteMap()
+        {
+            std::vector<double> starts;
+            if (auto* at = dynamic_cast<te::AudioTrack*> (getOwnerTrack()))
+                for (auto* c : at->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                    {
+                        const auto range = mc->getPosition().time; auto& seq = mc->isLooping() ? mc->getSequenceLooped() : mc->getSequence();
+                        for (auto* n : seq.getNotes())
+                        {
+                            const auto t = n->getEditStartTime (*mc);
+                            if (t >= range.getStart() && t < range.getEnd()) starts.push_back (edit.tempoSequence.toBeats (t).inBeats());
+                        }
+                    }
+            std::sort (starts.begin(), starts.end());
+            starts.erase (std::unique (starts.begin(), starts.end(), [] (double a, double b) { return std::abs (a - b) < 0.02; }), starts.end());   // a chord (played a little apart, even) is one syllable
+            if (starts == noteStarts) return;
+            const juce::SpinLock::ScopedLockType sl (lock);
+            noteStarts.swap (starts);
+        }
+
+        //==========================================================================
+        void prepared (double rate) override
+        {
+            if (juce::MessageManager::getInstance()->isThisTheMessageThread()) refreshNoteMap();
+            for (auto& e : ringEq) e.reset(); for (auto& e : brightEq) e.reset();
+            lastRing = lastBright = -999.0f; masterRate = rate; lyricPos = 0; wasPlaying = false; clock = 0; lastOn = -100000;
+        }
+        void noteOn (int note, float vel) override
+        {
+            held.removeAllInstancesOf (note); held.add (note);
+            // the syllable: a note that arrives within 35 ms of the last one is part of the same chord and sings the same one
+            const bool sameChord = clock - lastOn < (juce::int64) (0.035 * sr) && haveCurrent; lastOn = clock;
+            if (! sameChord)
+            {
+                current = SqTract::Syl(); current.vowel = SqSylphPlugin::vowelPh ((int) std::lround (bank[vowel])); haveCurrent = true;
+                const juce::SpinLock::ScopedTryLockType sl (lock);
+                if (sl.isLocked() && ! pods.empty())
+                {
+                    const int n = (int) pods.size(); int at = lyricPos.load();
+                    if (transportPlaying && ! noteStarts.empty())
+                    {
+                        const double now = chunkBeat() + (double) eventOffsetInChunk / sr * bpm / 60.0;
+                        const auto it = std::upper_bound (noteStarts.begin(), noteStarts.end(), now + 0.03);
+                        if (it != noteStarts.begin() && std::abs (*(it - 1) - now) < 0.06) at = (int) (it - noteStarts.begin()) - 1;
+                    }
+                    current = pods[(size_t) (at % n)]; lyricPos = at + 1;
+                }
+            }
+            const int count = juce::jlimit (1, 4, (int) std::lround (bank[singers])), sec = juce::jlimit (0, 5, (int) std::lround (bank[section]));
+            const float base = throatFor (sec, note) + bank[body], g = 1.0f / std::sqrt ((float) count);
+            for (int u = 0; u < count; ++u)
+            {
+                auto* v = allocateVoice(); if (v == nullptr) break;
+                // who this singer is: always the same for the same note and place in the section, so a song renders the same twice
+                const float h1 = choirHash (note, u, 1), h2 = choirHash (note, u, 2), h3 = choirHash (note, u, 3), h4 = choirHash (note, u, 4), h5 = choirHash (note, u, 5), h6 = choirHash (note, u, 6);
+                v->cm = juce::jlimit (10.5f, 19.5f, base + 1.6f * bank[sizeSpread] * 0.01f * h1);
+                v->detune = bank[tuneSpread] * h2;
+                v->countdown = (int) (bank[tightness] * 0.001f * std::abs (h3) * (float) v->sr);
+                v->vibMul = 1.0f + 0.14f * (1.0f - bank[vibAgree] * 0.01f) * h4; v->vibPhase0 = (1.0f - bank[vibAgree] * 0.01f) * (0.5f + 0.5f * h5);
+                v->pan = juce::jlimit (-1.0f, 1.0f, bank[spread] * 0.01f * (0.75f * h6 + 0.25f * juce::jlimit (-1.0f, 1.0f, (float) (note - 60) / 24.0f)));
+                v->gain = g; v->seed = (uint32_t) (1000003 * (note + 1) + 7919 * (u + 1)); v->next = current; v->bend = pitchBend; v->unisonIndex = u;
+                v->start (note, vel, 0.0f, 0.0f);
+            }
+            lastNoteHz = (float) SqDsp::noteHz (note); lastNoteNumber = note;
+        }
+        void noteOff (int note) override
+        {
+            held.removeAllInstancesOf (note);
+            if (sustainPedal) return;
+            for (auto& v : voices) if (v.active && v.note == note && ! v.releasing) v.release();
+        }
+        void updateChunk (const ModValues& mv) override
+        {
+            if (transportPlaying && ! wasPlaying) lyricPos = 0;
+            wasPlaying = transportPlaying; clock += chunk;
+            shared.breath = bank[breath] * 0.01f; shared.nasal = bank[nasal] * 0.01f; shared.consonants = bank[consonants] * 0.01f; shared.speed = bank[speed] * 0.01f;
+            shared.vibRate = bank[vibRate]; shared.vibCents = bank[vibDepth] * (1.0f + 1.5f * mv.v[(int) ModSource::modWheel]); shared.vibDelay = bank[vibDelay] * 0.001f;
+            shared.scoop = bank[scoop]; shared.drift = bank[drift]; shared.attack = bank[attack] * 0.001f; shared.release = bank[release] * 0.001f;
+            shared.rough = 0.0f; shared.fry = 0.0f; shared.movement = 1.0f;
+            const float rg = bank[ring] * 0.09f, br = bank[bright];
+            if (std::abs (rg - lastRing) > 0.01f) { for (auto& e : ringEq) e.peak (masterRate, 3000.0, 1.6, rg); lastRing = rg; }
+            if (std::abs (br - lastBright) > 0.01f) { for (auto& e : brightEq) e.highShelf (masterRate, 3500.0, br); lastBright = br; }
+        }
+        void prepareVoice (ChoirVoice& v) override
+        {
+            auto& c = v.singer.c; c = shared; const float vs = bank[velSens] * 0.01f;
+            c.air = juce::jlimit (0.0f, 1.0f, bank[air] * 0.01f * (1.0f - vs + vs * (0.4f + 0.75f * v.velocity)) + 0.4f * aftertouch);
+            c.effort = juce::jlimit (0.0f, 1.0f, bank[effort] * 0.01f + 0.15f * vs * (v.velocity - 0.6f));
+            c.vibRate = shared.vibRate * v.vibMul;
+        }
+        void renderMaster (float* l, float* r, int n) override
+        {
+            for (int i = 0; i < n; ++i) { l[i] = brightEq[0].process (ringEq[0].process (l[i])); r[i] = brightEq[1].process (ringEq[1].process (r[i])); }
+            reverb.set (bank[roomSize] * 0.01f, 0.35f, 1.0f, bank[room] * 0.01f); reverb.process (l, r, n);
+            const float g = juce::Decibels::decibelsToGain (bank[level]), wid = bank[width] * 0.01f;
+            for (int i = 0; i < n; ++i) { const float mid = 0.5f * (l[i] + r[i]), side = 0.5f * (l[i] - r[i]) * wid; l[i] = (mid + side) * g; r[i] = (mid - side) * g; }
+        }
+
+        /** For the face: who is standing where. */
+        struct SingerInfo { bool singing; float cm, pan, level; int note; };
+        SingerInfo singerInfo (int i) const
+        {
+            const auto& v = voices[(size_t) juce::jlimit (0, 15, i)];
+            return { v.active, v.cm, v.pan, v.singer.level, v.note };
+        }
+
+    private:
+        void parseLyrics()
+        {
+            auto parsed = SqTract::toSyllables (lyrics.get().toStdString());
+            std::vector<SqTract::Syl> flat; flat.reserve (parsed.size()); for (auto& x : parsed) flat.emplace_back (x);
+            const juce::SpinLock::ScopedLockType sl (lock);
+            syllables.swap (parsed); pods.swap (flat); lyricPos = 0;
+        }
+        mutable juce::SpinLock lock;
+        std::vector<SqTract::Syllable> syllables; std::vector<SqTract::Syl> pods; std::vector<double> noteStarts;
+        struct Poll : public juce::Timer { SqSwarmChoirPlugin* owner = nullptr; void timerCallback() override { if (owner != nullptr) owner->refreshNoteMap(); } } poll;
+        std::atomic<int> lyricPos { 0 };
+        bool wasPlaying = false, haveCurrent = false; juce::int64 clock = 0, lastOn = -100000;
+        SqTract::Syl current; SqTract::Controls shared;
+        SqTract::Biquad ringEq[2], brightEq[2]; float lastRing = -999.0f, lastBright = -999.0f; double masterRate = 48000.0;
+    };
+}

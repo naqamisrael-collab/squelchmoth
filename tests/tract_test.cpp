@@ -188,6 +188,17 @@ int main (int argc, char** argv)
         const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count(), pct = 100.0 * secs / (x.size() / sr);
         check (pct < 4.0, "one voice at 48 kHz costs %.2f %% of a core on this machine", pct);
     }
+    // 8. a choir: two singers on one note are two people (their waveforms do not line up), and sixteen fit in half a core
+    {
+        const double sr = 48000; Controls c; auto a = sing ("[AA]", 220.0, sr, 1.0, c, 16.5f, 11), b = sing ("[AA]", 220.0 * std::pow (2.0, 9.0 / 1200.0), sr, 1.0, c, 15.3f, 9001);
+        double sab = 0, saa = 0, sbb = 0; for (size_t i = (size_t) (0.3 * sr); i < (size_t) (0.9 * sr); ++i) { sab += a[i] * b[i]; saa += a[i] * a[i]; sbb += b[i] * b[i]; }
+        const double corr = sab / std::sqrt (saa * sbb);
+        check (std::abs (corr) < 0.6, "two singers a few cents and 1.2 cm apart: correlation %.2f", corr);
+        auto t0 = std::chrono::steady_clock::now(); double len = 0;
+        for (int k = 0; k < 16; ++k) { auto x = sing ("[AA]", 110.0 * std::pow (2.0, k / 12.0), sr, 4.0, c, 13.0f + 0.4f * k, 100 + k); len = x.size() / sr; }
+        const double pct = 100.0 * std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() / len;
+        check (pct < 50.0, "sixteen voices at 48 kHz cost %.1f %% of a core on this machine", pct);
+    }
     std::printf ("== %d passed, %d failed ==\n", passed, failed);
     return failed ? 1 : 0;
 }

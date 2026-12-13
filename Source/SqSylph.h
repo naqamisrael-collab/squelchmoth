@@ -87,7 +87,7 @@ namespace SqSynth
         juce::String getSelectableDescription() override { return "Sylph singing voice"; }
 
         /** The words the "Words" presets load (a preset names one by its place here). */
-        static juce::StringArray wordSets()   { return { "hello world", "la la la la", "ooh ~ ah ~", "daisy daisy give me your answer do" }; }
+        static juce::StringArray wordSets()   { return { "hello world", "la la la la", "ooh ~ ah ~", "daisy daisy give me your answer do", "hallelujah hallelujah", "ah ~ men ~" }; }
         static juce::StringArray vowelNames()   { return { "AH (father)", "A (cat)", "UH (cup)", "AW (law)", "EH (bed)", "ER (bird)", "AY (day)", "IH (sit)", "EE (see)", "OH (go)", "U (book)", "OO (blue)" }; }
         static SqTract::Ph vowelPh (int i)
         {
