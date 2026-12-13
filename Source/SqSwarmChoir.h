@@ -20,14 +20,17 @@ namespace SqSynth
     {
         SqTract::Singer singer; SqTract::Syl next;
         float cm = 16.5f, pan = 0.0f, gain = 1.0f, detune = 0.0f, vibMul = 1.0f, vibPhase0 = 0.0f;
-        int slot = 0, countdown = 0, parent = -1; bool started = false, stopAtStart = false; uint32_t seed = 1;
+        int slot = 0, countdown = 0, parent = -1, fadeLeft = 0, fadeLen = 1; bool started = false, stopAtStart = false; uint32_t seed = 1;
         float tmp[64] = {};
 
         void prepare (double rate)   { VoiceBase::prepare (rate); singer.prepare (rate, cm, seed); started = false; }
         void start (int n, float vel, float, float)
         {
+            // a singer taken for a new note while still sounding is faded over 6 ms first, not cut (2.26)
+            const bool sounding = started && ! singer.finished;      // (the allocator has already marked a taken voice inactive)
             startBase (n, vel, 0.0f, 0.0f);
-            singer.prepare (sr, cm, seed); started = false; stopAtStart = false;
+            if (sounding) { fadeLen = std::max (16, (int) (0.006 * sr)); fadeLeft = fadeLen; } else { fadeLeft = 0; singer.prepare (sr, cm, seed); }
+            started = false; stopAtStart = false;
         }
         void release() override   { VoiceBase::release(); if (started) singer.stop(); else stopAtStart = true; }      // let go before it came in: it still sings its syllable, short
         inline void render (float* l, float* r, int n)
@@ -37,6 +40,13 @@ namespace SqSynth
             for (int pos = 0; pos < n; pos += 64)
             {
                 const int m = juce::jmin (64, n - pos);
+                if (fadeLeft > 0)
+                {
+                    juce::FloatVectorOperations::clear (tmp, m); singer.render (tmp, m);
+                    for (int i = 0; i < m; ++i) { const float g = (float) std::max (0, fadeLeft - i) / (float) fadeLen; l[pos + i] += tmp[i] * gl * g; r[pos + i] += tmp[i] * gr * g; }
+                    fadeLeft -= m; if (fadeLeft <= 0) { fadeLeft = 0; singer.prepare (sr, cm, seed); }
+                    continue;
+                }
                 if (! started)
                 {
                     if (countdown >= m) { countdown -= m; continue; }

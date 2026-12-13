@@ -696,7 +696,7 @@ namespace SqTract
         void render (float* out, int n)
         {
             const float dtS = 1.0f / (float) sr;
-            const float atk = 1.0f - (float) std::exp (-1.0 / (std::max (0.002f, c.attack) * tract.rate)), rel = 1.0f - (float) std::exp (-1.0 / (std::max (0.005f, c.release) * tract.rate));
+            const float atk = 1.0f - (float) std::exp (-1.0 / (std::max (0.002f, c.attack) * tract.rate)), rel = 1.0f - (float) std::exp (-6.908 / (std::max (0.005f, c.release) * tract.rate));      // Release is the time to fall 60 dB (until 2.26 it was the time to fall 8.7 dB, so a 350 ms release rang for 2.4 s)
             const float fast = 1.0f - (float) std::exp (-1.0 / (0.006 * tract.rate));
             // vibrato comes in after a delay; the note starts a little under and is pulled up
             const float vibIn = std::min (1.0f, std::max (0.0f, (noteAge - c.vibDelay) / 0.25f));
