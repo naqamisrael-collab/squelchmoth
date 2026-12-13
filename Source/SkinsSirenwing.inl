@@ -7,7 +7,7 @@
         SirenwingViz (HandleMap& h, te::Plugin& p, juce::Colour c) : Viz (h, p, c), sw (dynamic_cast<SqSirenwingPlugin*> (&p)) { setInterceptsMouseClicks (true, false); startTimerHz (20); }
         SqSirenwingPlugin* sw; float in = 0, out = 0; int hover = -1, hoverBtn = -1;
         std::array<juce::Rectangle<float>, 8> tiles, pills;
-        std::array<juce::Rectangle<float>, 3> btns;
+        std::array<juce::Rectangle<float>, 4> btns;
         juce::String note;
         void timerCallback() override
         {
@@ -19,7 +19,7 @@
         {
             int h = -1, b = -1;
             for (int i = 0; i < 8; ++i) if (tiles[(size_t) i].contains (e.position)) h = i;
-            for (int i = 0; i < 3; ++i) if (btns[(size_t) i].contains (e.position)) b = i;
+            for (int i = 0; i < 4; ++i) if (btns[(size_t) i].contains (e.position)) b = i;
             if (h != hover || b != hoverBtn) { hover = h; hoverBtn = b; repaint(); }
         }
         void mouseExit (const juce::MouseEvent&) override { hover = -1; hoverBtn = -1; repaint(); }
@@ -47,6 +47,20 @@
                 note = "Heard " + h.file + ", " + juce::String (h.seconds, 1) + " s";
                 if (btns[1].contains (e.position)) { const auto ch = sw->fit (h); note = "Fitted: " + juce::String (ch.size()) + " change" + (ch.size() == 1 ? "" : "s"); }
                 repaint(); return;
+            }
+            if (btns[3].contains (e.position))
+            {
+                if (e.mods.isPopupMenu() && sw->hasMatch()) { sw->clearMatch(); note = "Match removed"; repaint(); return; }
+                auto fc = std::make_shared<juce::FileChooser> ("Choose the reference vocal (an isolated vocal works best)", juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+                juce::Component::SafePointer<SirenwingViz> safe (this);
+                fc->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe, fc] (const juce::FileChooser& ch)
+                {
+                    if (safe == nullptr || safe->sw == nullptr || ch.getResult() == juce::File()) return;
+                    SqSirenwingPlugin::MatchReport rep; const auto err = safe->sw->matchTo (ch.getResult(), rep);
+                    safe->note = err.isNotEmpty() ? err : "Matched to " + rep.refName + ": biggest move " + juce::String (rep.biggest, 1) + " dB at " + ColourBits::hz ((float) rep.biggestHz);
+                    safe->repaint();
+                });
+                return;
             }
             if (btns[2].contains (e.position)) { note = sw->undoLast() ? "Brought the last chain back" : "Nothing to bring back"; repaint(); return; }
             for (int i = 0; i < 8; ++i)
@@ -112,8 +126,48 @@
                 }
             }
             // what it heard, and what the fit changed
-            auto heardBox = r.removeFromLeft (r.getWidth() * 0.40f); r.removeFromLeft (8.0f);
-            ColourBits::panel (g, heardBox, acc, true); ColourBits::panel (g, r, acc, true);
+            auto heardBox = r.removeFromLeft (r.getWidth() * 0.30f); r.removeFromLeft (8.0f);
+            auto matchBox = r.removeFromRight (r.getWidth() * 0.46f); r.removeFromRight (8.0f);
+            ColourBits::panel (g, heardBox, acc, true); ColourBits::panel (g, r, acc, true); ColourBits::panel (g, matchBox, acc, true);
+            {
+                auto mq = matchBox.reduced (12.0f, 8.0f);
+                ColourBits::caption (g, mq.removeFromTop (14.0f), sw->hasMatch() ? "MATCH   tone moved towards  " + sw->matchRef.get() + "   (" + juce::String (juce::roundToInt (sw->matchAmount.get())) + " %)" : juce::String ("MATCH   no reference yet"));
+                mq.removeFromTop (4.0f); mq.removeFromLeft (22.0f); mq.removeFromBottom (13.0f);
+                auto xFor = [&] (double hz) { return mq.getX() + mq.getWidth() * (float) (std::log (hz / 60.0) / std::log (20000.0 / 60.0)); };
+                auto yFor = [&] (float db) { return mq.getCentreY() - db / 12.0f * mq.getHeight() * 0.5f; };
+                g.setFont (Theme::font (8.0f));
+                for (float d : { -9.0f, -6.0f, -3.0f, 0.0f, 3.0f, 6.0f, 9.0f })
+                {
+                    g.setColour (juce::Colours::white.withAlpha (d == 0.0f ? 0.3f : 0.08f)); g.drawHorizontalLine ((int) yFor (d), mq.getX(), mq.getRight());
+                    g.setColour (juce::Colours::white.withAlpha (0.55f)); g.drawText ((d > 0 ? "+" : "") + juce::String ((int) d), (int) mq.getX() - 22, (int) yFor (d) - 5, 19, 10, juce::Justification::centredRight);
+                }
+                for (double f : { 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
+                {
+                    g.setColour (juce::Colours::white.withAlpha (0.08f)); g.drawVerticalLine ((int) xFor (f), mq.getY(), mq.getBottom());
+                    g.setColour (juce::Colours::white.withAlpha (0.55f)); g.drawText (f >= 1000.0 ? juce::String ((int) (f / 1000.0)) + "k" : juce::String ((int) f), (int) xFor (f) - 14, (int) mq.getBottom() + 2, 28, 10, juce::Justification::centred);
+                }
+                if (sw->hasMatch())
+                {
+                    const auto b = sw->matchBands(); const float amt = sw->matchAmount.get() / 100.0f;
+                    juce::Path p; bool first = true;
+                    for (int i = 0; i <= 120; ++i)
+                    {
+                        const double hz = 60.0 * std::pow (20000.0 / 60.0, i / 120.0); const float y = yFor ((float) juce::jlimit (-12.0, 12.0, sw->matchResponseDb (hz)));
+                        if (first) { p.startNewSubPath (xFor (hz), y); first = false; } else p.lineTo (xFor (hz), y);
+                    }
+                    g.setColour (acc); g.strokePath (p, juce::PathStrokeType (2.0f));
+                    float big = 0; int bigK = 0;
+                    for (int k = 0; k < SirenMatch::numBands; ++k)
+                    {
+                        const float v = b[(size_t) k] * amt; if (std::abs (v) > std::abs (big)) { big = v; bigK = k; }
+                        g.setColour (std::abs (b[(size_t) k]) >= SirenMatch::maxDb - 0.01f ? juce::Colour (0xffff5a4a) : juce::Colours::white.withAlpha (0.85f));
+                        g.fillEllipse ((float) xFor (SirenMatch::centreHz (k)) - 2.0f, yFor (v) - 2.0f, 4.0f, 4.0f);
+                    }
+                    g.setColour (juce::Colours::white); g.setFont (Theme::font (9.0f, true));
+                    g.drawText ((big > 0 ? "+" : "") + juce::String (big, 1) + " dB at " + ColourBits::hz ((float) SirenMatch::centreHz (bigK)), juce::Rectangle<float> ((float) xFor (SirenMatch::centreHz (bigK)) - 50.0f, yFor (big) + (big > 0 ? -14.0f : 4.0f), 100.0f, 11.0f).toNearestInt(), juce::Justification::centred);
+                }
+                else { g.setColour (juce::Colours::white.withAlpha (0.5f)); g.setFont (Theme::font (9.5f)); g.drawFittedText ("MATCH compares this take, after the chain, with a reference vocal you choose and equalises the difference in tone (24 bands, never more than 9 dB). Do it last.", mq.withHeight (mq.getHeight() * 0.44f).reduced (30.0f, 4.0f).toNearestInt(), juce::Justification::centred, 4); }
+            }
             auto hq = heardBox.reduced (12.0f, 8.0f);
             ColourBits::caption (g, hq.removeFromTop (14.0f), "WHAT IT HEARD" + (sw->lastHeard.ok ? "   " + sw->lastHeard.file : juce::String()));
             hq.removeFromTop (2.0f);
@@ -126,7 +180,7 @@
             fq.removeFromTop (2.0f);
             g.setFont (Theme::font (10.0f));
             if (sw->lastFit.isEmpty()) { g.setColour (juce::Colours::white.withAlpha (0.5f)); g.drawFittedText ("Press FIT: it listens, then sets the input level, the clean-up, the de-esser, the low cut, the air and the compressor to what it measured - and lists every change here with its reason. UNDO brings the chain back.", fq.toNearestInt(), juce::Justification::topLeft, 5); }
-            else for (auto& ln : sw->lastFit) { if (fq.getHeight() < 13.0f) break; const int lines = ln.length() > 105 ? 2 : 1; g.setColour (juce::Colours::white.withAlpha (0.88f)); g.drawFittedText (ln, fq.removeFromTop (13.0f * (float) lines + 2.0f).toNearestInt(), juce::Justification::topLeft, lines); }
+            else for (auto& ln : sw->lastFit) { if (fq.getHeight() < 13.0f) break; const int lines = ln.length() > 62 ? (ln.length() > 124 ? 3 : 2) : 1; g.setColour (juce::Colours::white.withAlpha (0.88f)); g.drawFittedText (ln, fq.removeFromTop (13.0f * (float) lines + 2.0f).toNearestInt(), juce::Justification::topLeft, lines); }
             // read-out
             ColourBits::panel (g, read, acc, true);
             auto q = read.reduced (12.0f, 8.0f);
@@ -152,9 +206,9 @@
             };
             meter ("IN", in); meter ("OUT", out);
             q.removeFromTop (4.0f);
-            static const char* bl[3] = { "LISTEN", "FIT TO THIS VOICE", "UNDO" };
-            const float bh = juce::jlimit (18.0f, 28.0f, (q.getHeight() - 22.0f) / 3.0f - 4.0f);
-            for (int i = 0; i < 3; ++i)
+            static const char* bl[4] = { "LISTEN", "FIT TO THIS VOICE", "UNDO", "MATCH A REFERENCE..." };
+            const float bh = juce::jlimit (16.0f, 26.0f, (q.getHeight() - 22.0f) / 4.0f - 4.0f);
+            for (int i = 0; i < 4; ++i)
             {
                 auto b = q.removeFromTop (bh); q.removeFromTop (4.0f); btns[(size_t) i] = b;
                 const bool live = i != 2 || sw->canUndo();

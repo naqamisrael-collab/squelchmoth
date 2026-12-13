@@ -7,6 +7,7 @@
 // path, same saved state), so a stage opens to the full plug-in and any Signature effect can be put in any stage.
 #include "SqSirenwingStyles.h"
 #include "VoiceCheck.h"
+#include <complex>
 
 namespace SirenListen
 {
@@ -110,6 +111,105 @@ namespace SirenListen
 }
 
 //==============================================================================
+/** Match (2.24): the long-term tone of a reference vocal against the tone of this take AFTER the chain, as 24
+    third-octave bands, and the equaliser that closes the difference. It matches tone only - the balance of lows,
+    mids and highs averaged over the sung parts. It does not change who is singing, the tuning, the dynamics or the space. */
+namespace SirenMatch
+{
+    static constexpr int numBands = 24;
+    static constexpr float maxDb = 9.0f;
+    inline double centreHz (int k) { return 80.0 * std::pow (2.0, k / 3.0); }       // 80 Hz ... 16.3 kHz
+    using Bands = std::array<double, numBands>;
+
+    /** Average power in each band over the frames within 30 dB of the loud ones (so silence and room do not count). */
+    inline bool ltas (const float* mono, int n, double sr, Bands& outDb)
+    {
+        const int order = 12, N = 1 << order, hop = N / 2;
+        if (mono == nullptr || n < N * 4 || sr <= 0) return false;
+        juce::dsp::FFT fft (order);
+        std::vector<float> win ((size_t) N), buf ((size_t) N * 2);
+        for (int i = 0; i < N; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (2.0f * juce::MathConstants<float>::pi * (float) i / (float) N);
+        std::vector<double> lev;
+        for (int p = 0; p + N <= n; p += hop) { double s2 = 0; for (int i = 0; i < N; ++i) s2 += (double) mono[p + i] * mono[p + i]; lev.push_back (10.0 * std::log10 (s2 / N + 1.0e-14)); }
+        auto sorted = lev; std::sort (sorted.begin(), sorted.end());
+        const double gate = sorted[(size_t) juce::jmin ((int) sorted.size() - 1, (int) (sorted.size() * 0.9))] - 30.0;
+        std::vector<double> acc ((size_t) N / 2 + 1, 0.0); int used = 0;
+        for (size_t f = 0; f < lev.size(); ++f)
+        {
+            if (lev[f] < gate) continue;
+            const int p = (int) f * hop;
+            for (int i = 0; i < N; ++i) buf[(size_t) i] = mono[p + i] * win[(size_t) i];
+            std::fill (buf.begin() + N, buf.end(), 0.0f);
+            fft.performFrequencyOnlyForwardTransform (buf.data());
+            for (int b = 0; b <= N / 2; ++b) acc[(size_t) b] += (double) buf[(size_t) b] * buf[(size_t) b];
+            ++used;
+        }
+        if (used < 8) return false;
+        for (int k = 0; k < numBands; ++k)
+        {
+            const double lo = centreHz (k) * std::pow (2.0, -1.0 / 6.0), hi = centreHz (k) * std::pow (2.0, 1.0 / 6.0);
+            const int b0 = juce::jmax (1, (int) std::ceil (lo * N / sr)), b1 = juce::jmin (N / 2, (int) std::floor (hi * N / sr));
+            double s = 0; int cnt = 0; for (int b = b0; b <= b1; ++b) { s += acc[(size_t) b]; ++cnt; }
+            outDb[(size_t) k] = cnt > 0 && hi < sr * 0.47 ? 10.0 * std::log10 (s / used + 1.0e-20) : -300.0;
+        }
+        return true;
+    }
+    /** What to add to `mine` to reach `ref`: the difference with the overall level taken out (average over 200 Hz - 8 kHz),
+        eased across neighbouring bands and held inside +-9 dB. A band either signal does not reach is left alone. */
+    inline std::array<float, numBands> curve (const Bands& ref, const Bands& mine)
+    {
+        std::array<double, numBands> d {}; std::array<bool, numBands> ok {};
+        double refMax = -300, mineMax = -300; for (int k = 0; k < numBands; ++k) { refMax = juce::jmax (refMax, ref[(size_t) k]); mineMax = juce::jmax (mineMax, mine[(size_t) k]); }
+        double mean = 0; int cnt = 0;
+        for (int k = 0; k < numBands; ++k)
+        {
+            ok[(size_t) k] = ref[(size_t) k] > refMax - 70.0 && mine[(size_t) k] > mineMax - 70.0;
+            d[(size_t) k] = ok[(size_t) k] ? ref[(size_t) k] - mine[(size_t) k] : 0.0;
+            if (ok[(size_t) k] && centreHz (k) >= 200.0 && centreHz (k) <= 8000.0) { mean += d[(size_t) k]; ++cnt; }
+        }
+        mean = cnt > 0 ? mean / cnt : 0.0;
+        std::array<float, numBands> out {};
+        for (int k = 0; k < numBands; ++k)
+        {
+            if (! ok[(size_t) k]) { out[(size_t) k] = 0; continue; }
+            auto at = [&] (int j) { j = juce::jlimit (0, numBands - 1, j); return ok[(size_t) j] ? d[(size_t) j] - mean : d[(size_t) k] - mean; };
+            out[(size_t) k] = (float) juce::jlimit ((double) -maxDb, (double) maxDb, 0.25 * at (k - 1) + 0.5 * at (k) + 0.25 * at (k + 1));
+        }
+        return out;
+    }
+    inline double peakDbAt (const juce::IIRCoefficients& c, double hz, double sr)
+    {
+        const double w = 2.0 * juce::MathConstants<double>::pi * hz / sr;
+        const std::complex<double> z1 = std::polar (1.0, -w), z2 = std::polar (1.0, -2.0 * w);
+        const auto num = (double) c.coefficients[0] + (double) c.coefficients[1] * z1 + (double) c.coefficients[2] * z2;
+        const auto den = 1.0 + (double) c.coefficients[3] * z1 + (double) c.coefficients[4] * z2;
+        return 20.0 * std::log10 (std::abs (num / den) + 1.0e-12);
+    }
+    /** 24 bell filters in a row whose COMBINED response passes through the wanted curve at every band centre (bells
+        overlap, so each bell's own gain is solved for; fifteen passes bring the centres within a tenth of a dB). */
+    inline void design (const std::array<float, numBands>& wantDb, double sr, std::array<juce::IIRCoefficients, numBands>& out, std::array<bool, numBands>& active)
+    {
+        const double Q = 4.318;
+        std::array<double, numBands> g {};
+        for (int k = 0; k < numBands; ++k) { active[(size_t) k] = centreHz (k) < sr * 0.42; g[(size_t) k] = active[(size_t) k] ? (double) wantDb[(size_t) k] * 0.6 : 0.0; }
+        auto build = [&] { for (int k = 0; k < numBands; ++k) if (active[(size_t) k]) out[(size_t) k] = juce::IIRCoefficients::makePeakFilter (sr, centreHz (k), Q, (float) std::pow (10.0, g[(size_t) k] / 20.0)); };
+        for (int it = 0; it < 15; ++it)
+        {
+            build();
+            for (int k = 0; k < numBands; ++k)
+            {
+                if (! active[(size_t) k]) continue;
+                double resp = 0; for (int j = 0; j < numBands; ++j) if (active[(size_t) j]) resp += peakDbAt (out[(size_t) j], centreHz (k), sr);
+                g[(size_t) k] = juce::jlimit (-15.0, 15.0, g[(size_t) k] + 0.7 * ((double) wantDb[(size_t) k] - resp));
+            }
+        }
+        build();
+    }
+    inline double responseDb (const std::array<juce::IIRCoefficients, numBands>& c, const std::array<bool, numBands>& active, double hz, double sr)
+    { double r = 0; for (int j = 0; j < numBands; ++j) if (active[(size_t) j]) r += peakDbAt (c[(size_t) j], hz, sr); return r; }
+}
+
+//==============================================================================
 class SqSirenwingPlugin : public SqHiveRackPlugin
 {
 public:
@@ -138,12 +238,15 @@ public:
         auto um = getUndoManager();
         style.referTo (state, "style", um, -1);
         heard.referTo (state, "heard", nullptr, {});
+        matchCurve.referTo (state, "matchCurve", um, {}); matchAmount.referTo (state, "matchAmount", um, 100.0f); matchRef.referTo (state, "matchRef", um, {});
         loadedStyle = (int) std::round ((double) state.getProperty ("style", -1));
     }
     ~SqSirenwingPlugin() override { notifyListenersOfDeletion(); }
 
     juce::CachedValue<int> style;
     juce::CachedValue<juce::String> heard;        // what Listen last measured, as the face shows it
+    juce::CachedValue<juce::String> matchCurve, matchRef;     // 24 band gains in dB ("" = no match), and the reference's file name
+    juce::CachedValue<float> matchAmount;                     // 0-100 %: how much of the curve is applied
     int loadedStyle = -1;
     juce::StringArray lastFit;                    // what Fit last changed and why
 
@@ -171,6 +274,7 @@ public:
     {
         if (! restoring) { pushUndo(); rememberKey(); }
         style.setValue (-1, um); loadedStyle = -1;
+        if (! restoring) { matchCurve.setValue ({}, um); matchRef.setValue ({}, um); }     // a match was measured against the old chain
         SqHiveRackPlugin::resetProps (um);
     }
     void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id) override
@@ -180,6 +284,7 @@ public:
             const int k = (int) std::round ((double) state.getProperty ("style", -1));
             if (k != loadedStyle) loadStyle (k);
         }
+        if (v == state && (id == juce::Identifier ("matchCurve") || id == juce::Identifier ("matchAmount"))) redesignMatch();
         SqHiveRackPlugin::valueTreePropertyChanged (v, id);
     }
 
@@ -206,6 +311,121 @@ public:
         return t;
     }
 
+
+    // ---------------------------------------------------------------- match
+    bool hasMatch() const { return matchCurve.get().isNotEmpty(); }
+    std::array<float, SirenMatch::numBands> matchBands() const
+    {
+        std::array<float, SirenMatch::numBands> b {}; const auto t = juce::StringArray::fromTokens (matchCurve.get(), ",", "");
+        for (int k = 0; k < SirenMatch::numBands && k < t.size(); ++k) b[(size_t) k] = juce::jlimit (-SirenMatch::maxDb, SirenMatch::maxDb, t[k].getFloatValue());
+        return b;
+    }
+    void clearMatch() { pushUndo(); matchCurve.setValue ({}, getUndoManager()); matchRef.setValue ({}, getUndoManager()); changed(); }
+    /** The equaliser's combined response at a frequency, as it is running now (for the face and the tests). */
+    double matchResponseDb (double hz) const { return matchOn.load() ? SirenMatch::responseDb (designed, designedActive, hz, sr) : 0.0; }
+    juce::File takeFile() const
+    {
+        juce::File file; auto* t = dynamic_cast<te::AudioTrack*> (const_cast<SqSirenwingPlugin*> (this)->getOwnerTrack());
+        if (t == nullptr) return file;
+        double longest = 0;
+        for (auto c : t->getClips())
+            if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c))
+            { const double len = wc->getPosition().getLength().inSeconds(); if (len > longest) { longest = len; file = te::AudioFile (wc->getPlaybackFile()).getFile(); } }
+        return file;
+    }
+    static bool readFile (const juce::File& f, juce::AudioBuffer<float>& stereo, double& fileSr, double maxSeconds)
+    {
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+        if (r == nullptr || r->sampleRate <= 0) return false;
+        const int n = (int) juce::jmin ((juce::int64) (r->sampleRate * maxSeconds), (juce::int64) r->lengthInSamples);
+        if (n < 8) return false;
+        stereo.setSize (2, n); r->read (&stereo, 0, n, 0, true, true);
+        if (r->numChannels < 2) stereo.copyFrom (1, 0, stereo, 0, 0, n);
+        fileSr = r->sampleRate; return true;
+    }
+    static std::vector<float> toMono (const juce::AudioBuffer<float>& b)
+    { std::vector<float> m ((size_t) b.getNumSamples()); for (int i = 0; i < b.getNumSamples(); ++i) m[(size_t) i] = 0.5f * (b.getSample (0, i) + b.getSample (1, i)); return m; }
+    /** Runs audio through a private copy of this chain (same stages, same settings, Match off), faster than real time. */
+    bool renderThroughChain (juce::AudioBuffer<float>& io, double fileSr)
+    {
+        flushPluginStateToValueTree();
+        auto st = state.createCopy(); st.removeProperty (te::IDs::id, nullptr); st.setProperty ("matchCurve", juce::String(), nullptr);
+        auto np = edit.engine.getPluginManager().createNewPlugin (edit, st);
+        auto* c = dynamic_cast<SqSirenwingPlugin*> (np.get()); if (c == nullptr) return false;
+        const int block = 512;
+        te::PluginInitialisationInfo info { te::TimePosition(), fileSr, block };
+        c->baseClassInitialise (info);
+        te::MidiMessageArray midi;
+        for (int pos = 0; pos < io.getNumSamples(); pos += block)
+        {
+            const int n = juce::jmin (block, io.getNumSamples() - pos);
+            float* ch[2] = { io.getWritePointer (0, pos), io.getWritePointer (1, pos) };
+            juce::AudioBuffer<float> view (ch, 2, n); midi.clear();
+            te::PluginRenderContext rc (&view, 0, n, &midi, 0.0, te::TimeRange (te::TimePosition::fromSeconds (pos / fileSr), te::TimeDuration::fromSeconds (n / fileSr)), true, false, true, false);
+            c->applyToBuffer (rc);
+        }
+        c->baseClassDeinitialise();
+        return true;
+    }
+    struct MatchReport { juce::String refName, takeName; double refSeconds = 0, takeSeconds = 0; std::array<float, SirenMatch::numBands> curve {}; float biggest = 0; double biggestHz = 0; int held = 0; };
+    /** Reads the reference, runs this track's take through the chain as it is now, and sets the Match equaliser to the
+        difference in tone. Returns an error text or empty. */
+    juce::String matchTo (const juce::File& ref, MatchReport& rep, juce::File take = {})
+    {
+        if (! ref.existsAsFile()) return "No file at \"" + ref.getFullPathName() + "\"";
+        if (take == juce::File()) take = takeFile();
+        if (take == juce::File()) return "No audio clip on this track to compare with the reference. Record or import the vocal first.";
+        juce::AudioBuffer<float> rb, tb; double rsr = 0, tsr = 0;
+        if (! readFile (ref, rb, rsr, 180.0)) return "\"" + ref.getFileName() + "\" is not audio this program can read";
+        if (! readFile (take, tb, tsr, 90.0)) return "\"" + take.getFileName() + "\" is not audio this program can read";
+        SirenMatch::Bands R, T;
+        { const auto m = toMono (rb); if (! SirenMatch::ltas (m.data(), (int) m.size(), rsr, R)) return "\"" + ref.getFileName() + "\" is too short or too quiet to take a tone from (it needs a second or more of voice)"; }
+        if (! renderThroughChain (tb, tsr)) return "Could not run the take through the chain";
+        { const auto m = toMono (tb); if (! SirenMatch::ltas (m.data(), (int) m.size(), tsr, T)) return "The take is too short or too quiet to compare"; }
+        rep.curve = SirenMatch::curve (R, T); rep.refName = ref.getFileName(); rep.takeName = take.getFileName(); rep.refSeconds = rb.getNumSamples() / rsr; rep.takeSeconds = tb.getNumSamples() / tsr;
+        juce::StringArray txt;
+        for (int k = 0; k < SirenMatch::numBands; ++k)
+        {
+            txt.add (juce::String (rep.curve[(size_t) k], 2));
+            if (std::abs (rep.curve[(size_t) k]) > std::abs (rep.biggest)) { rep.biggest = rep.curve[(size_t) k]; rep.biggestHz = SirenMatch::centreHz (k); }
+            if (std::abs (rep.curve[(size_t) k]) >= SirenMatch::maxDb - 0.01f) ++rep.held;
+        }
+        pushUndo();
+        matchRef.setValue (ref.getFileName(), getUndoManager());
+        matchCurve.setValue (txt.joinIntoString (","), getUndoManager());
+        redesignMatch(); changed();
+        return {};
+    }
+    void initialise (const te::PluginInitialisationInfo& info) override
+    {
+        SqHiveRackPlugin::initialise (info);
+        for (auto& ch : matchFilters) for (auto& f : ch) f.reset();
+        redesignMatch();
+    }
+    void applyToBuffer (const te::PluginRenderContext& fc) override
+    {
+        SqHiveRackPlugin::applyToBuffer (fc);
+        if (fc.destBuffer == nullptr || fc.bufferNumSamples <= 0 || ! matchOn.load (std::memory_order_relaxed)) return;
+        if (matchDirty.load (std::memory_order_acquire))
+        {
+            const juce::SpinLock::ScopedTryLockType tl (matchLock);
+            if (tl.isLocked())
+            {
+                for (int c = 0; c < 2; ++c) for (int k = 0; k < SirenMatch::numBands; ++k) if (pendingActive[(size_t) k]) matchFilters[(size_t) c][(size_t) k].setCoefficients (pending[(size_t) k]);
+                liveActive = pendingActive; matchDirty.store (false, std::memory_order_release);
+            }
+        }
+        auto& b = *fc.destBuffer; const int nch = juce::jmin (2, b.getNumChannels());
+        for (int c = 0; c < nch; ++c)
+        {
+            float* d = b.getWritePointer (c, fc.bufferStartSample);
+            for (int k = 0; k < SirenMatch::numBands; ++k) if (liveActive[(size_t) k]) matchFilters[(size_t) c][(size_t) k].processSamples (d, fc.bufferNumSamples);
+            for (int i = 0; i < fc.bufferNumSamples; ++i) if (! std::isfinite (d[i])) d[i] = 0;
+        }
+        float po = 0; for (int c = 0; c < nch; ++c) po = juce::jmax (po, b.getMagnitude (c, fc.bufferStartSample, fc.bufferNumSamples)); levelOut = po;
+    }
+
     // ---------------------------------------------------------------- undo (the rack's slots are not on the edit's undo list)
     bool canUndo() const { return ! undoStack.empty(); }
     bool undoLast()
@@ -218,6 +438,7 @@ public:
         loadedStyle = (int) t.getProperty ("style", -1); state.setProperty ("style", loadedStyle, nullptr);
         bank.params[(size_t) input]->setParameter ((float) (double) t.getProperty ("input", 0.0), juce::sendNotification);
         loadedStyleEdited = (bool) t.getProperty ("edited", false); lastFit.clear();
+        matchRef.setValue (t.getProperty ("matchRef", {}).toString(), nullptr); matchCurve.setValue (t.getProperty ("matchCurve", {}).toString(), nullptr); redesignMatch();
         changed();
         return true;
     }
@@ -336,6 +557,21 @@ public:
     bool loadedStyleEdited = false;
 
 private:
+    std::array<std::array<juce::IIRFilter, SirenMatch::numBands>, 2> matchFilters;
+    std::array<juce::IIRCoefficients, SirenMatch::numBands> pending, designed;
+    std::array<bool, SirenMatch::numBands> pendingActive {}, liveActive {}, designedActive {};
+    juce::SpinLock matchLock; std::atomic<bool> matchDirty { false }, matchOn { false };
+    void redesignMatch()
+    {
+        const float amt = juce::jlimit (0.0f, 100.0f, matchAmount.get()) / 100.0f;
+        if (! hasMatch() || amt < 0.005f || sr <= 0) { matchOn.store (false); return; }
+        auto want = matchBands(); for (auto& w : want) w *= amt;
+        std::array<juce::IIRCoefficients, SirenMatch::numBands> c; std::array<bool, SirenMatch::numBands> act {};
+        SirenMatch::design (want, sr, c, act);
+        { const juce::SpinLock::ScopedLockType sl (matchLock); pending = c; pendingActive = act; }
+        designed = c; designedActive = act;
+        matchDirty.store (true, std::memory_order_release); matchOn.store (true);
+    }
     std::vector<juce::ValueTree> undoStack;
     int keptRoot = -1, keptScale = -1;
 
@@ -344,7 +580,7 @@ private:
         bool any = false; for (int i = 0; i < numSlots; ++i) any = any || slotPlugin (i) != nullptr;
         if (! any) return;
         writeSlotsToState();
-        juce::ValueTree t ("SIRENSNAP"); t.setProperty ("style", loadedStyle, nullptr); t.setProperty ("input", (double) bank[input], nullptr); t.setProperty ("edited", loadedStyleEdited, nullptr);
+        juce::ValueTree t ("SIRENSNAP"); t.setProperty ("style", loadedStyle, nullptr); t.setProperty ("input", (double) bank[input], nullptr); t.setProperty ("edited", loadedStyleEdited, nullptr); t.setProperty ("matchCurve", matchCurve.get(), nullptr); t.setProperty ("matchRef", matchRef.get(), nullptr);
         for (int i = 0; i < state.getNumChildren(); ++i) if (state.getChild (i).hasType ("HIVESLOT")) t.appendChild (state.getChild (i).createCopy(), nullptr);
         undoStack.push_back (t);
         if (undoStack.size() > 12) undoStack.erase (undoStack.begin());
