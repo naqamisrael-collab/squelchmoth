@@ -1,0 +1,55 @@
+// Squelchmoth 2.21 - Claude's `swarm_choir` tool. Included inside the McpTools class body (after McpToolsSylph.h).
+
+void registerSwarmTools()
+{
+    add ("swarm_choir",
+         "Swarm Choir (Instrument Collection): a choir in which every singer is a modelled throat and mouth of their own - no samples, not a chorus effect. Up to 16 singers at once; each note brings on "
+         "'singers' of them (1-4), each a different throat length, entering at a different moment, tuned a few cents apart, with their own vibrato and place on the stage. Play chords: a chord sings ONE syllable "
+         "together (notes within 35 ms). action: add (on an instrument track; optional preset), get, set, words, restart, preset (name or 'list'), open.\n"
+         " words: 'text' = the lyric (126,000-word dictionary, then rules; [AA M EH N] spells the sounds; '~' holds the vowel before it over another chord). The result lists the syllables in order - write one "
+         "chord per syllable. While the song plays, a chord in a clip sings the syllable of its own place in the track.\n"
+         " set: 'params' object, values in units: section (0 mixed by pitch - low notes go to big voices, 1 sopranos, 2 altos, 3 tenors, 4 basses, 5 children), singers (1-4 to a note; 4 notes x 4 = all 16), "
+         "body (-2.5..2.5 cm on every throat), sizeSpread (%), tuneSpread (0-35 cents), tightness (0-60 ms: how far apart they come in; 0 = machine-tight), air, effort, breath, bright (dB), ring, nasal, "
+         "vowel (0-11, with no words), vibRate (Hz), vibDepth (cents), vibDelay (ms), vibAgree (0 = everyone's own vibrato, 100 = in step), scoop, drift (cents), attack, release (ms), consonants (%), "
+         "speed (%), velSens, spread (stage width %), room (%), roomSize (%), width (%), level (dB).",
+         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["add","get","set","words","restart","preset","open"]},
+            "params":{"type":"object"},"text":{"type":"string"},"preset":{"type":"string"}},"required":["track","action"]})json",
+         [this] (const juce::var& a) -> ToolResult
+         {
+             using P = SqSynth::SqSwarmChoirPlugin;
+             auto describe = [] (P& m) -> juce::var
+             {
+                 juce::var o (new juce::DynamicObject()); auto& bk = m.synthBank();
+                 set (o, "plugin", "Swarm Choir");
+                 juce::var ps (new juce::DynamicObject());
+                 for (size_t i = 0; i < bk.specs.size(); ++i) set (ps, bk.specs[i].id, bk.params[i]->getCurrentValue());
+                 set (o, "params", ps);
+                 set (o, "section_name", P::sectionNames()[juce::jlimit (0, 5, (int) std::lround (bk[P::section]))]);
+                 set (o, "words", m.getLyrics()); set (o, "syllables", m.describeSyllables()); set (o, "syllable_count", m.syllableCount()); set (o, "next_syllable", m.syllableCount() > 0 ? m.lyricPosition() % m.syllableCount() + 1 : 0);
+                 set (o, "chords_in_clips", m.notesInClips());
+                 juce::Array<juce::var> who;
+                 for (int i = 0; i < 16; ++i) { const auto s = m.singerInfo (i); if (! s.singing) continue; juce::var v (new juce::DynamicObject()); set (v, "note", s.note); set (v, "throat_cm", s.cm); set (v, "pan", s.pan); who.add (v); }
+                 set (o, "singing_now", who); set (o, "max_singers", 16);
+                 return o;
+             };
+             return smallTool<P> (a, "Swarm Choir", "Swarm Choir", describe, [this, &a] (P& m, const juce::String& action) -> ToolResult
+             {
+                 auto& bk = m.synthBank();
+                 if (action == "set")
+                 {
+                     if (auto* obj = a["params"].getDynamicObject())
+                         for (auto& pr : obj->getProperties())
+                         {
+                             const auto key = pr.name.toString(); int found = -1;
+                             for (size_t i = 0; i < bk.specs.size(); ++i) if (key.equalsIgnoreCase (bk.specs[i].id) || key.equalsIgnoreCase (bk.specs[i].name)) found = (int) i;
+                             if (found < 0) return ToolResult::error ("Unknown Swarm Choir parameter '" + key + "'");
+                             auto& p = *bk.params[(size_t) found]; p.setParameter ((float) juce::jlimit ((double) p.valueRange.start, (double) p.valueRange.end, (double) pr.value), juce::sendNotification);
+                         }
+                     return ToolResult::ok (juce::String());
+                 }
+                 if (action == "words") { if (! has (a, "text")) return ToolResult::error ("words needs 'text'"); m.setLyrics (str (a, "text")); return ToolResult::ok (juce::String()); }
+                 if (action == "restart") { m.restartLyrics(); return ToolResult::ok (juce::String()); }
+                 return ToolResult::error ("Unknown action '" + action + "': add, get, set, words, restart, preset, open");
+             });
+         });
+}

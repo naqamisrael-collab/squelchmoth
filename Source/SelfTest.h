@@ -131,6 +131,7 @@ inline int runSelfTest()
     engine->getPluginManager().createBuiltInType<SqSynth::SqLanternExoPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqLarvaBassPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqSylphPlugin>();
+    engine->getPluginManager().createBuiltInType<SqSynth::SqSwarmChoirPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqThornBassPlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqCarapacePlugin>();
     engine->getPluginManager().createBuiltInType<SqSynth::SqLiveDrumSynthPlugin>();
@@ -3557,6 +3558,46 @@ inline int runSelfTest()
             check ((int) b1["next_syllable"] == 5 && (int) b2["next_syllable"] == 5 && (int) b2["notes_in_clips"] == 4,
                    "Sylph: played from bar 2, the third note still sings the third word (next syllable after the whole song " + juce::String ((int) b1["next_syllable"]) + ", after bar 2 alone " + juce::String ((int) b2["next_syllable"]) + "; " + juce::String ((int) b2["notes_in_clips"]) + " notes in clips)");
             call ("delete_track", R"({"track":"Sy2"})");
+        }
+
+        // 1c. Swarm Choir (2.21): many singers, each their own throat. In the app: presets, a chord is one syllable, the
+        //     singers are different people (stereo, not copies), tuning, and that a render repeats.
+        {
+            call ("add_track", R"({"kind":"instrument","name":"Sw","instrument":"Swarm Choir"})");
+            auto pl = juce::JSON::parse (call ("instrument", R"({"action":"preset","track":"Sw","list":true})"));
+            auto g0 = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sw","action":"get"})"));
+            const int nPar = g0["params"].getDynamicObject() != nullptr ? g0["params"].getDynamicObject()->getProperties().size() : 0;
+            check (pl["presets"].size() >= 40 && nPar >= 28, "Swarm Choir: " + juce::String (pl["presets"].size()) + " factory presets, " + juce::String (nPar) + " parameters");
+            auto bounceSw = [&] (const char* name, int endBar = 2) { auto f = dir.getChildFile (name); call ("bounce", "{\"path\":\"" + f.getFullPathName() + "\",\"tracks\":[\"Sw\"],\"start_bar\":1,\"end_bar\":" + juce::String (endBar) + ",\"bit_depth\":32}"); return f; };
+            auto loadSw = [] (const juce::File& f) { juce::AudioBuffer<float> b; juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f)); if (rd != nullptr) { b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); } return b; };
+            // one singer, nothing loose: in tune
+            call ("swarm_choir", R"({"track":"Sw","action":"set","params":{"singers":1,"tuneSpread":0,"tightness":0,"vibDepth":0,"drift":0,"scoop":0,"room":0,"spread":0}})");
+            call ("create_midi_clip", R"({"track":"Sw","length_bars":1,"notes":[{"pitch":57,"start_beat":0,"length_beats":3}]})");
+            auto f1 = bounceSw ("swarm-one.wav"); const double hz = pitchAt (f1, 0.6, 0.2); const float pk1 = peakOf (f1);
+            check (pk1 > 0.03f && pk1 < 1.0f && std::abs (cents (hz, 220.0)) < 5.0, "Swarm Choir: one singer sings A3 at " + juce::String (hz, 2) + " Hz (" + juce::String (cents (hz, 220.0), 1) + " ct), peak " + juce::String (juce::Decibels::gainToDecibels (pk1), 1) + " dBFS");
+            // four on the note, loosened: a different sound from one, and left is not right (they stand in different places)
+            call ("swarm_choir", R"({"track":"Sw","action":"set","params":{"singers":4,"tuneSpread":12,"tightness":25,"vibDepth":22,"spread":100}})");
+            auto f4 = bounceSw ("swarm-four.wav"); auto A = loadSw (f1), B = loadSw (f4); const int nS = juce::jmin (A.getNumSamples(), B.getNumSamples());
+            juce::AudioBuffer<float> L (1, B.getNumSamples()), R (1, B.getNumSamples());
+            if (B.getNumChannels() > 1) { L.copyFrom (0, 0, B, 0, 0, B.getNumSamples()); R.copyFrom (0, 0, B, 1, 0, B.getNumSamples()); }
+            const double lr = B.getNumChannels() > 1 ? diffDb (L, R, B.getNumSamples()) : -200.0;
+            check (nS > 0 && diffDb (B, A, nS) > -6.0 && lr > -12.0, "Swarm Choir: four singers are not one singer four times (" + juce::String (diffDb (B, A, nS), 1) + " dB from the solo; left and right " + juce::String (lr, 1) + " dB apart)");
+            auto f4b = bounceSw ("swarm-four-again.wav"); auto B2 = loadSw (f4b);
+            check (diffDb (B2, B, juce::jmin (B.getNumSamples(), B2.getNumSamples())) < -80.0, "Swarm Choir: the same bar twice is the same choir (" + juce::String (diffDb (B2, B, juce::jmin (B.getNumSamples(), B2.getNumSamples())), 1) + " dB apart)");
+            // two chords of three notes, three words: a chord is one syllable, so the third word is next
+            call ("delete_track", R"({"track":"Sw"})");
+            call ("add_track", R"({"kind":"instrument","name":"Sw","instrument":"Swarm Choir"})");
+            auto w = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sw","action":"words","text":"one two three"})"));
+            call ("create_midi_clip", R"({"track":"Sw","length_bars":2,"notes":[{"pitch":57,"start_beat":0,"length_beats":3},{"pitch":60,"start_beat":0,"length_beats":3},{"pitch":64,"start_beat":0,"length_beats":3},{"pitch":55,"start_beat":4,"length_beats":3},{"pitch":59,"start_beat":4,"length_beats":3},{"pitch":62,"start_beat":4,"length_beats":3}]})");
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (700);
+            auto fc = bounceSw ("swarm-chords.wav", 3); const float pkc = peakOf (fc);
+            auto g1 = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sw","action":"get"})"));
+            check ((int) w["syllable_count"] == 3 && (int) g1["next_syllable"] == 3 && (int) g1["chords_in_clips"] == 2 && pkc > 0.03f && pkc < 1.0f,
+                   "Swarm Choir: two chords of three notes sang two words, the third is next (next syllable " + juce::String ((int) g1["next_syllable"]) + ", " + juce::String ((int) g1["chords_in_clips"]) + " chords in clips, peak " + juce::String (juce::Decibels::gainToDecibels (pkc), 1) + " dBFS)");
+            call ("swarm_choir", R"({"track":"Sw","action":"preset","preset":"Words | Hallelujah"})");
+            auto g2 = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sw","action":"get"})"));
+            check ((int) g2["syllable_count"] == 8, "Swarm Choir: a Words preset brings its words (" + g2["syllables"].toString() + ")");
+            call ("delete_track", R"({"track":"Sw"})");
         }
 
         // 2. the samplers' factory content: kit 808s in tune, the SoundFont bank plays the same as the zones, SFZ import maps and tunes

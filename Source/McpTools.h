@@ -462,6 +462,7 @@ private:
         registerDuetTools();
         registerMirrorwingTools();
         registerSylphTools();
+        registerSwarmTools();
         registerReferenceTools();
         registerArchitectTools();
         registerAtlasTools();
@@ -506,6 +507,7 @@ private:
     #include "McpToolsDuet.h"
     #include "McpToolsMirrorwing.h"
     #include "McpToolsSylph.h"
+    #include "McpToolsSwarm.h"
     #include "McpToolsReference.h"
     #include "McpToolsArchitect.h"
     #include "McpToolsAtlas.h"

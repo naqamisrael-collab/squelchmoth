@@ -12,6 +12,7 @@
 #include "SqSynths.h"
 #include "SqSynths2.h"
 #include "SqSylph.h"
+#include "SqSwarmChoir.h"
 #include "SqDrumSynths.h"
 #include "SqSamplers2.h"
 #include "SqPollen.h"
@@ -95,6 +96,7 @@ namespace Signature
             { "Lantern Exo",      "sqmLanternExo",   "Instruments", "The vintage synth re-imagined: morphing wavetables plus analogue oscillators, dual filters, 32 voices, mod matrix, drift, FX", 0xff47c8ff, "lanternexo" },
             { "Larva Bass",       "sqmLarvaBass",    "Instruments", "Acid bass: saw / square, diode-style ladder, accent and slide, drive, and a 16-step sequencer with slide and accent per step", 0xffd4ff3a, "larvabass" },
             { "Sylph",            "sqmSylph",        "Instruments", "A singer made from nothing: a modelled throat, mouth and nose that sings the words you type, one syllable a note - size from child to bass, air, effort, breath, fry, vibrato that arrives late, consonants that hiss, hum and burst, and the mouth drawn as it moves", 0xffff7ad9, "sylph" },
+            { "Swarm Choir",      "sqmSwarmChoir",   "Instruments", "A choir where every singer is a modelled throat and mouth of their own: up to sixteen at once, one to four on a note, sections from children to basses or a mixed choir that gives low notes to big voices - each a different size, entering at a different moment, tuned a few cents apart, with their own vibrato and a place on the stage; they sing the words you type, a chord on one syllable", 0xff8f7aff, "swarmchoir" },
             { "Thorn Bass",       "sqmThornBass",    "Instruments", "Electric bass model: plucked string, pick and pickup position, neck / bridge blend, amp, slap, palm mute, fret noise, round-robin picks", 0xffc98a4a, "thornbass" },
             { "Carapace",         "sqmCarapace",     "Instruments", "16-sound drum synth: membrane, metal, noise, wood and tom models plus the classic two-oscillator engine per sound, choke groups, master tone and drive", 0xffff7a3a, "carapace" },
             { "Live Drum Synth",  "sqmLiveDrumSynth","Instruments", "The acoustic-leaning drum synth: 12 kit pieces with pitch, decay, tone, snap and room per piece - play it live from pads", 0xffe0c23a, "livedrumsynth" },
@@ -319,6 +321,8 @@ namespace Signature
         for (auto& pr : preset.props)
         {
             juce::Identifier id (pr.id);
+            if (auto* sw = dynamic_cast<SqSynth::SqSwarmChoirPlugin*> (&p); sw != nullptr && id == juce::Identifier ("wordSet"))
+            { sw->setLyrics (SqSynth::SqSylphPlugin::wordSets()[juce::jlimit (0, SqSynth::SqSylphPlugin::wordSets().size() - 1, (int) std::round (pr.value))]); continue; }
             if (auto* sy = dynamic_cast<SqSynth::SqSylphPlugin*> (&p); sy != nullptr && id == juce::Identifier ("wordSet"))
             { sy->setLyrics (SqSynth::SqSylphPlugin::wordSets()[juce::jlimit (0, SqSynth::SqSylphPlugin::wordSets().size() - 1, (int) std::round (pr.value))]); continue; }
             if (dynamic_cast<te::LowPassPlugin*> (&p) != nullptr && id == te::IDs::mode)
