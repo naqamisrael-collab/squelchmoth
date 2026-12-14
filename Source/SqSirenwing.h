@@ -393,7 +393,7 @@ public:
     {
         if (! matchOn.load()) return 0.0;
         const int k = juce::jlimit (0, juce::jmax (0, designedCount - 1), which < 0 ? liveIdx.load() : which);
-        return SirenMatch::responseDb (designedSet[(size_t) k].c, designedSet[(size_t) k].act, hz, sr);
+        return SirenMatch::responseDb (designedSet[(size_t) k].c, designedSet[(size_t) k].act, hz, designedRate);
     }
     int sectionPlaying() const { return liveIdx.load(); }
     juce::File takeFile() const
@@ -515,7 +515,7 @@ public:
             if (tl.isLocked()) { liveSet = pendingSet; liveCount = pendingCount; liveStarts = pendingStarts; liveEnds = pendingEnds; heldIdx = -1; fading = false; matchDirty.store (false, std::memory_order_release); }
         }
         // which curve this moment of the song has (2.34): a section's own, or the one for everywhere else
-        const double now = fc.editTime.getStart().inSeconds(); int want = 0;
+        const double now = fc.editTime.getStart().inSeconds() + 0.06; int want = 0;      // (2.35: the fade starts 60 ms early, so it is half done on the bar line)
         for (int i = 1; i < liveCount; ++i) if (now >= liveStarts[(size_t) i] && now < liveEnds[(size_t) i]) { want = i; break; }
         auto load = [this] (int bank, int idx, bool clear)
         {
@@ -679,14 +679,15 @@ private:
     struct MatchDesign { std::array<juce::IIRCoefficients, SirenMatch::numBands> c; std::array<bool, SirenMatch::numBands> act {}; };
     using DesignSet = std::array<MatchDesign, SirenMatch::maxSections + 1>;       // [0] everywhere else, [1..] the sections
     std::array<std::array<std::array<juce::IIRFilter, SirenMatch::numBands>, 2>, 2> matchFilters;      // two banks, so one curve can fade into the next
-    DesignSet pendingSet, liveSet, designedSet; int pendingCount = 1, liveCount = 1, designedCount = 1;
+    DesignSet pendingSet, liveSet, designedSet; int pendingCount = 1, liveCount = 1, designedCount = 1; double designedRate = 44100.0;
     std::array<double, SirenMatch::maxSections + 1> pendingStarts {}, pendingEnds {}, liveStarts {}, liveEnds {};
     juce::AudioBuffer<float> fadeBuf; int bankA = 0, heldIdx = -1, fadeTo = 0, fadePos = 0, fadeLen = 1; bool fading = false; std::atomic<int> liveIdx { 0 };
     juce::SpinLock matchLock; std::atomic<bool> matchDirty { false }, matchOn { false };
     void redesignMatch()
     {
         const float amt = juce::jlimit (0.0f, 100.0f, matchAmount.get()) / 100.0f;
-        if (! hasMatch() || amt < 0.005f || sr <= 0) { matchOn.store (false); return; }
+        if (! hasMatch() || amt < 0.005f) { matchOn.store (false); return; }
+        const double sr = this->sr > 0 ? this->sr : 44100.0; designedRate = sr;      // (before the engine has started there is still a curve to draw)
         DesignSet set; std::array<double, SirenMatch::maxSections + 1> st {}, en {}; int count = 1;
         { std::array<float, SirenMatch::numBands> want {}; if (matchCurve.get().isNotEmpty()) { want = matchBands(); for (auto& w : want) w *= amt; } SirenMatch::design (want, sr, set[0].c, set[0].act); }
         for (auto& sc : sections()) { auto want = sc.gains; for (auto& w : want) w *= amt; SirenMatch::design (want, sr, set[(size_t) count].c, set[(size_t) count].act); st[(size_t) count] = sc.start; en[(size_t) count] = sc.end; ++count; }

@@ -4,7 +4,15 @@
 
     struct SirenwingViz : public Viz, private juce::Timer
     {
-        SirenwingViz (HandleMap& h, te::Plugin& p, juce::Colour c) : Viz (h, p, c), sw (dynamic_cast<SqSirenwingPlugin*> (&p)) { setInterceptsMouseClicks (true, false); startTimerHz (20); }
+        SirenwingViz (HandleMap& h, te::Plugin& p, juce::Colour c) : Viz (h, p, c), sw (dynamic_cast<SqSirenwingPlugin*> (&p)) {
+            setInterceptsMouseClicks (true, false); startTimerHz (20);
+            if (sw != nullptr && juce::SystemStats::getEnvironmentVariable ("SQUELCH_SIREN_SECTIONS", {}) == "1")       // (for drawing the face with sections in the face renderer)
+            {
+                std::vector<SirenMatch::Section> v (2); v[0].start = 0.0; v[0].end = 16.0; v[0].ref = "verse reference.wav"; v[1].start = 16.0; v[1].end = 32.0; v[1].ref = "chorus reference.wav";
+                for (int k = 0; k < SirenMatch::numBands; ++k) { v[0].gains[(size_t) k] = 3.0f * std::sin (k * 0.4f); v[1].gains[(size_t) k] = -2.0f + 0.3f * (float) k * (k > 12 ? 1.0f : 0.2f); }
+                sw->writeSections (v);
+            }
+        }
         SqSirenwingPlugin* sw; float in = 0, out = 0; int hover = -1, hoverBtn = -1;
         std::array<juce::Rectangle<float>, 8> tiles, pills;
         std::array<juce::Rectangle<float>, 4> btns;
@@ -50,15 +58,28 @@
             }
             if (btns[3].contains (e.position))
             {
-                if (e.mods.isPopupMenu() && sw->hasMatch()) { sw->clearMatch(); note = "Match removed"; repaint(); return; }
-                auto fc = std::make_shared<juce::FileChooser> ("Choose the reference vocal (an isolated vocal works best)", juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
-                juce::Component::SafePointer<SirenwingViz> safe (this);
-                fc->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe, fc] (const juce::FileChooser& ch)
+                // 2.35: the whole song, or only the bars the loop is set to; and taking the match off
+                auto& tp = sw->edit.getTransport(); const auto lr = tp.getLoopRange(); const bool haveLoop = lr.getLength().inSeconds() > 0.5;
+                auto barOf = [this] (te::TimePosition t) { return sw->edit.tempoSequence.toBarsAndBeats (t).bars + 1; };
+                juce::PopupMenu m;
+                m.addItem (1, "Match the whole song to a reference...");
+                m.addItem (2, haveLoop ? "Match only the looped bars (" + juce::String (barOf (lr.getStart())) + " to " + juce::String (barOf (lr.getEnd())) + ") to a reference..." : juce::String ("Match only the looped bars (set a loop range first)"), haveLoop && (int) sw->sections().size() < SirenMatch::maxSections);
+                m.addSeparator();
+                m.addItem (3, "Remove the match", sw->hasMatch());
+                juce::Component::SafePointer<SirenwingViz> safe (this); const double s0 = lr.getStart().inSeconds(), s1 = lr.getEnd().inSeconds();
+                m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (btns[3].toNearestInt())), [safe, s0, s1] (int pick)
                 {
-                    if (safe == nullptr || safe->sw == nullptr || ch.getResult() == juce::File()) return;
-                    SqSirenwingPlugin::MatchReport rep; const auto err = safe->sw->matchTo (ch.getResult(), rep);
-                    safe->note = err.isNotEmpty() ? err : "Matched to " + rep.refName + ": biggest move " + juce::String (rep.biggest, 1) + " dB at " + ColourBits::hz ((float) rep.biggestHz);
-                    safe->repaint();
+                    if (safe == nullptr || safe->sw == nullptr || pick == 0) return;
+                    if (pick == 3) { safe->sw->clearMatch(); safe->note = "Match removed"; safe->repaint(); return; }
+                    auto fc = std::make_shared<juce::FileChooser> ("Choose the reference vocal (an isolated vocal works best)", juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+                    fc->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe, fc, pick, s0, s1] (const juce::FileChooser& ch)
+                    {
+                        if (safe == nullptr || safe->sw == nullptr || ch.getResult() == juce::File()) return;
+                        SqSirenwingPlugin::MatchReport rep; SqSirenwingPlugin::MatchRange mr; if (pick == 2) { mr.secStart = s0; mr.secEnd = s1; }
+                        const auto err = safe->sw->matchTo (ch.getResult(), rep, {}, mr);
+                        safe->note = err.isNotEmpty() ? err : juce::String (pick == 2 ? "Those bars matched to " : "Matched to ") + rep.refName + ": biggest move " + juce::String (rep.biggest, 1) + " dB at " + ColourBits::hz ((float) rep.biggestHz);
+                        safe->repaint();
+                    });
                 });
                 return;
             }
@@ -133,7 +154,8 @@
                 auto mq = matchBox.reduced (12.0f, 8.0f);
                 ColourBits::caption (g, mq.removeFromTop (14.0f), ! sw->hasMatch() ? juce::String ("MATCH   no reference yet")
                     : sw->sections().empty() ? "MATCH   tone moved towards  " + sw->matchRef.get() + "   (" + juce::String (juce::roundToInt (sw->matchAmount.get())) + " %)"
-                    : "MATCH   " + juce::String ((int) sw->sections().size()) + (sw->sections().size() == 1 ? " section" : " sections") + " with their own curve   now: " + (sw->sectionPlaying() == 0 ? juce::String ("everywhere else") : "section " + juce::String (sw->sectionPlaying()) + "  " + sw->sections()[(size_t) juce::jmin ((int) sw->sections().size(), sw->sectionPlaying()) - 1].ref));
+                    : "MATCH   " + juce::String ((int) sw->sections().size()) + (sw->sections().size() == 1 ? " section" : " sections") + "   at the playhead: " + ([this] { const auto v = sw->sections(); const int k = sw->sectionAt (sw->edit.getTransport().getPosition().inSeconds()); auto bar = [this] (double t) { return sw->edit.tempoSequence.toBarsAndBeats (te::TimePosition::fromSeconds (t)).bars + 1; };
+                        return k == 0 ? juce::String ("everywhere else") : "section " + juce::String (k) + ", bars " + juce::String (bar (v[(size_t) k - 1].start)) + " to " + juce::String (bar (v[(size_t) k - 1].end)); }) ());
                 mq.removeFromTop (4.0f); mq.removeFromLeft (22.0f); mq.removeFromBottom (13.0f);
                 auto xFor = [&] (double hz) { return mq.getX() + mq.getWidth() * (float) (std::log (hz / 60.0) / std::log (20000.0 / 60.0)); };
                 auto yFor = [&] (float db) { return mq.getCentreY() - db / 12.0f * mq.getHeight() * 0.5f; };
@@ -150,11 +172,21 @@
                 }
                 if (sw->hasMatch())
                 {
-                    const auto b = sw->matchBands(); const float amt = sw->matchAmount.get() / 100.0f;
+                    // the curve where the playhead is: a section's own, or the one for everywhere else (2.35: read from the
+                    // playhead, so it is right when the song is stopped too); the other sections' curves are drawn faintly behind
+                    const auto secs = sw->sections(); const int nowIdx = sw->sectionAt (sw->edit.getTransport().getPosition().inSeconds());
+                    const auto b = nowIdx > 0 ? secs[(size_t) nowIdx - 1].gains : sw->matchBands(); const float amt = sw->matchAmount.get() / 100.0f;
+                    for (int which = 0; which <= (int) secs.size(); ++which)
+                    {
+                        if (which == nowIdx) continue;
+                        juce::Path q; for (int i = 0; i <= 120; ++i) { const double hz = 60.0 * std::pow (20000.0 / 60.0, i / 120.0); const float y = yFor ((float) juce::jlimit (-12.0, 12.0, sw->matchResponseDb (hz, which))); if (i == 0) q.startNewSubPath (xFor (hz), y); else q.lineTo (xFor (hz), y); }
+                        g.setColour (juce::Colours::white.withAlpha (0.22f)); g.strokePath (q, juce::PathStrokeType (1.0f));
+                        g.setFont (Theme::font (8.0f)); g.drawText (which == 0 ? juce::String ("else") : juce::String (which), juce::Rectangle<float> (mq.getRight() - 26.0f, yFor ((float) juce::jlimit (-12.0, 12.0, sw->matchResponseDb (9000.0, which))) - 11.0f, 24.0f, 9.0f).toNearestInt(), juce::Justification::centredRight);
+                    }
                     juce::Path p; bool first = true;
                     for (int i = 0; i <= 120; ++i)
                     {
-                        const double hz = 60.0 * std::pow (20000.0 / 60.0, i / 120.0); const float y = yFor ((float) juce::jlimit (-12.0, 12.0, sw->matchResponseDb (hz)));
+                        const double hz = 60.0 * std::pow (20000.0 / 60.0, i / 120.0); const float y = yFor ((float) juce::jlimit (-12.0, 12.0, sw->matchResponseDb (hz, nowIdx)));
                         if (first) { p.startNewSubPath (xFor (hz), y); first = false; } else p.lineTo (xFor (hz), y);
                     }
                     g.setColour (acc); g.strokePath (p, juce::PathStrokeType (2.0f));
