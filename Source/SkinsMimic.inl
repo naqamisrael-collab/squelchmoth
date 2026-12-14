@@ -29,6 +29,14 @@
                     sliders[k].setValue (ap->getCurrentValue(), juce::dontSendNotification); sliders[k].setDoubleClickReturnValue (true, k == 1 ? 100.0 : k == 3 ? SqSynth::SqMimicPlugin::defaultPan (selected) : 0.0);
                 }
         }
+        juce::Rectangle<float> gridButton() const     { auto a = padsArea(); return juce::Rectangle<float> (a.getRight() - 234.0f, a.getY() + 3.0f, 96.0f, 15.0f); }
+        juce::Rectangle<float> gridCell (int row, int step) const
+        {
+            auto in = padsArea().reduced (10.0f, 26.0f); in.removeFromLeft (98.0f); in.removeFromBottom (6.0f);
+            const float w = in.getWidth() / 16.0f, h = in.getHeight() / (float) SqSynth::SqMimicPlugin::gridRows;
+            return juce::Rectangle<float> (in.getX() + w * (float) step, in.getY() + h * (float) row, w, h).reduced (1.5f);
+        }
+        bool showGrid = false;
         juce::Rectangle<float> beatButton() const     { auto a = padsArea(); return juce::Rectangle<float> (a.getRight() - 132.0f, a.getY() + 3.0f, 126.0f, 15.0f); }
         juce::Rectangle<float> padsArea() const       { auto r = getLocalBounds().toFloat().reduced (6.0f); return r.removeFromLeft (r.getWidth() * 0.60f); }
         juce::Rectangle<float> padCell (int pad) const
@@ -42,6 +50,20 @@
         void mouseDown (const juce::MouseEvent& e) override
         {
             if (mm == nullptr) return;
+            if (gridButton().contains (e.position)) { showGrid = ! showGrid; repaint(); return; }
+            if (showGrid)
+            {
+                for (int row = 0; row < SqSynth::SqMimicPlugin::gridRows; ++row)
+                    for (int st = 0; st < 16; ++st)
+                        if (gridCell (row, st).contains (e.position))
+                        {
+                            const int pad = SqSynth::SqMimicPlugin::gridPad (row);
+                            mm->edit.getUndoManager().beginNewTransaction ("Mimic step");
+                            if (mm->toggleStep (pad, mm->gridBar(), st)) mm->audition (pad);
+                            selected = pad; bind(); repaint(); return;
+                        }
+                if (! beatButton().contains (e.position)) return;
+            }
             if (beatButton().contains (e.position))
             {
                 juce::PopupMenu m; m.addSectionHeader ("WRITE 4 BARS AT THE PLAYHEAD"); int id = 1;
@@ -71,6 +93,28 @@
             box (g, pads, "THE KIT (C1 - D#2)   AND   THE CREATURES (C4 - G4)      click a pad to hear it");
             { const auto bb = beatButton(); g.setColour (accent.withAlpha (0.85f)); g.fillRoundedRectangle (bb, 4.0f); g.setColour (juce::Colours::black); g.setFont (Theme::font (9.5f, true)); g.drawText ("WRITE A BEAT...", bb.toNearestInt(), juce::Justification::centred);
               if (mm->lastBeat.isNotEmpty()) { g.setColour (Theme::dim()); g.setFont (Theme::font (8.5f)); g.drawText ("wrote: " + mm->lastBeat, juce::Rectangle<float> (pads.getX() + 10.0f, pads.getBottom() - 14.0f, pads.getWidth() - 20.0f, 11.0f).toNearestInt(), juce::Justification::centredLeft); } }
+            { const auto gb = gridButton(); g.setColour (showGrid ? Theme::text() : accent.withAlpha (0.35f)); g.fillRoundedRectangle (gb, 4.0f); g.setColour (showGrid ? juce::Colours::black : Theme::text()); g.setFont (Theme::font (9.5f, true)); g.drawText (showGrid ? "THE PADS" : "STEP GRID", gb.toNearestInt(), juce::Justification::centred); }
+            if (showGrid)
+            {
+                const int bar = mm->gridBar(); const double beatNow = mm->edit.tempoSequence.toBeats (mm->edit.getTransport().getPosition()).inBeats() - bar * 4.0;
+                const int nowStep = mm->edit.getTransport().isPlaying() ? juce::jlimit (0, 15, (int) (beatNow * 4.0)) : -1;
+                g.setColour (Theme::dim()); g.setFont (Theme::font (9.5f));
+                g.drawText ("BAR " + juce::String (bar + 1) + "   the bar the playhead is in - click a step to put a hit there or take it off", juce::Rectangle<float> (pads.getX() + 10.0f, pads.getBottom() - 28.0f, pads.getWidth() - 20.0f, 11.0f).toNearestInt(), juce::Justification::centredLeft);
+                for (int row = 0; row < SqSynth::SqMimicPlugin::gridRows; ++row)
+                {
+                    const int pad = SqSynth::SqMimicPlugin::gridPad (row); const auto first = gridCell (row, 0);
+                    g.setColour (pad == selected ? Theme::text() : Theme::dim()); g.setFont (Theme::font (9.5f, true));
+                    g.drawText (SqSynth::SqMimicPlugin::padName (pad).toUpperCase(), juce::Rectangle<float> (pads.getX() + 10.0f, first.getY(), 94.0f, first.getHeight()).toNearestInt(), juce::Justification::centredLeft);
+                    for (int st = 0; st < 16; ++st)
+                    {
+                        const auto c = gridCell (row, st); const bool on = mm->stepOn (pad, bar, st), beat = st % 4 == 0;
+                        g.setColour (on ? accent : (st / 4) % 2 == 0 ? juce::Colours::white.withAlpha (0.09f) : juce::Colours::white.withAlpha (0.04f)); g.fillRoundedRectangle (c, 3.0f);
+                        g.setColour (st == nowStep ? Theme::text() : accent.withAlpha (beat ? 0.55f : 0.2f)); g.drawRoundedRectangle (c, 3.0f, st == nowStep ? 1.6f : 1.0f);
+                        if (row == 0) { g.setColour (Theme::dim()); g.setFont (Theme::font (8.0f)); g.drawText (beat ? juce::String (st / 4 + 1) : juce::String(), juce::Rectangle<float> (c.getX(), c.getY() - 11.0f, c.getWidth(), 10.0f).toNearestInt(), juce::Justification::centred); }
+                    }
+                }
+            }
+            if (! showGrid)
             for (int i = 0; i < SqSynth::SqMimicPlugin::numPads; ++i)
             {
                 const auto cell = padCell (i); const float lv = juce::jlimit (0.0f, 1.0f, mm->padLevel (i) * 4.0f); const bool creature = i >= SqTract::numDrums;

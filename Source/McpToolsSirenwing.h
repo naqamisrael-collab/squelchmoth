@@ -18,12 +18,14 @@ void registerSirenwingTools()
          " key: root ('F#'), scale ('minor'), or detect:true to read the key from the session; session:true also makes it the session key. Applies to the tuner in the chain.\n"
          " match: 'path' to a reference vocal (an isolated vocal - a full mix would pull the tone towards the band). It runs this track's take through the chain as it is now, compares the long-term tone of the two in 24 "
          "third-octave bands (80 Hz - 16 kHz) over the sung parts, and sets a Match equaliser at the end of the chain to the difference, held inside +-9 dB. It matches tone only: not the voice, tuning, dynamics or space. "
-         "Do it last - choosing another style clears it. Returns the curve. match_clear removes it.\n"
+         "Do it last - choosing another style clears it. Returns the curve. match_clear removes it. To match one SECTION (a chorus to a chorus) give ref_start_seconds / ref_end_seconds and "
+         "take_start_seconds / take_end_seconds. centre:true takes only the middle of a stereo reference (same level and phase in both channels), leaving out what is panned to the sides - use it when the "
+         "reference is a full mix; a bass and a snare in the middle still count, so an isolated vocal is still better.\n"
          " set: input, output (dB), mix (%), match_amount (0-100 % of the curve).",
          R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["add","get","styles","style","preset","listen","fit","match","match_clear","stage","key","set","undo","open"]},
             "style":{"type":"string"},"preset":{"type":"string"},"bank":{"type":"string"},"path":{"type":"string"},"stage":{"type":["string","integer"]},"on":{"type":"boolean"},"plugin":{"type":"string"},
             "params":{"type":"object"},"open":{"type":"boolean"},"root":{"type":["string","integer"]},"scale":{"type":"string"},"detect":{"type":"boolean"},"session":{"type":"boolean"},
-            "input":{"type":"number"},"output":{"type":"number"},"mix":{"type":"number"},"match_amount":{"type":"number"}},"required":["action"]})json",
+            "input":{"type":"number"},"output":{"type":"number"},"mix":{"type":"number"},"match_amount":{"type":"number"},"ref_start_seconds":{"type":"number"},"ref_end_seconds":{"type":"number"},"take_start_seconds":{"type":"number"},"take_end_seconds":{"type":"number"},"centre":{"type":"boolean"}},"required":["action"]})json",
          [this] (const juce::var& a) -> ToolResult
          {
              using P = SqSirenwingPlugin;
@@ -111,7 +113,9 @@ void registerSirenwingTools()
                      if (! has (a, "path")) return ToolResult::error ("match needs 'path': the reference vocal's audio file");
                      if (has (a, "match_amount")) w.matchAmount.setValue ((float) juce::jlimit (0.0, 100.0, (double) a["match_amount"]), &session.edit->getUndoManager());
                      SqSirenwingPlugin::MatchReport rep;
-                     if (auto e = w.matchTo (juce::File (str (a, "path")), rep); e.isNotEmpty()) return ToolResult::error (e);
+                     SqSirenwingPlugin::MatchRange mr; auto dn = [&] (const char* k) { return has (a, k) ? (double) a[k] : 0.0; };
+                     mr.refStart = dn ("ref_start_seconds"); mr.refEnd = dn ("ref_end_seconds"); mr.takeStart = dn ("take_start_seconds"); mr.takeEnd = dn ("take_end_seconds"); mr.centre = flag (a, "centre");
+                     if (auto e = w.matchTo (juce::File (str (a, "path")), rep, {}, mr); e.isNotEmpty()) return ToolResult::error (e);
                      return ToolResult::ok ({});
                  }
                  if (action == "match_clear") { w.clearMatch(); return ToolResult::ok ({}); }

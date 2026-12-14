@@ -377,7 +377,7 @@ namespace SqTract
     //==================================================================================================================
     // Words to sounds. A compact set of English letter-to-sound rules with the commonest exceptions spelled out;
     // anything in [square brackets] is taken as the sounds themselves, e.g. [HH AH L OW].
-    struct Syllable { std::vector<Ph> onset, coda; Ph vowel = AH; std::string text; int stress = 0; bool phraseEnd = false; };     // stress: 1 the word's main beat, 2 a lesser one, 0 none (2.29)
+    struct Syllable { std::vector<Ph> onset, coda; Ph vowel = AH; std::string text; int stress = 0; bool phraseEnd = false, question = false; };     // stress: 1 the word's main beat, 2 a lesser one, 0 none (2.29); 3 a word leaned on (2.31)
 
     /** A full pronouncing dictionary, when the app has one loaded (Sylph installs it): word in lower case -> sounds. */
     using DictLookup = bool (*) (const std::string& word, std::vector<Ph>& out, std::vector<uint8_t>* stress);      // stress: one entry a sound, 0 / 1 / 2 on the vowels
@@ -483,16 +483,96 @@ namespace SqTract
 
     /** Text to syllables: one vowel each. Consonants before a vowel belong to it; what is left at the end of a word
         closes its last syllable. "~" holds the vowel of the syllable before across another note; "-" is ignored. */
-    inline std::vector<Syllable> toSyllables (const std::string& text)
+
+    /** Spanish words to sounds (2.31), by rule - Spanish spelling says how a word is said. Latin American: c before
+        e / i and z are S, ll is Y. The vowels use the nearest shapes this mouth has (a AA, e EH, i IY, o AO, u UW).
+        Stress: the written accent, else the next-to-last syllable when the word ends in a vowel, n or s, else the last. */
+    inline void spanishToSounds (const std::string& wordIn, std::vector<Ph>& out, std::vector<uint8_t>* stress)
+    {
+        // to one byte a letter: accented vowels become capitals, n-tilde '~', u-diaeresis 'w'
+        std::string w;
+        for (size_t i = 0; i < wordIn.size(); ++i)
+        {
+            const unsigned char c = (unsigned char) wordIn[i];
+            if (c == 0xC3 && i + 1 < wordIn.size())
+            {
+                const unsigned char d = (unsigned char) wordIn[++i];
+                switch (d) { case 0xA1: case 0x81: w += 'A'; break; case 0xA9: case 0x89: w += 'E'; break; case 0xAD: case 0x8D: w += 'I'; break; case 0xB3: case 0x93: w += 'O'; break;
+                             case 0xBA: case 0x9A: w += 'U'; break; case 0xB1: case 0x91: w += '~'; break; case 0xBC: case 0x9C: w += 'w'; break; default: break; }
+            }
+            else if (c < 0x80 && std::isalpha (c)) w += (char) std::tolower (c);
+        }
+        if (w.empty()) return;
+        auto isV = [] (char c) { return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'A' || c == 'E' || c == 'I' || c == 'O' || c == 'U'; };
+        auto vowelPh = [] (char c) { switch (std::tolower ((unsigned char) c)) { case 'a': return AA; case 'e': return EH; case 'i': return IY; case 'o': return AO; default: return UW; } };
+        std::vector<Ph> ph; std::vector<int> accentAt;      // accentAt: index into ph of a vowel written with an accent
+        const size_t n = w.size();
+        for (size_t i = 0; i < n; ++i)
+        {
+            const char c = w[i], nx = i + 1 < n ? w[i + 1] : 0, n2 = i + 2 < n ? w[i + 2] : 0;
+            const bool soft = nx == 'e' || nx == 'i' || nx == 'E' || nx == 'I';
+            if (isV (c))
+            {
+                const bool accented = std::isupper ((unsigned char) c) != 0;
+                // an unstressed i or u before another vowel is a glide
+                if (! accented && (c == 'i' || c == 'u') && isV (nx)) { ph.push_back (c == 'i' ? Y : W); continue; }
+                // a vowel with an unstressed i or u after it (and no vowel after that) is one sound
+                if ((nx == 'i' || nx == 'u' || (nx == 'y' && i + 2 >= n)) && ! isV (n2))
+                {
+                    const char v = (char) std::tolower ((unsigned char) c); Ph d = SIL;
+                    if (v == 'a' && nx != 'u') d = AY; else if (v == 'e' && nx != 'u') d = EY; else if (v == 'o' && nx != 'u') d = OY; else if (v == 'a' && nx == 'u') d = AW;
+                    if (d != SIL) { if (accented) accentAt.push_back ((int) ph.size()); ph.push_back (d); ++i; continue; }
+                }
+                if (accented) accentAt.push_back ((int) ph.size());
+                ph.push_back (vowelPh (c)); continue;
+            }
+            switch (c)
+            {
+                case 'h': break;
+                case 'c': if (nx == 'h') { ph.push_back (CH); ++i; } else ph.push_back (soft ? S : K); break;
+                case 'q': ph.push_back (K); if (nx == 'u') ++i; break;
+                case 'g': if (nx == 'u' && (n2 == 'e' || n2 == 'i' || n2 == 'E' || n2 == 'I')) { ph.push_back (G); ++i; } else if (nx == 'w') { ph.push_back (G); ph.push_back (W); ++i; } else ph.push_back (soft ? HH : G); break;
+                case 'j': ph.push_back (HH); break;
+                case 'l': if (nx == 'l') { ph.push_back (Y); ++i; } else ph.push_back (L); break;
+                case '~': ph.push_back (N); ph.push_back (Y); break;
+                case 'r': ph.push_back (R); if (nx == 'r') ++i; break;
+                case 'v': case 'b': ph.push_back (B); break;
+                case 'z': ph.push_back (S); break;
+                case 'x': ph.push_back (K); ph.push_back (S); break;
+                case 'y': if (i + 1 >= n || ! isV (nx)) ph.push_back (IY); else ph.push_back (Y); break;
+                case 'w': ph.push_back (W); break;
+                case 'd': ph.push_back (D); break; case 'f': ph.push_back (F); break; case 'k': ph.push_back (K); break; case 'm': ph.push_back (M); break;
+                case 'n': ph.push_back (N); break; case 'p': ph.push_back (P); break; case 's': ph.push_back (S); break; case 't': ph.push_back (T); break;
+                default: break;
+            }
+        }
+        std::vector<int> vowels; for (int k = 0; k < (int) ph.size(); ++k) if (isVowel (ph[(size_t) k])) vowels.push_back (k);
+        int stressed = -1;
+        if (! accentAt.empty()) stressed = accentAt.front();
+        else if (! vowels.empty())
+        {
+            const char last = w.back(); const bool penult = isV (last) || last == 'n' || last == 's';
+            stressed = vowels.size() >= 2 && penult ? vowels[vowels.size() - 2] : vowels.back();
+        }
+        for (int k = 0; k < (int) ph.size(); ++k) { out.push_back (ph[(size_t) k]); if (stress != nullptr) stress->push_back ((uint8_t) (k == stressed ? 1 : 0)); }
+    }
+
+    /** Words to syllables. "es:" at the very start reads the words as Spanish ("en:" as English, the default). A word in
+        CAPITALS or between *stars* is leaned on (stress 3). A phrase ends at , . ! ? ; : and a ? makes it a question. */
+    inline std::vector<Syllable> toSyllables (const std::string& textIn)
     {
         std::vector<Syllable> out;
+        int lang = 0; std::string text = textIn;
+        { size_t k = 0; while (k < text.size() && std::isspace ((unsigned char) text[k])) ++k;
+          if (text.compare (k, 3, "es:") == 0 || text.compare (k, 3, "ES:") == 0) { lang = 1; text = text.substr (k + 3); }
+          else if (text.compare (k, 3, "en:") == 0 || text.compare (k, 3, "EN:") == 0) text = text.substr (k + 3); }
         size_t i = 0; const size_t n = text.size();
         while (i < n)
         {
             while (i < n && (std::isspace ((unsigned char) text[i]) || text[i] == ',' || text[i] == '.' || text[i] == '!' || text[i] == '?' || text[i] == '-' || text[i] == ';' || text[i] == ':'))
-            { if (text[i] != '-' && ! std::isspace ((unsigned char) text[i]) && ! out.empty()) out.back().phraseEnd = true; ++i; }
+            { if (text[i] != '-' && ! std::isspace ((unsigned char) text[i]) && ! out.empty()) { out.back().phraseEnd = true; if (text[i] == '?') out.back().question = true; } ++i; }
             if (i >= n) break;
-            std::vector<Ph> ph; std::vector<uint8_t> st; std::string word; bool spelled = false;
+            std::vector<Ph> ph; std::vector<uint8_t> st; std::string word; bool spelled = false, leaned = false;
             if (text[i] == '~') { ++i; Syllable s; if (! out.empty()) s.vowel = glideTo (out.back().vowel); s.text = "~"; out.push_back (s); continue; }
             if (text[i] == '[')
             {
@@ -510,7 +590,10 @@ namespace SqTract
             else
             {
                 while (i < n && ! std::isspace ((unsigned char) text[i]) && text[i] != '[' && text[i] != '~' && text[i] != '-' && text[i] != ',' && text[i] != '!' && text[i] != '?' && text[i] != ';' && text[i] != ':' && ! (text[i] == '.' && (i + 1 >= n || std::isspace ((unsigned char) text[i + 1])))) word += text[i++];
-                lettersToSounds (word, ph, &st);
+                // a word in CAPITALS or between *stars* is leaned on
+                { int letters = 0, upper = 0; for (char ch : word) if ((unsigned char) ch < 0x80 && std::isalpha ((unsigned char) ch)) { ++letters; if (std::isupper ((unsigned char) ch)) ++upper; }
+                  if (word.find ('*') != std::string::npos) { leaned = true; std::string w2; for (char ch : word) if (ch != '*') w2 += ch; word = w2; } else if (letters >= 2 && upper == letters) leaned = true; }
+                if (lang == 1) spanishToSounds (word, ph, &st); else lettersToSounds (word, ph, &st);
             }
             if (ph.empty()) continue;
             const size_t first = out.size(); Syllable cur; bool have = false; std::vector<Ph> pending;
@@ -545,9 +628,16 @@ namespace SqTract
                 static const char* small[] = { "a", "an", "the", "of", "to", "in", "on", "at", "for", "and", "or", "but", "is", "it", "as", "by", "with", "from", "that", "was", "are", "be", "am", "i'm", "it's", "if", "so", "than", "then", "can", "will", "would", "could", "has", "have", "had", "do", "does", "did", "her", "his", "its", "our", "their", "my", "your", "me", "we", "us", "he", "she", "they", "them", "you" };
                 std::string low; for (char ch : word) low += (char) std::tolower ((unsigned char) ch);
                 bool isSmall = false; for (auto* w : small) if (low == w) isSmall = true;
+                if (lang == 1)
+                {
+                    static const char* chico[] = { "el", "la", "los", "las", "de", "del", "en", "y", "a", "al", "que", "un", "una", "mi", "tu", "su", "se", "me", "te", "lo", "le", "con", "por", "para", "es", "o", "si", "no" };
+                    isSmall = false; for (auto* w : chico) if (low == w) isSmall = true; spelled = true;      // Spanish stress is already decided by its own rule
+                    if (count == 1 && isSmall) out[first].stress = 0;
+                }
                 if (count == 1) out[first].stress = isSmall ? 0 : (spelled || any ? out[first].stress : 1);
                 else if (count > 1 && ! any && ! spelled) out[first].stress = 1;
                 if (count == 1 && ! isSmall && ! spelled && out[first].stress == 0) out[first].stress = 1;
+                if (leaned && count > 0) { size_t at = first; for (size_t k = first; k < out.size(); ++k) if (out[k].stress == 1) { at = k; break; } out[at].stress = 3; }
             }
         }
         if (! out.empty()) out.back().phraseEnd = true;
@@ -558,9 +648,9 @@ namespace SqTract
     struct Syl
     {
         static constexpr int maxC = 6;
-        Ph onset[maxC] {}, coda[maxC] {}; uint8_t nOnset = 0, nCoda = 0; Ph vowel = AH; uint8_t stress = 0; bool phraseEnd = false; float phrasePos = 0.0f;
+        Ph onset[maxC] {}, coda[maxC] {}; uint8_t nOnset = 0, nCoda = 0; Ph vowel = AH; uint8_t stress = 0; bool phraseEnd = false, question = false; float phrasePos = 0.0f;
         Syl() = default;
-        Syl (const Syllable& s) : vowel (s.vowel), stress ((uint8_t) s.stress), phraseEnd (s.phraseEnd)
+        Syl (const Syllable& s) : vowel (s.vowel), stress ((uint8_t) s.stress), phraseEnd (s.phraseEnd), question (s.question)
         {
             for (Ph p : s.onset) if (nOnset < maxC) onset[nOnset++] = p;
             for (Ph p : s.coda)  if (nCoda < maxC)  coda[nCoda++] = p;
