@@ -232,6 +232,12 @@ int main (int argc, char** argv)
         check (pat ("the cat is on the mat") == "010001/", "small joining words carry no beat: the cat is on the mat -> %s", pat ("the cat is on the mat").c_str());
         check (pat ("hello, world. go") == "10/1/1/" || pat ("hello, world. go") == "01/1/1/", "commas and full stops end phrases: hello, world. go -> %s", pat ("hello, world. go").c_str());
     }
+    // 8e. the last stage (2.30): untouched under -3 dBFS, never over -0.3 dBFS, no step where it starts
+    {
+        float worst = 0, top = 0; bool same = true;
+        for (float x = -4.0f; x <= 4.0f; x += 0.001f) { const float y = softCeiling (x); top = std::max (top, std::abs (y)); if (std::abs (x) <= 0.7f && y != x) same = false; worst = std::max (worst, std::abs (softCeiling (x + 0.001f) - y)); }
+        check (same && top < 0.9665f && top > 0.95f && worst <= 0.00101f, "the ceiling leaves everything under -3 dBFS alone and tops out at %.2f dBFS, with no step", 20 * std::log10 (top));
+    }
     // 9. mouth drums and creatures
     {
         const double sr = 48000;

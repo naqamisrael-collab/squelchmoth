@@ -159,7 +159,7 @@ namespace SqSynth
             reductionDb = juce::Decibels::gainToDecibels (gr, -60.0f);
             reverb.set (bank[roomSize] * 0.01f, 0.4f, 1.0f, bank[room] * 0.01f); reverb.process (l, r, n);
             const float g = juce::Decibels::decibelsToGain (bank[level]), wid = bank[width] * 0.01f;
-            for (int i = 0; i < n; ++i) { const float mid = 0.5f * (l[i] + r[i]), side = 0.5f * (l[i] - r[i]) * wid; l[i] = (mid + side) * g; r[i] = (mid - side) * g; }
+            for (int i = 0; i < n; ++i) { const float mid = 0.5f * (l[i] + r[i]), side = 0.5f * (l[i] - r[i]) * wid; l[i] = SqTract::softCeiling ((mid + side) * g); r[i] = SqTract::softCeiling ((mid - side) * g); }
         }
 
         /** For the face. */
@@ -177,6 +177,18 @@ namespace SqSynth
             for (auto& v : voices) if (v.active && (best == nullptr || v.ageCounter > best->ageCounter)) best = &v;
             return best;
         }
+        /** What brings each pad to its place in the kit (2.30). Measured: at full strength the raw mouths peaked anywhere from
+            -33.5 dBFS (Lip Pop) and -28.3 (Lip Snare) to -3.5 (Monkey); a beat's snare was 18 dB under its kick. Each trim is
+            (the level that pad should peak at) minus (what it measured): kicks -10, snares -12, rim -14, hats -16 / -15,
+            click -15, pop -13, crash -12, roll -14, throat bass -11, hum and siren -14, every creature -12. */
+        static float padTrimDb (int pad)
+        {
+            static const float measured[numPads] = { -12.5f, -10.2f, -28.3f, -9.9f, -8.9f, -20.9f, -12.0f, -11.7f, -13.2f, -17.4f, -33.5f, -9.1f, -13.1f, -12.1f, -13.7f, -14.4f,
+                                                     -13.9f, -11.9f, -8.6f, -10.4f, -12.7f, -5.1f, -3.5f, -9.8f };
+            static const float wanted[numPads]   = { -10.0f, -10.0f, -12.0f, -12.0f, -12.0f, -14.0f, -16.0f, -15.0f, -15.0f, -15.0f, -13.0f, -12.0f, -14.0f, -11.0f, -14.0f, -14.0f,
+                                                     -12.0f, -12.0f, -12.0f, -12.0f, -12.0f, -12.0f, -12.0f, -12.0f };
+            pad = juce::jlimit (0, numPads - 1, pad); return wanted[pad] - measured[pad];
+        }
         void strike (int pad, int note, float vel)
         {
             const auto& gest = SqTract::gesture (pad);
@@ -189,7 +201,7 @@ namespace SqSynth
             m.decay = bank[pp (pad, pDecay)] * 0.01f * (1.0f + 0.15f * var * h2);
             m.air = juce::jlimit (0.0f, 1.0f, bank[air] * 0.01f * (0.45f + 0.55f * vel) * (1.0f + 0.12f * var * h3));
             m.punch = bank[punch] * 0.01f * (0.5f + 0.5f * vel); m.throat = bank[throat];
-            v->gain = juce::Decibels::decibelsToGain (bank[pp (pad, pLevel)]) * (0.35f + 0.65f * vel); v->pan = bank[pp (pad, pPan)] * 0.01f;
+            v->gain = juce::Decibels::decibelsToGain (bank[pp (pad, pLevel)] + padTrimDb (pad)) * (0.35f + 0.65f * vel); v->pan = bank[pp (pad, pPan)] * 0.01f;
             v->begin (pad, note, vel, (uint32_t) (7919 * (pad + 1) + 104729 * (hit + 1)));
             lastStruck = pad; lastNoteNumber = note;
         }

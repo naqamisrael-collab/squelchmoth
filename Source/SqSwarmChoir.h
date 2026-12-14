@@ -279,7 +279,7 @@ namespace SqSynth
             for (int i = 0; i < n; ++i) { l[i] = brightEq[0].process (ringEq[0].process (l[i])); r[i] = brightEq[1].process (ringEq[1].process (r[i])); }
             reverb.set (bank[roomSize] * 0.01f, 0.35f, 1.0f, bank[room] * 0.01f); reverb.process (l, r, n);
             const float g = juce::Decibels::decibelsToGain (bank[level]), wid = bank[width] * 0.01f;
-            for (int i = 0; i < n; ++i) { const float mid = 0.5f * (l[i] + r[i]), side = 0.5f * (l[i] - r[i]) * wid; l[i] = (mid + side) * g; r[i] = (mid - side) * g; }
+            for (int i = 0; i < n; ++i) { const float mid = 0.5f * (l[i] + r[i]), side = 0.5f * (l[i] - r[i]) * wid; l[i] = SqTract::softCeiling ((mid + side) * g); r[i] = SqTract::softCeiling ((mid - side) * g); }
         }
 
         /** For the face: who is standing where. */

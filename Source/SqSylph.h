@@ -296,6 +296,7 @@ namespace SqSynth
         {
             for (int i = 0; i < n; ++i) { const float y = brightEq.process (ringEq.process (l[i])); l[i] = y; r[i] = y; }       // the voice is mono until here
             renderFx (l, r, n, bank[doubleMix] * 0.006f, bank[fxDelay] * 0.01f, bank[fxDelayTime], bank[fxDelayFb] * 0.01f, bank[fxReverb] * 0.01f, bank[fxSize] * 0.01f, bank[width] * 0.01f, bank[level]);
+            for (int i = 0; i < n; ++i) { l[i] = SqTract::softCeiling (l[i]); r[i] = SqTract::softCeiling (r[i]); }
         }
         /** For the face: the mouth's shape now (diameter of every section, glottis first) and what it is singing. */
         int tractSections() const                 { return voices[0].singer.tract.n; }
