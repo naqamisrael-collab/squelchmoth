@@ -225,6 +225,39 @@ int main (int argc, char** argv)
         const double vowel = rms (a, (size_t) (0.2 * sr), (size_t) (0.3 * sr)), qa = quietest (a), qb = quietest (b);
         check (qa < 0.12 * vowel && qa < 0.5 * qb, "hot dog on one held note: with the T kept the mouth closes to %.1f dB under the vowel between the words (%.1f dB without it)", 20 * std::log10 (vowel / (qa + 1e-12)), 20 * std::log10 (vowel / (qb + 1e-12)));
     }
+    // 8c2. a stop let go into another consonant is no louder than a stop let go into a vowel (2.32). Before, "it you",
+    //      "it he", "each way" could come out many times louder than the vowels: the burst went in against a closed wall.
+    {
+        const double sr = 44100; const int chunk = 32;
+        auto peakOf = [&] (const std::string& text, double hz, double stepS, double* vowel = nullptr)
+        {
+            Singer s; s.prepare (sr, 16.5f, 7); s.c.vibCents = 0; s.c.scoop = 0; auto sy = toSyllables (text); std::vector<float> o;
+            auto go = [&] (double secs) { for (int i = 0; i < (int) (secs * sr); i += chunk) { s.control ((float) (chunk / sr)); const size_t at = o.size(); o.resize (at + chunk, 0.0f); s.render (o.data() + at, chunk); } };
+            s.start (sy[0], hz, false); go (stepS); if (vowel != nullptr) { double m = 0; for (size_t i = o.size() / 2; i < o.size(); ++i) m = std::max (m, (double) std::fabs (o[i])); *vowel = m; }
+            for (size_t k = 1; k < sy.size(); ++k) { s.follow (sy[k], s.hz); go (stepS); }
+            s.stop(); go (0.3);
+            double m = 0; for (float v : o) m = std::max (m, (double) std::fabs (v)); return m;
+        };
+        double worst = 0, worstRatio = 0; std::string which; int runs = 0;
+        for (const char* f : { "it", "up", "ok", "ad", "ab", "ag", "each", "edge" }) for (const char* g : { "you", "we", "a", "e", "ray", "lay", "me", "no", "see", "to", "do", "he" })
+            for (double hz : { 123.5, 330.0 }) for (double st : { 0.168, 0.18 })
+            {
+                double vowel = 0; const std::string t = std::string ("a ") + f + " " + g; const double p = peakOf (t, hz, st, &vowel); ++runs;
+                if (p > worst) { worst = p; which = t; }
+                worstRatio = std::max (worstRatio, p / (vowel + 1e-9));
+            }
+        check (worst < 0.95 && worstRatio < 5.0, "%d runs of a stop into the next word (it you, each see, edge way ...): the loudest instant is %.2f (%s), %.1f times its opening vowel (2.31: 12.9)", runs, worst, which.c_str(), worstRatio);
+        // and the burst is still there: a T before a vowel is heard above the closure before it
+        {
+            Singer s; s.prepare (sr, 16.5f, 7); s.c.vibCents = 0; s.c.scoop = 0; s.c.breath = 0; auto sy = toSyllables ("a ta"); std::vector<float> o;
+            auto go = [&] (double secs) { for (int i = 0; i < (int) (secs * sr); i += chunk) { s.control ((float) (chunk / sr)); const size_t at = o.size(); o.resize (at + chunk, 0.0f); s.render (o.data() + at, chunk); } };
+            s.start (sy[0], 160, false); go (0.25); const size_t mark = o.size(); s.follow (sy[1], 160); go (0.3);
+            double quiet = 1e9, loudAfter = 0; size_t qAt = mark;
+            for (size_t i = mark; i + 256 < mark + (size_t) (0.12 * sr); i += 64) { const double r = rms (o, i, i + 256); if (r < quiet) { quiet = r; qAt = i; } }
+            for (size_t i = qAt; i + 128 < qAt + (size_t) (0.03 * sr); i += 32) loudAfter = std::max (loudAfter, rms (o, i, i + 128));
+            check (loudAfter > 20.0 * quiet && loudAfter > 0.02, "a T before a vowel still pops: %.1f dB above the closure within 30 ms", 20 * std::log10 (loudAfter / (quiet + 1e-12)));
+        }
+    }
     // 8d. word stress and phrases (2.29; no dictionary in this test, so stress comes from spellings and the rules)
     {
         auto pat = [] (const std::string& text) { std::string o; for (auto& s : toSyllables (text)) { o += (char) ('0' + s.stress); if (s.phraseEnd) o += '/'; } return o; };

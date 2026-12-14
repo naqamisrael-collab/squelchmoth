@@ -113,7 +113,7 @@ namespace SqSynth
                 { "scoop", "Scoop", 0, 300, 40, 0.6f, " ct", 0 }, { "drift", "Drift", 0, 30, 6, 1, " ct", 0 }, { "attack", "Attack", 1, 2000, 25, 0.35f, " ms", 0 }, { "release", "Release", 5, 4000, 180, 0.35f, " ms", 0 },
                 { "consonants", "Consonants", 0, 200, 100, 1, " %", 0 }, { "speed", "Articulation", 50, 200, 100, 1, " %", 0 }, { "velSens", "Velocity", 0, 100, 50, 1, " %", 0 },
                 { "doubleMix", "Double", 0, 100, 0, 1, " %", 0 }, { "fxDelay", "Delay", 0, 100, 0, 1, " %", 0 }, { "fxDelayTime", "Delay Time", 0.125f, 2, 0.5f, 1, " beats", 3 }, { "fxDelayFb", "Delay FB", 0, 95, 35, 1, " %", 0 },
-                { "fxReverb", "Reverb", 0, 100, 18, 1, " %", 0 }, { "fxSize", "Reverb Size", 0, 100, 55, 1, " %", 0 }, { "width", "Width", 0, 200, 100, 1, " %", 0 }, { "level", "Level", -24, 12, 0, 1, " dB", 1 },
+                { "fxReverb", "Reverb", 0, 100, 18, 1, " %", 0 }, { "fxSize", "Reverb Size", 0, 100, 55, 1, " %", 0 }, { "width", "Width", 0, 200, 100, 1, " %", 0 }, { "level", "Level", -24, 12, -4, 1, " dB", 1 },      // -4 (2.32): at 0 a sung line peaked within 1 dB of full scale and a leaned-on word reached the ceiling
                 { "flow", "Flow", 0, 2, 0, 1, "", 0 }, { "flowRate", "Flow Rate", 0, 5, 3, 1, "", 0 }, { "flowGate", "Flow Gate", 20, 100, 100, 1, " %", 0 },
                 { "flowAccent", "Flow Accent", 0, 100, 60, 1, " %", 0 } };
             jassert ((int) specs.size() == numParams);

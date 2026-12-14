@@ -151,7 +151,7 @@ namespace SqTract
         float glottalRefl = 0.72f, lipRefl = -0.85f, loss = 0.9993f;
         // noise at the constriction
         int noiseAt = 30; float noiseGain = 0.0f;
-        float burst = 0.0f, burstDecay = 0.999f; int burstAt = 30;
+        float burst = 0.0f, burstDecay = 0.999f; int burstAt = 30; bool hissWithBurst = true, gapBurst = false;      // gapBurst: the singers' rule (2.32); the beatbox keeps the plain burst it was balanced with
 
         void configure (double tractRate, float lengthCm)
         {
@@ -257,14 +257,21 @@ namespace SqTract
                 jR[i] = rR * L[i] + (1.0f + rR) * (R[i - 1] + nL[0]);
                 njR[0] = rN * nL[0] + (1.0f + rN) * (L[i] + R[i - 1]);
             }
-            const float nz = noise * noiseGain + noise * burst;
+            // A burst is air through the gap as it opens, so there is none while the closure is still shut. Before 2.32
+            // the noise went in at full level against a closed wall, and the short space in front of it rang up: a T, CH
+            // or J before another consonant ("it you", "each way") could come out many times louder than the vowels.
+            float bOpen = 1.0f;
+            if (gapBurst && burst > 1e-4f) { float m = 9.0f; for (int q = std::max (1, burstAt - 2); q <= std::min (n - 1, burstAt + 1); ++q) m = std::min (m, d[(size_t) q]); bOpen = std::min (1.0f, m * 4.0f); }
+            const bool together = burst > 1e-4f && (hissWithBurst || ! gapBurst);
+            const float nzB = noise * burst * (gapBurst ? 1.5f : 1.0f) * bOpen, nz = noise * noiseGain * bOpen;
             burst *= burstDecay;
             for (int i = 0; i < n; ++i)
             {
                 R[(size_t) i] = jR[(size_t) i] * loss;
                 L[(size_t) i] = jL[(size_t) i + 1] * loss;
             }
-            if (nz != 0.0f) { const size_t k = (size_t) (burst > 1e-4f ? burstAt : noiseAt); R[k] += nz * 0.5f; L[k] += nz * 0.5f; }
+            if (nz != 0.0f) { const size_t k = (size_t) (together ? burstAt : noiseAt); R[k] += nz * 0.5f; L[k] += nz * 0.5f; }
+            if (nzB != 0.0f) { const size_t k = (size_t) burstAt; R[k] += nzB * 0.5f; L[k] += nzB * 0.5f; }
             lipOut = R[(size_t) n - 1];
 
             njL[(size_t) noseN] = nR[(size_t) noseN - 1] * lipRefl;
@@ -707,7 +714,7 @@ namespace SqTract
         void prepare (double rate, float cm, uint32_t seed)
         {
             sr = rate; steps = rate < 80000.0 ? 2 : 1; lengthCm = cm; rng.seed (seed);
-            tract.configure (rate * steps, cm);
+            tract.configure (rate * steps, cm); tract.gapBurst = true;
             aspBp.set (rate * steps, 1100.0, 0.6); hissBp.set (rate * steps, hissHz, 1.4); hissBp2.set (rate * steps, hissHz, 1.4);
             shape = neutral(); tract.setShape (shape); tract.reset();
             glottis.setRd (1.0f); glottis.phase = 0; voiceAmp = aspAmp = hissNow = 0; hissLp1 = hissLp2 = 0; aspBp.reset(); hissBp.reset(); hissBp2.reset(); queue.clear(); finished = true; inVowel = closing = gateOn = false;
@@ -789,6 +796,8 @@ namespace SqTract
                         tract.burstDecay = (float) std::exp (-1.0 / (0.010 * tract.rate));
                         hissHz = k.hissHz; vot = k.voiced ? 0.0f : 0.035f * k.aspirate;
                         if (k.noise > 0.0f) { hissNow = k.noise * c.consonants; }      // CH / JH: the stop opens into a hiss
+                        // ...at the stop's own place, unless a hissing consonant comes next ("each see"): that one hisses at its own (2.32)
+                        tract.hissWithBurst = ! (queue.count > 1 && consonant (queue.e[(queue.head + 1) % Queue::cap].ph).noise > 0.0f);
                     }
                     queue.pop();
                     if (queue.empty())
