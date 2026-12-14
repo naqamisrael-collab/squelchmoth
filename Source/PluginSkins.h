@@ -2655,6 +2655,7 @@ namespace Skins
                                                          G ("TONE", { "Bright", "Ring", "Breath", "Nasal", "Rough", "Fry", "Consonants", "Velocity" }, false, 4),
                                                          G ("PITCH", { "Glide", "Scoop", "Drift", "Vibrato Rate", "Vibrato Depth", "Vibrato Delay", "Bend Range" }, false, 4),
                                                          G ("ENVELOPE", { "Attack", "Release" }, false, 2),
+                                                         G ("FLOW", { "Flow", "Flow Rate", "Flow Gate" }, false, 3),
                                                          G ("SPACE", { "Double", "Delay", "Delay Time", "Delay FB", "Reverb", "Reverb Size", "Width", "Level" }, false, 4) };
                                             s.hiddenPrefixes = { "Voice Mode", "Glide Mode", "Unison", "Max Voices", "Quality" }; }
         else if (name == "Swarm Choir")   { s.family = Family::swarmchoir; s.knob = KnobStyle::vintage; s.width = 1240; s.height = 790; s.vizH = 340; s.rowSplit = 3; s.row1Share = 0.36f;
@@ -3261,7 +3262,7 @@ namespace Skins
                 asChoice ("Osc 1 Octave", { "-2", "-1", "0", "+1", "+2" }); asChoice ("Seq Rate", { "1/8", "1/16", "1/32", "1/16T" }); asChoice ("Pattern Rate", { "1/8", "1/16", "1/32" });
                 asChoice ("Seq Octave", { "-2", "-1", "0", "+1", "+2" }); asChoice ("Model", SqSynth::drumModelNames());
                 if (dynamic_cast<SqSynth::SqLarvaBassPlugin*> (&plugin) != nullptr) asChoice ("Wave", { "SAW", "SQUARE" });
-                if (dynamic_cast<SqSynth::SqSylphPlugin*> (&plugin) != nullptr) asChoice ("Vowel", SqSynth::SqSylphPlugin::vowelNames());
+                if (dynamic_cast<SqSynth::SqSylphPlugin*> (&plugin) != nullptr) { asChoice ("Vowel", SqSynth::SqSylphPlugin::vowelNames()); asChoice ("Flow", SqSynth::SqSylphPlugin::flowNames()); asChoice ("Flow Rate", SqSynth::SqSylphPlugin::flowRateNames()); }
                 if (dynamic_cast<SqSynth::SqSwarmChoirPlugin*> (&plugin) != nullptr) { asChoice ("Vowel", SqSynth::SqSylphPlugin::vowelNames()); asChoice ("Section", SqSynth::SqSwarmChoirPlugin::sectionNames()); asChoice ("Singers", { "1", "2", "3", "4" }); asChoice ("Harmony", SqSynth::SqSwarmChoirPlugin::harmonyNames()); asChoice ("Key", { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }); asChoice ("Scale", SqSynth::SqSwarmChoirPlugin::harmScaleNames()); }
                 asToggle ("Sequencer"); asToggle ("Vintage Mode"); asToggle ("Pattern");
                 asToggle ("Deck A Stretch"); asToggle ("Deck B Stretch"); asToggle ("Deck A Reverse"); asToggle ("Deck B Reverse");

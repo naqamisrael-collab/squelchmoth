@@ -208,6 +208,23 @@ int main (int argc, char** argv)
         const double dHalf = 20 * std::log10 (held / (half + 1e-12)), dFull = 20 * std::log10 (held / (full + 1e-12));
         check (dHalf > 22 && dHalf < 38 && dFull > 50 && dFull < 72, "a 200 ms release: %.1f dB down after 100 ms, %.1f dB down after 200 ms", dHalf, dFull);
     }
+    // 8c. one held note through two syllables (2.28): "hot" then "dog" keeps the T - the mouth closes between the vowels
+    {
+        const double sr = 48000; Controls c; c.breath = 0.0f;
+        auto run = [&] (bool keepCoda)
+        {
+            Singer s; s.prepare (sr, 16.5f, 7); s.c = c; auto sy = toSyllables ("hot dog"); std::vector<float> out; const int chunk = 32;
+            auto go = [&] (double secs) { for (int i = 0; i < (int) (secs * sr); i += chunk) { s.control ((float) (chunk / sr)); const size_t at = out.size(); out.resize (at + chunk, 0.0f); s.render (out.data() + at, chunk); } };
+            s.start (sy[0], 150.0, false); go (0.35);
+            if (keepCoda) s.follow (sy[1], 150.0); else s.start (sy[1], 150.0, true);
+            go (0.35); s.stop(); go (0.3);
+            return out;
+        };
+        auto quietest = [&] (const std::vector<float>& x) { double m = 1e9; for (double t = 0.33; t < 0.50; t += 0.005) m = std::min (m, rms (x, (size_t) (t * sr), (size_t) ((t + 0.015) * sr))); return m; };
+        const auto a = run (true), b = run (false);
+        const double vowel = rms (a, (size_t) (0.2 * sr), (size_t) (0.3 * sr)), qa = quietest (a), qb = quietest (b);
+        check (qa < 0.12 * vowel && qa < 0.5 * qb, "hot dog on one held note: with the T kept the mouth closes to %.1f dB under the vowel between the words (%.1f dB without it)", 20 * std::log10 (vowel / (qa + 1e-12)), 20 * std::log10 (vowel / (qb + 1e-12)));
+    }
     // 9. mouth drums and creatures
     {
         const double sr = 48000;
