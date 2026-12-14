@@ -32,7 +32,7 @@
          {
              const int argc = *_NSGetArgc(); char** argv = *_NSGetArgv();
              for (int i = 1; i < argc; ++i)
-                 for (auto* key : { "PluginScan", "--selftest", "--preset-audit", "--render-faces", "--cpu-bench", "--site-shots", "--make-", "--check-key", "--dump-catalog" })
+                 for (auto* key : { "PluginScan", "--selftest", "--preset-audit", "--render-faces", "--cpu-bench", "--site-shots", "--voice-demo", "--make-", "--check-key", "--dump-catalog" })
                      if (argv[i] != nullptr && std::strstr (argv[i], key) != nullptr) { juce::Process::setDockIconVisible (false); return; }
          }
      };
@@ -55,7 +55,7 @@ public:
     bool moreThanOneInstanceAllowed() override
     {
         auto cl = getCommandLineParameters();
-        return cl.contains ("--selftest") || cl.contains ("--preset-audit") || cl.contains ("--render-faces") || cl.contains ("--cpu-bench") || cl.contains ("--site-shots") || cl.contains ("--make-") || cl.contains ("--check-key") || cl.contains ("--dump-catalog") || cl.contains ("PluginScan");
+        return cl.contains ("--selftest") || cl.contains ("--preset-audit") || cl.contains ("--render-faces") || cl.contains ("--cpu-bench") || cl.contains ("--site-shots") || cl.contains ("--voice-demo") || cl.contains ("--make-") || cl.contains ("--check-key") || cl.contains ("--dump-catalog") || cl.contains ("PluginScan");
     }
 
     void initialise (const juce::String& commandLine) override
@@ -63,7 +63,7 @@ public:
        #if JUCE_MAC
         // Plug-in scanning and the command-line modes are extra copies of this binary: on macOS each would
         // otherwise add its own Squelchmoth icon to the Dock next to the real app.
-        if (commandLine.contains ("PluginScan") || commandLine.contains ("--selftest") || commandLine.contains ("--preset-audit") || commandLine.contains ("--render-faces") || commandLine.contains ("--cpu-bench") || commandLine.contains ("--site-shots")
+        if (commandLine.contains ("PluginScan") || commandLine.contains ("--selftest") || commandLine.contains ("--preset-audit") || commandLine.contains ("--render-faces") || commandLine.contains ("--cpu-bench") || commandLine.contains ("--site-shots") || commandLine.contains ("--voice-demo")
             || commandLine.contains ("--make-") || commandLine.contains ("--check-key") || commandLine.contains ("--dump-catalog"))
             juce::Process::setDockIconVisible (false);
        #endif
@@ -145,6 +145,16 @@ public:
             return;
         }
 
+        if (commandLine.contains ("--voice-demo"))
+        {
+            // Squelchmoth --voice-demo DIR   (the four voice plug-ins played and bounced to WAV files to listen to)
+            auto args = juce::ArgumentList ("Squelchmoth", commandLine);
+            SelfTestMode::voiceDemo = true;
+            for (int i = 0; i + 1 < args.size(); ++i) if (args[i].text == "--voice-demo") SelfTestMode::facesDir = args[i + 1].text.unquoted();
+            setApplicationReturnValue (runSelfTest());
+            quit();
+            return;
+        }
         if (commandLine.contains ("--site-shots"))
         {
             // Squelchmoth --site-shots DIR   (website screenshots of real app views with real content, drawn offscreen)

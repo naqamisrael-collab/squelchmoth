@@ -20,7 +20,7 @@
 #include "ScoreWindow.h"
 
 /** Set by Main for "--preset-audit [report.md]": the self-test sets up the engine, runs the audit and returns. */
-struct SelfTestMode { static inline bool presetAuditOnly = false, renderFaces = false, siteShots = false, cpuBench = false; static inline juce::String reportPath, facesDir, facePreset; static inline juce::StringArray only; };
+struct SelfTestMode { static inline bool presetAuditOnly = false, renderFaces = false, siteShots = false, cpuBench = false, voiceDemo = false; static inline juce::String reportPath, facesDir, facePreset; static inline juce::StringArray only; };
 
 inline int runSelfTest()
 {
@@ -317,6 +317,86 @@ inline int runSelfTest()
         (cond ? passes : failures)++;
         std::cout << (cond ? "  PASS " : "  FAIL ") << what << std::endl;
     };
+
+    if (SelfTestMode::voiceDemo)
+    {
+        // Squelchmoth --voice-demo DIR (2.30): the four voice plug-ins played and bounced to WAV files, so they can be
+        // LISTENED to without building a session first. Everything goes through the same tools Claude uses.
+        auto dir = juce::File::getCurrentWorkingDirectory().getChildFile (SelfTestMode::facesDir.isNotEmpty() ? SelfTestMode::facesDir : juce::String ("voice-demo"));
+        dir.createDirectory();
+        Edition::owned() = Edition::Owned { true, true, true, true, true, true, true };
+        call ("new_session", R"({"name":"Voice Demo"})");
+        auto notes = [] (std::initializer_list<std::array<double, 3>> ns) { juce::String t; for (auto& n : ns) t << (t.isEmpty() ? "" : ",") << "{\"pitch\":" << (int) n[0] << ",\"start_beat\":" << n[1] << ",\"length_beats\":" << n[2] << "}"; return t; };
+        auto bounceTo = [&] (const juce::String& track, const juce::String& file, int endBar, double tail = 2.0)
+        {
+            auto f = dir.getChildFile (file); f.deleteFile();
+            call ("bounce", "{\"path\":\"" + f.getFullPathName() + "\",\"tracks\":[\"" + track + "\"],\"start_bar\":1,\"end_bar\":" + juce::String (endBar) + ",\"tail_seconds\":" + juce::String (tail, 1) + ",\"bit_depth\":16}");
+            std::cout << "  " << file << (f.existsAsFile() ? "  " + juce::String (f.getSize() / 1024) + " KB" : juce::String ("  NOT WRITTEN")) << std::endl;
+            return f;
+        };
+        auto tempo = [&] (int bpm) { call ("set_tempo", "{\"bpm\":" + juce::String (bpm) + "}"); };
+        // 1. Sylph sings a tune from 1892, a syllable a note
+        tempo (150);
+        call ("add_track", R"({"kind":"instrument","name":"Sing","instrument":"Sylph"})");
+        call ("sylph", R"({"track":"Sing","action":"preset","preset":"Words | Daisy"})");
+        call ("sylph", R"({"track":"Sing","action":"words","text":"daisy daisy give me your answer do"})");
+        call ("create_midi_clip", "{\"track\":\"Sing\",\"length_bars\":6,\"notes\":[" + notes ({ { 62, 0, 2.8 }, { 59, 3, 2.8 }, { 55, 6, 2.8 }, { 50, 9, 2.8 }, { 52, 12, 0.95 }, { 54, 13, 0.95 }, { 55, 14, 0.95 }, { 52, 15, 1.9 }, { 55, 17, 0.95 }, { 50, 18, 5.5 } }) + "]}");
+        const auto sung = bounceTo ("Sing", "01 Sylph sings (a syllable a note).wav", 7);
+        // 2. Sylph, Flow: two held notes run through a count, stressed syllables lifted
+        tempo (100);
+        call ("add_track", R"({"kind":"instrument","name":"Flow","instrument":"Sylph"})");
+        call ("sylph", R"({"track":"Flow","action":"preset","preset":"Flow | Eighth Count"})");
+        call ("sylph", R"({"track":"Flow","action":"words","text":"seven eleven, never forgotten, tomorrow is coming, the river is rising"})");
+        call ("sylph", R"({"track":"Flow","action":"set","params":{"flowRate":"1/16","flowAccent":80}})");
+        call ("create_midi_clip", "{\"track\":\"Flow\",\"length_bars\":4,\"notes\":[" + notes ({ { 45, 0, 3.9 }, { 48, 4, 3.9 }, { 43, 8, 3.9 }, { 45, 12, 3.9 } }) + "]}");
+        bounceTo ("Flow", "02 Sylph Flow (four held notes, sixteenths).wav", 5);
+        // 3. Sylph speaks: one note a phrase
+        tempo (120);
+        call ("add_track", R"({"kind":"instrument","name":"Speak","instrument":"Sylph"})");
+        call ("sylph", R"({"track":"Speak","action":"preset","preset":"Speak | Plain Voice"})");
+        call ("sylph", R"({"track":"Speak","action":"words","text":"hello, how are you today? i am a voice made of air. nobody recorded me."})");
+        call ("create_midi_clip", "{\"track\":\"Speak\",\"length_bars\":5,\"notes\":[" + notes ({ { 45, 0, 2.0 }, { 47, 2.5, 3.0 }, { 45, 6.5, 4.5 }, { 43, 12, 5.0 } }) + "]}");
+        bounceTo ("Speak", "03 Sylph speaks (one note a phrase).wav", 6);
+        call ("add_track", R"({"kind":"instrument","name":"Announcer","instrument":"Sylph"})");
+        call ("sylph", R"({"track":"Announcer","action":"preset","preset":"Speak | Low Announcer"})");
+        call ("create_midi_clip", "{\"track\":\"Announcer\",\"length_bars\":4,\"notes\":[" + notes ({ { 38, 0, 4.0 }, { 40, 5, 2.0 }, { 36, 8, 4.0 } }) + "]}");
+        bounceTo ("Announcer", "04 Sylph speaks (low announcer).wav", 5);
+        // 4. Swarm Choir: one finger, four parts
+        tempo (80);
+        call ("add_track", R"({"kind":"instrument","name":"Hymn","instrument":"Swarm Choir"})");
+        call ("swarm_choir", R"({"track":"Hymn","action":"preset","preset":"One Finger | Four Part Hymn"})");
+        call ("swarm_choir", R"({"track":"Hymn","action":"words","text":"hallelujah hallelujah"})");
+        call ("create_midi_clip", "{\"track\":\"Hymn\",\"length_bars\":4,\"notes\":[" + notes ({ { 67, 0, 1.9 }, { 69, 2, 1.9 }, { 71, 4, 1.9 }, { 67, 6, 1.9 }, { 72, 8, 1.9 }, { 71, 10, 1.9 }, { 69, 12, 1.9 }, { 67, 14, 1.9 } }) + "]}");
+        bounceTo ("Hymn", "05 Swarm Choir (one played line, four parts).wav", 5, 3.0);
+        call ("add_track", R"({"kind":"instrument","name":"Chords","instrument":"Swarm Choir"})");
+        call ("swarm_choir", R"({"track":"Chords","action":"preset","preset":"Choir | Chamber Choir"})");
+        call ("create_midi_clip", "{\"track\":\"Chords\",\"length_bars\":4,\"notes\":[" + notes ({ { 57, 0, 3.8 }, { 60, 0, 3.8 }, { 64, 0, 3.8 }, { 53, 4, 3.8 }, { 57, 4, 3.8 }, { 60, 4, 3.8 }, { 55, 8, 3.8 }, { 60, 8, 3.8 }, { 64, 8, 3.8 }, { 55, 12, 3.8 }, { 59, 12, 3.8 }, { 62, 12, 3.8 } }) + "]}");
+        bounceTo ("Chords", "06 Swarm Choir (played chords, ah).wav", 5, 3.0);
+        // 5. Mimic: three written beats at their own tempos
+        int k = 7;
+        for (auto* style : { "Boom Bap", "Trap", "Beatbox Showcase", "House" })
+        {
+            const juce::String tr = "Beat" + juce::String (k);
+            call ("add_track", "{\"kind\":\"instrument\",\"name\":\"" + tr + "\",\"instrument\":\"Mimic\"}");
+            call ("mimic", "{\"track\":\"" + tr + "\",\"action\":\"beat\",\"style\":\"" + juce::String (style) + "\",\"bars\":4,\"set_tempo\":true}");
+            bounceTo (tr, juce::String (k).paddedLeft ('0', 2) + " Mimic (" + juce::String (style) + ").wav", 5, 1.0); ++k;
+        }
+        // 6. Sirenwing on the sung take: as it was, then two styles, each fitted
+        tempo (150);
+        call ("add_track", R"({"kind":"audio","name":"Vox"})");
+        call ("import_audio", "{\"track\":\"Vox\",\"path\":\"" + sung.getFullPathName() + "\",\"start_bar\":1}");
+        call ("sirenwing", R"({"track":"Vox","action":"add","preset":"Pop | Radio Lead"})");
+        call ("sirenwing", R"({"track":"Vox","action":"key","root":"G","scale":"major"})");
+        std::cout << "  fit: " << call ("sirenwing", R"({"track":"Vox","action":"fit"})").fromFirstOccurrenceOf ("fit_changes", false, false).upToFirstOccurrenceOf ("]", false, false).substring (0, 700) << std::endl;
+        bounceTo ("Vox", juce::String (k++).paddedLeft ('0', 2) + " Sirenwing on take 01 (Pop, Radio Lead, fitted).wav", 7, 3.0);
+        call ("sirenwing", R"({"track":"Vox","action":"style","style":"Melodic Rap | Hard-Tune Hall"})");
+        call ("sirenwing", R"({"track":"Vox","action":"fit"})");
+        bounceTo ("Vox", juce::String (k++).paddedLeft ('0', 2) + " Sirenwing on take 01 (Melodic Rap, Hard-Tune Hall, fitted).wav", 7, 4.0);
+        call ("sirenwing", R"({"track":"Vox","action":"style","style":"Effects And Characters | Telephone"})");
+        bounceTo ("Vox", juce::String (k++).paddedLeft ('0', 2) + " Sirenwing on take 01 (Telephone).wav", 7, 2.0);
+        std::cout << "voice demo written to " << dir.getFullPathName() << std::endl;
+        return 0;
+    }
 
     if (SelfTestMode::siteShots)
     {
@@ -3779,6 +3859,26 @@ inline int runSelfTest()
                 check (nb == 8 && onBeat > 8.0 * offBeat && pkb > 0.05f && pkb < 1.0f, "Mimic beats: the House beat puts a kick on all eight beats of two bars (the weakest beat has " + juce::String (10.0 * std::log10 (onBeat / (offBeat + 1e-20)), 1) + " dB more low end than the loudest gap; peak " + juce::String (juce::Decibels::gainToDecibels (pkb), 1) + " dBFS)");
                 auto eb = call ("mimic", R"({"track":"Mb","action":"beat","style":"polka"})", false);
                 check (eb.contains ("No beat called"), "Mimic beats: a style that is not there is refused in words");
+                // 2.30: the kit is balanced (the lip snare used to peak 18 dB under the kick) and the output cannot clip
+                {
+                    call ("delete_clip", R"({"track":"Mb","clip":1})");
+                    auto padPeak = [&] (int note)
+                    {
+                        call ("create_midi_clip", "{\"track\":\"Mb\",\"length_bars\":1,\"notes\":[{\"pitch\":" + juce::String (note) + ",\"start_beat\":0,\"length_beats\":0.5,\"velocity\":127}]}");
+                        auto f = dir.getChildFile ("mimic-pad.wav"); f.deleteFile(); call ("bounce", "{\"path\":\"" + f.getFullPathName() + "\",\"tracks\":[\"Mb\"],\"start_bar\":1,\"end_bar\":2,\"bit_depth\":32}");
+                        call ("delete_clip", R"({"track":"Mb","clip":1})");
+                        double r = 44100.0; auto B = loadMi (f, r); float pk = 0; for (int c = 0; c < B.getNumChannels(); ++c) pk = juce::jmax (pk, B.getMagnitude (c, 0, B.getNumSamples()));
+                        return (double) juce::Decibels::gainToDecibels (pk, -120.0f);
+                    };
+                    const double pkKick = padPeak (36), pkLip = padPeak (38), pkK = padPeak (40), pkHat = padPeak (42), pkPop = padPeak (43);
+                    check (std::abs (pkLip - pkKick) < 6.0 && std::abs (pkK - pkKick) < 6.0 && pkHat < pkKick && pkHat > pkKick - 14.0 && pkPop > pkKick - 10.0,
+                           "Mimic: the kit is balanced - at full strength the kick peaks at " + juce::String (pkKick, 1) + " dBFS, the lip snare " + juce::String (pkLip, 1) + ", the K snare " + juce::String (pkK, 1) + ", the closed hat " + juce::String (pkHat, 1) + ", the lip pop " + juce::String (pkPop, 1));
+                    call ("mimic", R"({"track":"Mb","action":"beat","style":"trap","bars":2})");
+                    call ("mimic", R"({"track":"Mb","action":"set","params":{"level":12}})");
+                    auto ft = dir.getChildFile ("mimic-hot.wav"); ft.deleteFile(); call ("bounce", "{\"path\":\"" + ft.getFullPathName() + "\",\"tracks\":[\"Mb\"],\"start_bar\":1,\"end_bar\":3,\"bit_depth\":32}");
+                    double r2 = 44100.0; auto H2 = loadMi (ft, r2); float pkh = 0; for (int c = 0; c < H2.getNumChannels(); ++c) pkh = juce::jmax (pkh, H2.getMagnitude (c, 0, H2.getNumSamples()));
+                    check (pkh > 0.7f && pkh < 0.9665f, "Mimic: a Trap beat with Level pushed to +12 dB is held under the ceiling (peak " + juce::String (juce::Decibels::gainToDecibels (pkh), 2) + " dBFS)");
+                }
                 call ("delete_track", R"({"track":"Mb"})");
             }
             call ("delete_track", R"({"track":"Mi"})");

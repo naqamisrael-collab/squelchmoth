@@ -20,6 +20,15 @@
 namespace SqTract
 {
     constexpr double pi = 3.14159265358979323846;
+    /** The voice instruments' last stage (2.30): nothing below -3 dBFS is touched; above it the peak is bent over so it
+        never passes -0.3 dBFS. A loud note or a hard snare is rounded, not clipped by whatever comes after. */
+    inline float softCeiling (float x)
+    {
+        const float T = 0.708f, C = 0.966f, a = x < 0 ? -x : x;
+        if (a <= T) return x;
+        const float y = T + (C - T) * std::tanh ((a - T) / (C - T));
+        return x < 0 ? -y : y;
+    }
     constexpr int maxSections = 72, maxNose = 46;
 
     struct Rng
