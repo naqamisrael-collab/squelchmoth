@@ -4158,6 +4158,34 @@ inline int runSelfTest()
                         check (eCentre < 2.5 && ePlain > 1.5 * eCentre && mc1["match"]["reference"].toString().contains ("centre"), "Sirenwing Match: with low noise as loud as the voice panned to both sides of the reference, matching its centre is " + juce::String (eCentre, 2) + " dB from the voice's own curve; matching the whole mix is " + juce::String (ePlain, 1) + " dB out");
                         const auto mr1 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match","ref_start_seconds":0,"ref_end_seconds":5,"take_start_seconds":0,"take_end_seconds":5,"path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})"));
                         check (errOf (mr1) < 1.5, "Sirenwing Match: the first five seconds of the take against the first five of the reference give the same curve (" + juce::String (errOf (mr1), 2) + " dB out)");
+                        // 2.34: a curve for part of the song. Bars 3 and 4 get the reference's tone; the rest is left alone.
+                        {
+                            call ("sirenwing", R"({"track":"SM","action":"match_clear"})");
+                            const auto P = bounceSM ("match-plain.wav");
+                            const double t3 = session->barToTime (3).inSeconds() - session->barToTime (1).inSeconds(), t5 = session->barToTime (5).inSeconds() - session->barToTime (1).inSeconds();
+                            const auto sv1 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match","section_start_bar":3,"section_end_bar":5,"ref_start_seconds":)" + juce::String (t3, 3) + R"(,"ref_end_seconds":)" + juce::String (t5, 3) + R"(,"path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})"));
+                            const auto S = bounceSM ("match-section.wav");
+                            auto part = [&] (const juce::AudioBuffer<float>& x, double a0, double b0) { const int i0 = juce::jlimit (0, x.getNumSamples(), (int) (a0 * bsr)), i1 = juce::jlimit (i0, x.getNumSamples(), (int) (b0 * bsr)); juce::AudioBuffer<float> o (1, juce::jmax (1, i1 - i0)); o.clear(); if (i1 > i0) o.copyFrom (0, 0, x, 0, i0, i1 - i0); return o; };
+                            auto apart = [&] (double a0, double b0) { const auto x = part (P, a0, b0), y = part (S, a0, b0); double d = 0, r = 0; const int n = juce::jmin (x.getNumSamples(), y.getNumSamples()); for (int i = 0; i < n; ++i) { const double e = x.getSample (0, i) - y.getSample (0, i); d += e * e; r += (double) x.getSample (0, i) * x.getSample (0, i); } return 10.0 * std::log10 ((d + 1e-30) / (r + 1e-30)); };
+                            const double before = apart (0.0, t3 - 0.1), after = apart (t5 + 0.3, t5 + (t5 - t3) * 0.45), inside = apart (t3 + 0.3, t5 - 0.1);
+                            const double gapIn = toneGap (part (ref, t3 + 0.3, t5 - 0.1), part (S, t3 + 0.3, t5 - 0.1)), gapInPlain = toneGap (part (ref, t3 + 0.3, t5 - 0.1), part (P, t3 + 0.3, t5 - 0.1));
+                            // no step where the curve changes over: the biggest sample-to-sample jump near either edge is no bigger than the biggest anywhere in the plain bounce
+                            auto jump = [&] (const juce::AudioBuffer<float>& x, double a0, double b0) { float m = 0; const int i0 = juce::jlimit (1, juce::jmax (1, x.getNumSamples() - 1), (int) (a0 * bsr)), i1 = juce::jlimit (i0, x.getNumSamples(), (int) (b0 * bsr)); for (int i = i0; i < i1; ++i) m = juce::jmax (m, std::abs (x.getSample (0, i) - x.getSample (0, i - 1))); return m; };
+                            const float jEdge = juce::jmax (jump (S, t3 - 0.05, t3 + 0.25), jump (S, t5 - 0.05, t5 + 0.25)), jAll = jump (P, 0.0, 99.0);
+                            const auto secs = sv1["match"]["sections"];
+                            check (P.getNumSamples() > 0 && S.getNumSamples() > 0 && secs.size() == 1 && std::abs ((double) secs[0]["start_bar"] - 3.0) < 0.01 && std::abs ((double) secs[0]["end_bar"] - 5.0) < 0.01,
+                                   "Sirenwing Match, a section: bars 3-5 get their own curve and the plug-in reports one section from bar " + juce::String ((double) secs[0]["start_bar"], 1) + " to " + juce::String ((double) secs[0]["end_bar"], 1));
+                            check (before < -50.0 && after < -50.0 && inside > -25.0, "Sirenwing Match, a section: before bar 3 the bounce is the plain one (" + juce::String (before, 1) + " dB apart), after bar 5 it is again (" + juce::String (after, 1) + "), and inside it is not (" + juce::String (inside, 1) + ")");
+                            check (gapInPlain > 3.0 && gapIn < 1.5, "Sirenwing Match, a section: inside it the take has the reference's tone (furthest band " + juce::String (gapInPlain, 1) + " dB away before, " + juce::String (gapIn, 2) + " after)");
+                            check (jEdge <= jAll * 1.25f, "Sirenwing Match, a section: the change-over makes no step - the biggest jump between two samples at the edges is " + juce::String (jEdge, 4) + ", the biggest anywhere in the plain bounce " + juce::String (jAll, 4));
+                            // a curve for everywhere else can sit beside it, a second section replaces what it overlaps, and clearing removes all
+                            const auto sv2 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match","path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})"));
+                            const auto sv3 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match","section_start_bar":4,"section_end_bar":6,"path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})"));
+                            const auto sv4 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match_clear"})"));
+                            const auto bad = call ("sirenwing", R"({"track":"SM","action":"match","section_start_bar":40,"section_end_bar":42,"path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})", false);
+                            check (sv2["match"]["sections"].size() == 1 && sv2["match"]["curve"].size() == SirenMatch::numBands && sv3["match"]["sections"].size() == 1 && std::abs ((double) sv3["match"]["sections"][0]["start_bar"] - 4.0) < 0.01 && ! sv4.hasProperty ("match") && bad.contains ("No clip"),
+                                   "Sirenwing Match, a section: a curve for everywhere else sits beside it, a new section replaces the one it overlaps, clearing removes both, and bars with no take are refused in words");
+                        }
                     }
                 }
             }

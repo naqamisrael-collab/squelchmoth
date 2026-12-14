@@ -131,7 +131,9 @@
             ColourBits::panel (g, heardBox, acc, true); ColourBits::panel (g, r, acc, true); ColourBits::panel (g, matchBox, acc, true);
             {
                 auto mq = matchBox.reduced (12.0f, 8.0f);
-                ColourBits::caption (g, mq.removeFromTop (14.0f), sw->hasMatch() ? "MATCH   tone moved towards  " + sw->matchRef.get() + "   (" + juce::String (juce::roundToInt (sw->matchAmount.get())) + " %)" : juce::String ("MATCH   no reference yet"));
+                ColourBits::caption (g, mq.removeFromTop (14.0f), ! sw->hasMatch() ? juce::String ("MATCH   no reference yet")
+                    : sw->sections().empty() ? "MATCH   tone moved towards  " + sw->matchRef.get() + "   (" + juce::String (juce::roundToInt (sw->matchAmount.get())) + " %)"
+                    : "MATCH   " + juce::String ((int) sw->sections().size()) + (sw->sections().size() == 1 ? " section" : " sections") + " with their own curve   now: " + (sw->sectionPlaying() == 0 ? juce::String ("everywhere else") : "section " + juce::String (sw->sectionPlaying()) + "  " + sw->sections()[(size_t) juce::jmin ((int) sw->sections().size(), sw->sectionPlaying()) - 1].ref));
                 mq.removeFromTop (4.0f); mq.removeFromLeft (22.0f); mq.removeFromBottom (13.0f);
                 auto xFor = [&] (double hz) { return mq.getX() + mq.getWidth() * (float) (std::log (hz / 60.0) / std::log (20000.0 / 60.0)); };
                 auto yFor = [&] (float db) { return mq.getCentreY() - db / 12.0f * mq.getHeight() * 0.5f; };

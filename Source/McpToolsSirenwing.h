@@ -20,12 +20,15 @@ void registerSirenwingTools()
          "third-octave bands (80 Hz - 16 kHz) over the sung parts, and sets a Match equaliser at the end of the chain to the difference, held inside +-9 dB. It matches tone only: not the voice, tuning, dynamics or space. "
          "Do it last - choosing another style clears it. Returns the curve. match_clear removes it. To match one SECTION (a chorus to a chorus) give ref_start_seconds / ref_end_seconds and "
          "take_start_seconds / take_end_seconds. centre:true takes only the middle of a stereo reference (same level and phase in both channels), leaving out what is panned to the sides - use it when the "
-         "reference is a full mix; a bass and a snare in the middle still count, so an isolated vocal is still better.\n"
+         "reference is a full mix; a bass and a snare in the middle still count, so an isolated vocal is still better. "
+         "A curve FOR PART OF THE SONG: give section_start_bar and section_end_bar (the bar it stops before) and the curve is kept for those bars only - the take is measured over those bars, and the "
+         "equaliser fades to that curve over an eighth of a second as the song reaches them and back as it leaves. Up to 8 sections; a new one replaces what it overlaps; the curve made without a section "
+         "is the one for everywhere else (flat if there is none). Give ref_start_seconds / ref_end_seconds with it to pick the same part of the reference.\n"
          " set: input, output (dB), mix (%), match_amount (0-100 % of the curve).",
          R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["add","get","styles","style","preset","listen","fit","match","match_clear","stage","key","set","undo","open"]},
             "style":{"type":"string"},"preset":{"type":"string"},"bank":{"type":"string"},"path":{"type":"string"},"stage":{"type":["string","integer"]},"on":{"type":"boolean"},"plugin":{"type":"string"},
             "params":{"type":"object"},"open":{"type":"boolean"},"root":{"type":["string","integer"]},"scale":{"type":"string"},"detect":{"type":"boolean"},"session":{"type":"boolean"},
-            "input":{"type":"number"},"output":{"type":"number"},"mix":{"type":"number"},"match_amount":{"type":"number"},"ref_start_seconds":{"type":"number"},"ref_end_seconds":{"type":"number"},"take_start_seconds":{"type":"number"},"take_end_seconds":{"type":"number"},"centre":{"type":"boolean"}},"required":["action"]})json",
+            "input":{"type":"number"},"output":{"type":"number"},"mix":{"type":"number"},"match_amount":{"type":"number"},"ref_start_seconds":{"type":"number"},"section_start_bar":{"type":"number"},"section_end_bar":{"type":"number"},"ref_end_seconds":{"type":"number"},"take_start_seconds":{"type":"number"},"take_end_seconds":{"type":"number"},"centre":{"type":"boolean"}},"required":["action"]})json",
          [this] (const juce::var& a) -> ToolResult
          {
              using P = SqSirenwingPlugin;
@@ -44,7 +47,7 @@ void registerSirenwingTools()
                  if (n == 0) return ToolResult::error ("No bank called '" + want + "'");
                  return ToolResult::ok (s + (want.isEmpty() ? "\n\n" + juce::String (n) + " styles. Ask for one bank to see what each style is for." : juce::String()));
              }
-             auto describe = [] (P& w) -> juce::var
+             auto describe = [this] (P& w) -> juce::var
              {
                  juce::var o (new juce::DynamicObject());
                  set (o, "plugin", "Sirenwing"); set (o, "style", w.styleName()); set (o, "fitted", w.loadedStyleEdited);
@@ -75,6 +78,14 @@ void registerSirenwingTools()
                      set (m, "curve", cv); set (m, "biggest_move_db", std::round (big * 10.0f) / 10.0f); set (m, "biggest_move_hz", juce::roundToInt (bigHz));
                      set (m, "bands_held_at_limit", held);
                      if (held > 0) set (m, "warning", juce::String (held) + " band(s) wanted more than 9 dB and were held there: the two recordings differ by more than tone (another microphone, a full mix as the reference, or a band one of them does not reach)");
+                     juce::Array<juce::var> secs;
+                     for (auto& sc : w.sections())
+                     {
+                         juce::var e (new juce::DynamicObject()); set (e, "start_bar", std::round (session.timeToBar (te::TimePosition::fromSeconds (sc.start)) * 100.0) / 100.0); set (e, "end_bar", std::round (session.timeToBar (te::TimePosition::fromSeconds (sc.end)) * 100.0) / 100.0);
+                         set (e, "reference", sc.ref); float bg = 0; double bh = 0; for (int k = 0; k < SirenMatch::numBands; ++k) if (std::abs (sc.gains[(size_t) k]) > std::abs (bg)) { bg = sc.gains[(size_t) k]; bh = SirenMatch::centreHz (k); }
+                         set (e, "biggest_move_db", std::round (bg * 10.0f) / 10.0f); set (e, "biggest_move_hz", juce::roundToInt (bh)); secs.add (e);
+                     }
+                     if (! secs.isEmpty()) { set (m, "sections", secs); set (m, "curve_playing_now", w.sectionPlaying() == 0 ? juce::String ("everywhere else") : "section " + juce::String (w.sectionPlaying())); }
                      set (o, "match", m);
                  }
                  set (o, "can_undo", w.canUndo());
@@ -115,6 +126,11 @@ void registerSirenwingTools()
                      SqSirenwingPlugin::MatchReport rep;
                      SqSirenwingPlugin::MatchRange mr; auto dn = [&] (const char* k) { return has (a, k) ? (double) a[k] : 0.0; };
                      mr.refStart = dn ("ref_start_seconds"); mr.refEnd = dn ("ref_end_seconds"); mr.takeStart = dn ("take_start_seconds"); mr.takeEnd = dn ("take_end_seconds"); mr.centre = flag (a, "centre");
+                     if (has (a, "section_start_bar") || has (a, "section_end_bar"))
+                     {
+                         if (! has (a, "section_start_bar") || ! has (a, "section_end_bar") || (double) a["section_end_bar"] <= (double) a["section_start_bar"]) return ToolResult::error ("A section needs section_start_bar and a later section_end_bar (the bar it stops before)");
+                         mr.secStart = session.barToTime ((double) a["section_start_bar"]).inSeconds(); mr.secEnd = session.barToTime ((double) a["section_end_bar"]).inSeconds();
+                     }
                      if (auto e = w.matchTo (juce::File (str (a, "path")), rep, {}, mr); e.isNotEmpty()) return ToolResult::error (e);
                      return ToolResult::ok ({});
                  }
