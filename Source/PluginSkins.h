@@ -2655,7 +2655,7 @@ namespace Skins
                                                          G ("TONE", { "Bright", "Ring", "Breath", "Nasal", "Rough", "Fry", "Consonants", "Velocity" }, false, 4),
                                                          G ("PITCH", { "Glide", "Scoop", "Drift", "Vibrato Rate", "Vibrato Depth", "Vibrato Delay", "Bend Range" }, false, 4),
                                                          G ("ENVELOPE", { "Attack", "Release" }, false, 2),
-                                                         G ("FLOW", { "Flow", "Flow Rate", "Flow Gate" }, false, 3),
+                                                         G ("FLOW", { "Flow", "Flow Rate", "Flow Gate", "Flow Accent" }, false, 4),
                                                          G ("SPACE", { "Double", "Delay", "Delay Time", "Delay FB", "Reverb", "Reverb Size", "Width", "Level" }, false, 4) };
                                             s.hiddenPrefixes = { "Voice Mode", "Glide Mode", "Unison", "Max Voices", "Quality" }; }
         else if (name == "Swarm Choir")   { s.family = Family::swarmchoir; s.knob = KnobStyle::vintage; s.width = 1240; s.height = 790; s.vizH = 340; s.rowSplit = 3; s.row1Share = 0.36f;

@@ -3594,6 +3594,30 @@ inline int runSelfTest()
                 auto gp = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"preset","preset":"Flow | Eighth Count"})"));
                 auto gq = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"get"})"));
                 check (gq["flow"].toString() == "flow" && gq["flow_rate"].toString() == "1/8" && gq["words"].toString().startsWith ("one two three"), "Sylph Flow: a Flow preset brings its mode, rate and words (" + gq["flow_rate"].toString() + ", \"" + gq["words"].toString() + "\")");
+                // 2.29 word stress, Flow Accent and Speak
+                auto ws = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"words","text":"banana computer about, the cat."})"));
+                check (ws["stress"].toString() == "0 1 0 0 1 0 0 1 / 0 1", "Sylph: word stress comes from the dictionary, and a comma ends a phrase (banana computer about, the cat. -> " + ws["stress"].toString() + ")");
+                call ("sylph", R"({"track":"Sy2","action":"preset","preset":"Lead | Init Sylph"})");
+                call ("sylph", R"({"track":"Sy2","action":"words","text":"about about about about"})");
+                call ("sylph", R"({"track":"Sy2","action":"set","params":{"fxReverb":0,"fxDelay":0,"doubleMix":0,"vibDepth":0,"scoop":0,"drift":0,"release":40,"velSens":0,"flow":"flow","flowRate":"1/8","flowAccent":100}})");
+                auto accentOf = [&] (const char* name, double tHi, double tLo, double* levelGap) { auto f = dir.getChildFile (name); f.deleteFile(); call ("bounce", "{\"path\":\"" + f.getFullPathName() + "\",\"tracks\":[\"Sy2\"],\"start_bar\":1,\"end_bar\":3,\"bit_depth\":32}");
+                    const double hi = pitchAt (f, tHi, 0.08), lo = pitchAt (f, tLo, 0.08); const auto B = loadF (f);
+                    auto lv = [&] (double t0, double t1) { double s2 = 0; int n = 0; if (B.getNumSamples() > 0) { auto* p = B.getReadPointer (0); for (int i = (int) (t0 * fsr); i < juce::jmin (B.getNumSamples(), (int) (t1 * fsr)); ++i) { s2 += (double) p[i] * p[i]; ++n; } } return 10.0 * std::log10 (s2 / juce::jmax (1, n) + 1e-20); };
+                    if (levelGap != nullptr) *levelGap = lv (tHi, tHi + 0.08) - lv (tLo, tLo + 0.08);
+                    return hi > 0 && lo > 0 ? 1200.0 * std::log2 (hi / lo) : -9999.0; };
+                double lg100 = 0, lg0 = 0;
+                const double c100 = accentOf ("sylph-accent-100.wav", 0.38, 0.63, &lg100);
+                call ("sylph", R"({"track":"Sy2","action":"set","params":{"flowAccent":0}})");
+                const double c0 = accentOf ("sylph-accent-0.wav", 0.38, 0.63, &lg0);
+                check (c100 > 150.0 && c100 < 250.0 && std::abs (c0) < 30.0 && lg100 - lg0 > 1.5, "Sylph Flow Accent: in 'about' the stressed syllable sits " + juce::String (juce::roundToInt (c100)) + " cents above the unstressed one at 100 % and " + juce::String (juce::roundToInt (c0)) + " at 0 %, and is " + juce::String (lg100 - lg0, 1) + " dB fuller for it");
+                call ("sylph", R"({"track":"Sy2","action":"words","text":"about about. about about."})");
+                call ("sylph", R"({"track":"Sy2","action":"set","params":{"flow":"speak","flowAccent":100}})");
+                double dummy = 0; const double fall = accentOf ("sylph-speak.wav", 0.30, 0.86, &dummy);
+                const auto SP = loadF (dir.getChildFile ("sylph-speak.wav"));
+                auto spDb = [&] (double t0, double t1) { double s2 = 0; int n = 0; if (SP.getNumSamples() > 0) { auto* p = SP.getReadPointer (0); for (int i = (int) (t0 * fsr); i < juce::jmin (SP.getNumSamples(), (int) (t1 * fsr)); ++i) { s2 += (double) p[i] * p[i]; ++n; } } return 10.0 * std::log10 (s2 / juce::jmax (1, n) + 1e-20); };
+                auto gs = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"get"})"));
+                check (fall > 250.0 && fall < 560.0 && spDb (0.2, 0.9) - spDb (1.6, 1.9) > 40.0 && (int) gs["next_syllable"] == 5 && gs["flow"].toString() == "speak",
+                       "Sylph Speak: a note held for a bar says one phrase and stops (" + juce::String (spDb (0.2, 0.9) - spDb (1.6, 1.9), 1) + " dB down while the key is still held), its line falling " + juce::String (juce::roundToInt (fall)) + " cents from the first stress to the last; the next note starts at syllable " + juce::String ((int) gs["next_syllable"]));
             }
             call ("delete_track", R"({"track":"Sy2"})");
         }

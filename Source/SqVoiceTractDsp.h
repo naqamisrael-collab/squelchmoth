@@ -368,17 +368,17 @@ namespace SqTract
     //==================================================================================================================
     // Words to sounds. A compact set of English letter-to-sound rules with the commonest exceptions spelled out;
     // anything in [square brackets] is taken as the sounds themselves, e.g. [HH AH L OW].
-    struct Syllable { std::vector<Ph> onset, coda; Ph vowel = AH; std::string text; };
+    struct Syllable { std::vector<Ph> onset, coda; Ph vowel = AH; std::string text; int stress = 0; bool phraseEnd = false; };     // stress: 1 the word's main beat, 2 a lesser one, 0 none (2.29)
 
     /** A full pronouncing dictionary, when the app has one loaded (Sylph installs it): word in lower case -> sounds. */
-    using DictLookup = bool (*) (const std::string& word, std::vector<Ph>& out);
+    using DictLookup = bool (*) (const std::string& word, std::vector<Ph>& out, std::vector<uint8_t>* stress);      // stress: one entry a sound, 0 / 1 / 2 on the vowels
     inline DictLookup& dictionary()   { static DictLookup f = nullptr; return f; }
 
-    inline void lettersToSounds (const std::string& wordIn, std::vector<Ph>& out)
+    inline void lettersToSounds (const std::string& wordIn, std::vector<Ph>& out, std::vector<uint8_t>* stress = nullptr)
     {
         std::string w, wa; for (char ch : wordIn) { if (std::isalpha ((unsigned char) ch)) { w += (char) std::tolower ((unsigned char) ch); wa += (char) std::tolower ((unsigned char) ch); } else if (ch == '\'') wa += ch; }
         if (w.empty()) return;
-        if (auto f = dictionary(); f != nullptr && (f (wa, out) || (wa != w && f (w, out)))) return;
+        if (auto f = dictionary(); f != nullptr && (f (wa, out, stress) || (wa != w && f (w, out, stress)))) return;
         struct Ex { const char* w; std::initializer_list<Ph> p; };
         static const Ex ex[] = {
             { "the", { DH, AX } }, { "a", { AX } }, { "i", { AY } }, { "you", { Y, UW } }, { "to", { T, UW } }, { "do", { D, UW } }, { "of", { AH, V } }, { "one", { W, AH, N } },
@@ -480,9 +480,10 @@ namespace SqTract
         size_t i = 0; const size_t n = text.size();
         while (i < n)
         {
-            while (i < n && (std::isspace ((unsigned char) text[i]) || text[i] == ',' || text[i] == '.' || text[i] == '!' || text[i] == '?' || text[i] == '-')) ++i;
+            while (i < n && (std::isspace ((unsigned char) text[i]) || text[i] == ',' || text[i] == '.' || text[i] == '!' || text[i] == '?' || text[i] == '-' || text[i] == ';' || text[i] == ':'))
+            { if (text[i] != '-' && ! std::isspace ((unsigned char) text[i]) && ! out.empty()) out.back().phraseEnd = true; ++i; }
             if (i >= n) break;
-            std::vector<Ph> ph; std::string word;
+            std::vector<Ph> ph; std::vector<uint8_t> st; std::string word; bool spelled = false;
             if (text[i] == '~') { ++i; Syllable s; if (! out.empty()) s.vowel = glideTo (out.back().vowel); s.text = "~"; out.push_back (s); continue; }
             if (text[i] == '[')
             {
@@ -492,15 +493,15 @@ namespace SqTract
                 {
                     while (k < body.size() && std::isspace ((unsigned char) body[k])) ++k;
                     std::string t; while (k < body.size() && ! std::isspace ((unsigned char) body[k])) t += (char) std::toupper ((unsigned char) body[k++]);
-                    while (! t.empty() && std::isdigit ((unsigned char) t.back())) t.pop_back();
-                    const int p = phFromName (t); if (p >= 0 && p != SIL) ph.push_back ((Ph) p);
+                    int digit = -1; while (! t.empty() && std::isdigit ((unsigned char) t.back())) { digit = t.back() - '0'; t.pop_back(); }
+                    const int p = phFromName (t); if (p >= 0 && p != SIL) { ph.push_back ((Ph) p); st.push_back ((uint8_t) (digit == 1 || digit == 2 ? digit : 0)); spelled = spelled || digit >= 0; }
                 }
                 word = "[" + body + "]"; i = e == std::string::npos ? n : e + 1;
             }
             else
             {
-                while (i < n && ! std::isspace ((unsigned char) text[i]) && text[i] != '[' && text[i] != '~' && text[i] != '-') word += text[i++];
-                lettersToSounds (word, ph);
+                while (i < n && ! std::isspace ((unsigned char) text[i]) && text[i] != '[' && text[i] != '~' && text[i] != '-' && text[i] != ',' && text[i] != '!' && text[i] != '?' && text[i] != ';' && text[i] != ':' && ! (text[i] == '.' && (i + 1 >= n || std::isspace ((unsigned char) text[i + 1])))) word += text[i++];
+                lettersToSounds (word, ph, &st);
             }
             if (ph.empty()) continue;
             const size_t first = out.size(); Syllable cur; bool have = false; std::vector<Ph> pending;
@@ -526,7 +527,21 @@ namespace SqTract
             if (have) { cur.coda = pending; out.push_back (cur); }
             else if (! out.empty()) out.back().coda.insert (out.back().coda.end(), pending.begin(), pending.end());
             if (out.size() > first) out[first].text = word;
+            // stress: from the dictionary or the digits in a spelling; otherwise a word of one syllable carries a beat
+            // unless it is one of the small joining words, and a longer word by rule carries it on its first syllable
+            {
+                size_t vi = 0; bool any = false;
+                if (st.size() == ph.size()) for (size_t k = 0; k < ph.size(); ++k) if (isVowel (ph[k])) { if (first + vi < out.size()) { out[first + vi].stress = st[k]; any = any || st[k] != 0; } ++vi; }
+                const size_t count = out.size() - first;
+                static const char* small[] = { "a", "an", "the", "of", "to", "in", "on", "at", "for", "and", "or", "but", "is", "it", "as", "by", "with", "from", "that", "was", "are", "be", "am", "i'm", "it's", "if", "so", "than", "then", "can", "will", "would", "could", "has", "have", "had", "do", "does", "did", "her", "his", "its", "our", "their", "my", "your", "me", "we", "us", "he", "she", "they", "them", "you" };
+                std::string low; for (char ch : word) low += (char) std::tolower ((unsigned char) ch);
+                bool isSmall = false; for (auto* w : small) if (low == w) isSmall = true;
+                if (count == 1) out[first].stress = isSmall ? 0 : (spelled || any ? out[first].stress : 1);
+                else if (count > 1 && ! any && ! spelled) out[first].stress = 1;
+                if (count == 1 && ! isSmall && ! spelled && out[first].stress == 0) out[first].stress = 1;
+            }
         }
+        if (! out.empty()) out.back().phraseEnd = true;
         return out;
     }
 
@@ -534,9 +549,9 @@ namespace SqTract
     struct Syl
     {
         static constexpr int maxC = 6;
-        Ph onset[maxC] {}, coda[maxC] {}; uint8_t nOnset = 0, nCoda = 0; Ph vowel = AH;
+        Ph onset[maxC] {}, coda[maxC] {}; uint8_t nOnset = 0, nCoda = 0; Ph vowel = AH; uint8_t stress = 0; bool phraseEnd = false; float phrasePos = 0.0f;
         Syl() = default;
-        Syl (const Syllable& s) : vowel (s.vowel)
+        Syl (const Syllable& s) : vowel (s.vowel), stress ((uint8_t) s.stress), phraseEnd (s.phraseEnd)
         {
             for (Ph p : s.onset) if (nOnset < maxC) onset[nOnset++] = p;
             for (Ph p : s.coda)  if (nCoda < maxC)  coda[nCoda++] = p;
