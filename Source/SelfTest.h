@@ -3684,6 +3684,43 @@ inline int runSelfTest()
             call ("mimic", R"({"track":"Mi","action":"preset","preset":"Trap | Sub Mouth"})");
             auto g1 = juce::JSON::parse (call ("mimic", R"({"track":"Mi","action":"get"})"));
             check (std::abs ((double) g1["pads"][0]["tune_st"] + 5.0) < 0.01 && std::abs ((double) g1["params"]["throat"] - 2.0) < 0.01, "Mimic: a kit preset tunes its pads (Deep Kick " + juce::String ((double) g1["pads"][0]["tune_st"], 1) + " st, throat +" + juce::String ((double) g1["params"]["throat"], 1) + " cm)");
+            // 2.27 the written beats
+            {
+                const auto& bs = MimicPatterns::styles(); int bad = 0, noDownbeat = 0; juce::String firstBad;
+                for (int k = 0; k < (int) bs.size(); ++k)
+                {
+                    for (auto* bar : { &bs[(size_t) k].a, &bs[(size_t) k].b, &bs[(size_t) k].fill })
+                        for (auto& ln : *bar) if (MimicPatterns::padFor (ln.pad) < 0 || juce::String (ln.steps).length() != 16 || ! juce::String (ln.steps).containsOnly ("Xxor.")) { ++bad; if (firstBad.isEmpty()) firstBad = juce::String (bs[(size_t) k].name) + " " + juce::String (ln.steps); }
+                    const auto ns = MimicPatterns::build (k, 4); bool kick0 = false; for (auto& n : ns) if (n.beat == 0.0 && (n.pad == 0 || n.pad == 1)) kick0 = true;
+                    if (! kick0 || ns.size() < 30) ++noDownbeat;
+                }
+                const auto b1 = MimicPatterns::build (1, 8), b2 = MimicPatterns::build (1, 8); bool same = b1.size() == b2.size(); for (size_t q = 0; same && q < b1.size(); ++q) same = b1[q].pad == b2[q].pad && b1[q].beat == b2[q].beat && b1[q].velocity == b2[q].velocity;
+                check (bs.size() >= 16 && bad == 0 && noDownbeat == 0 && same && MimicPatterns::find ("dnb") == MimicPatterns::find ("Drum And Bass") && MimicPatterns::find ("polka") < 0,
+                       "Mimic beats: " + juce::String ((int) bs.size()) + " styles, every lane a real pad and sixteen steps, a kick on the first beat of each, the same notes every time" + (bad ? " - bad: " + firstBad : juce::String()));
+                call ("add_track", R"({"kind":"instrument","name":"Mb","instrument":"Mimic"})");
+                call ("mimic", R"({"track":"Mb","action":"set","params":{"room":0}})");
+                auto wb = juce::JSON::parse (call ("mimic", R"({"track":"Mb","action":"beat","style":"house","bars":4})"));
+                auto gn = call ("get_midi_notes", R"({"track":"Mb","clip":1})");
+                const int want = (int) MimicPatterns::build (MimicPatterns::find ("House"), 4).size();
+                int got = 0; { auto v = juce::JSON::parse (gn); if (auto* arr = v["notes"].getArray()) got = arr->size(); else if (auto* arr2 = v.getArray()) got = arr2->size(); }
+                check (wb["last_beat_written"].toString().startsWith ("House, 4 bars from bar 1") && got == want && want > 60, "Mimic beats: House, four bars, is a clip of " + juce::String (got) + " notes on the track (" + wb["last_beat_written"].toString() + ")");
+                auto fb = dir.getChildFile ("mimic-beat.wav"); fb.deleteFile(); call ("bounce", "{\"path\":\"" + fb.getFullPathName() + "\",\"tracks\":[\"Mb\"],\"start_bar\":1,\"end_bar\":3,\"bit_depth\":32}");
+                double bsr2 = 44100.0; auto BB = loadMi (fb, bsr2);
+                // four on the floor at 120: a kick every half second. Low end just after each beat against low end between the beats.
+                double onBeat = 1e9, offBeat = 0; int nb = 0;
+                if (BB.getNumSamples() > (int) (3.9 * bsr2))
+                {
+                    std::vector<float> lp ((size_t) BB.getNumSamples()); float z = 0, z2 = 0; const float cf = 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi * 110.0f / (float) bsr2);
+                    for (int q = 0; q < BB.getNumSamples(); ++q) { z += (BB.getSample (0, q) - z) * cf; z2 += (z - z2) * cf; lp[(size_t) q] = z2; }
+                    auto en = [&] (double t0, double t1) { double s2 = 0; for (int q = (int) (t0 * bsr2); q < (int) (t1 * bsr2); ++q) s2 += (double) lp[(size_t) q] * lp[(size_t) q]; return s2 / ((t1 - t0) * bsr2); };
+                    for (int k = 0; k < 8; ++k) { onBeat = juce::jmin (onBeat, en (0.5 * k + 0.005, 0.5 * k + 0.085)); if (k < 7) offBeat = juce::jmax (offBeat, en (0.5 * k + 0.36, 0.5 * k + 0.44)); ++nb; }
+                }
+                float pkb = 0; for (int q = 0; q < BB.getNumSamples(); ++q) pkb = juce::jmax (pkb, std::abs (BB.getSample (0, q)));
+                check (nb == 8 && onBeat > 8.0 * offBeat && pkb > 0.05f && pkb < 1.0f, "Mimic beats: the House beat puts a kick on all eight beats of two bars (the weakest beat has " + juce::String (10.0 * std::log10 (onBeat / (offBeat + 1e-20)), 1) + " dB more low end than the loudest gap; peak " + juce::String (juce::Decibels::gainToDecibels (pkb), 1) + " dBFS)");
+                auto eb = call ("mimic", R"({"track":"Mb","action":"beat","style":"polka"})", false);
+                check (eb.contains ("No beat called"), "Mimic beats: a style that is not there is refused in words");
+                call ("delete_track", R"({"track":"Mb"})");
+            }
             call ("delete_track", R"({"track":"Mi"})");
         }
 

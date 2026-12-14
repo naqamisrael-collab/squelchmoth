@@ -5,6 +5,7 @@
 // arrives: the mouth starts in position, so there is nothing to wait for and no latency to report.
 
 #include "SqSwarmChoir.h"
+#include "SqMimicPatterns.h"
 
 namespace SqSynth
 {
@@ -100,6 +101,27 @@ namespace SqSynth
         }
         /** Play a pad from the face or from Claude (heard on the next block; a held sound is let go after 0.4 s). */
         void audition (int pad)   { auditionPad = juce::jlimit (0, numPads - 1, pad); }
+        /** Writes `bars` bars of one of the written beats (SqMimicPatterns.h) as a MIDI clip on this plug-in's track, from a
+            bar line. startBeat < 0 means the bar the playhead is in. Returns how many notes were written (0 = nothing done). */
+        int writeBeat (int style, int bars, double startBeat, bool setTempo)
+        {
+            auto* t = dynamic_cast<te::AudioTrack*> (getOwnerTrack());
+            const auto& ss = MimicPatterns::styles();
+            if (t == nullptr || style < 0 || style >= (int) ss.size()) return 0;
+            bars = juce::jlimit (1, 64, bars);
+            auto* um = &edit.getUndoManager();
+            if (setTempo) if (auto* ts = edit.tempoSequence.getTempo (0)) ts->setBpm ((double) ss[(size_t) style].bpm);
+            if (startBeat < 0) startBeat = std::floor (edit.tempoSequence.toBeats (edit.getTransport().getPosition()).inBeats() / 4.0) * 4.0;
+            const auto t0 = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (startBeat)), t1 = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (startBeat + bars * 4.0));
+            auto clip = t->insertMIDIClip (juce::String (ss[(size_t) style].name) + " beat", { t0, t1 }, nullptr);
+            if (clip == nullptr) return 0;
+            const auto notes = MimicPatterns::build (style, bars);
+            for (auto& n : notes) clip->getSequence().addNote (noteForPad (n.pad), te::BeatPosition::fromBeats (n.beat), te::BeatDuration::fromBeats (n.length), n.velocity, 0, um);
+            lastBeat = juce::String (ss[(size_t) style].name) + ", " + juce::String (bars) + (bars == 1 ? " bar" : " bars") + " from bar " + juce::String ((int) (startBeat / 4.0) + 1) + ", " + juce::String ((int) notes.size()) + " notes"
+                       + (setTempo ? ", tempo set to " + juce::String (ss[(size_t) style].bpm) + " BPM" : ", written for about " + juce::String (ss[(size_t) style].bpm) + " BPM");
+            return (int) notes.size();
+        }
+        juce::String lastBeat;
 
         void noteOn (int note, float vel) override
         {

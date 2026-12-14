@@ -29,6 +29,7 @@
                     sliders[k].setValue (ap->getCurrentValue(), juce::dontSendNotification); sliders[k].setDoubleClickReturnValue (true, k == 1 ? 100.0 : k == 3 ? SqSynth::SqMimicPlugin::defaultPan (selected) : 0.0);
                 }
         }
+        juce::Rectangle<float> beatButton() const     { auto a = padsArea(); return juce::Rectangle<float> (a.getRight() - 132.0f, a.getY() + 3.0f, 126.0f, 15.0f); }
         juce::Rectangle<float> padsArea() const       { auto r = getLocalBounds().toFloat().reduced (6.0f); return r.removeFromLeft (r.getWidth() * 0.60f); }
         juce::Rectangle<float> padCell (int pad) const
         {
@@ -41,6 +42,14 @@
         void mouseDown (const juce::MouseEvent& e) override
         {
             if (mm == nullptr) return;
+            if (beatButton().contains (e.position))
+            {
+                juce::PopupMenu m; m.addSectionHeader ("WRITE 4 BARS AT THE PLAYHEAD"); int id = 1;
+                for (auto& st : MimicPatterns::styles()) m.addItem (id++, juce::String (st.name) + "   " + juce::String (st.bpm) + " BPM");
+                juce::Component::SafePointer<MimicViz> safe (this);
+                m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe] (int r) { if (safe != nullptr && safe->mm != nullptr && r > 0) { safe->mm->edit.getUndoManager().beginNewTransaction ("Mimic beat"); safe->mm->writeBeat (r - 1, 4, -1.0, false); safe->repaint(); } });
+                return;
+            }
             for (int i = 0; i < SqSynth::SqMimicPlugin::numPads; ++i)
                 if (padCell (i).contains (e.position)) { selected = i; bind(); mm->audition (i); repaint(); return; }
         }
@@ -60,6 +69,8 @@
             auto edit = r.removeFromTop (r.getHeight() * 0.44f); r.removeFromTop (6.0f);
             auto mouth = r.removeFromTop (r.getHeight() * 0.55f); r.removeFromTop (6.0f);
             box (g, pads, "THE KIT (C1 - D#2)   AND   THE CREATURES (C4 - G4)      click a pad to hear it");
+            { const auto bb = beatButton(); g.setColour (accent.withAlpha (0.85f)); g.fillRoundedRectangle (bb, 4.0f); g.setColour (juce::Colours::black); g.setFont (Theme::font (9.5f, true)); g.drawText ("WRITE A BEAT...", bb.toNearestInt(), juce::Justification::centred);
+              if (mm->lastBeat.isNotEmpty()) { g.setColour (Theme::dim()); g.setFont (Theme::font (8.5f)); g.drawText ("wrote: " + mm->lastBeat, juce::Rectangle<float> (pads.getX() + 10.0f, pads.getBottom() - 14.0f, pads.getWidth() - 20.0f, 11.0f).toNearestInt(), juce::Justification::centredLeft); } }
             for (int i = 0; i < SqSynth::SqMimicPlugin::numPads; ++i)
             {
                 const auto cell = padCell (i); const float lv = juce::jlimit (0.0f, 1.0f, mm->padLevel (i) * 4.0f); const bool creature = i >= SqTract::numDrums;
