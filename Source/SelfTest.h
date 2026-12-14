@@ -3559,6 +3559,42 @@ inline int runSelfTest()
             auto b2 = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"get"})"));
             check ((int) b1["next_syllable"] == 5 && (int) b2["next_syllable"] == 5 && (int) b2["notes_in_clips"] == 4,
                    "Sylph: played from bar 2, the third note still sings the third word (next syllable after the whole song " + juce::String ((int) b1["next_syllable"]) + ", after bar 2 alone " + juce::String ((int) b2["next_syllable"]) + "; " + juce::String ((int) b2["notes_in_clips"]) + " notes in clips)");
+            // 2.28 Flow: one held note runs through the words on the grid
+            {
+                call ("delete_clip", R"({"track":"Sy2","clip":1})");
+                call ("sylph", R"({"track":"Sy2","action":"words","text":"ta ta ta ta ta ta ta ta ta ta ta ta ta ta ta ta ta ta ta ta"})");
+                call ("sylph", R"({"track":"Sy2","action":"set","params":{"fxReverb":0,"fxDelay":0,"doubleMix":0,"vibDepth":0,"scoop":0,"drift":0,"release":40,"flow":"flow","flowRate":"1/8"}})");
+                call ("create_midi_clip", R"({"track":"Sy2","length_bars":1,"notes":[{"pitch":57,"start_beat":0,"length_beats":3.9}]})");
+                double fsr = 44100.0;
+                auto loadF = [&] (const juce::File& f) { juce::AudioBuffer<float> b; juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f)); if (rd != nullptr) { b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); fsr = rd->sampleRate; } return b; };
+                auto bounceF = [&] (const char* name) { auto f = dir.getChildFile (name); f.deleteFile(); call ("bounce", "{\"path\":\"" + f.getFullPathName() + "\",\"tracks\":[\"Sy2\"],\"start_bar\":1,\"end_bar\":3,\"bit_depth\":32}"); return loadF (f); };
+                // syllables counted as the times the level comes up out of a closure (under a tenth of the vowel) to above a third of it
+                auto syllablesIn = [&] (const juce::AudioBuffer<float>& b, double* firstGap = nullptr)
+                {
+                    const int w = (int) (0.008 * fsr); std::vector<double> env; if (b.getNumSamples() < w * 4) return 0;
+                    for (int i = 0; i + w <= b.getNumSamples(); i += w) { double s2 = 0; auto* p = b.getReadPointer (0); for (int k = i; k < i + w; ++k) s2 += (double) p[k] * p[k]; env.push_back (std::sqrt (s2 / w)); }
+                    auto sorted = env; std::sort (sorted.begin(), sorted.end()); const double loud = sorted[(size_t) (sorted.size() * 0.9)];
+                    int n = 0; bool low = true; double lastUp = -1;
+                    for (size_t i = 0; i < env.size(); ++i)
+                    {
+                        if (env[i] < 0.1 * loud) low = true;
+                        else if (low && env[i] > 0.33 * loud) { low = false; ++n; const double t = (double) i * w / fsr; if (n == 2 && firstGap != nullptr) *firstGap = t - lastUp; if (n == 1) lastUp = t; }
+                    }
+                    return n;
+                };
+                double gap8 = 0, gap16 = 0;
+                const auto F8 = bounceF ("sylph-flow-8.wav"); const int n8 = syllablesIn (F8, &gap8);
+                auto g8 = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"get"})"));
+                call ("sylph", R"({"track":"Sy2","action":"set","params":{"flowRate":"1/16"}})");
+                const auto F16 = bounceF ("sylph-flow-16.wav"); const int n16 = syllablesIn (F16, &gap16);
+                call ("sylph", R"({"track":"Sy2","action":"set","params":{"flow":"sing"}})");
+                const auto F1 = bounceF ("sylph-flow-off.wav"); const int n1 = syllablesIn (F1);
+                check (n8 == 8 && n16 == 16 && n1 == 1 && std::abs (gap8 - 0.25) < 0.02 && std::abs (gap16 - 0.125) < 0.02 && (int) g8["next_syllable"] == 9 && g8["flow"].toString() == "flow",
+                       "Sylph Flow: one note held for a bar sings " + juce::String (n8) + " syllables at 1/8 (" + juce::String (gap8 * 1000.0, 0) + " ms apart at 120 BPM), " + juce::String (n16) + " at 1/16 (" + juce::String (gap16 * 1000.0, 0) + " ms), and " + juce::String (n1) + " with Flow off; the words moved on to syllable " + juce::String ((int) g8["next_syllable"]));
+                auto gp = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"preset","preset":"Flow | Eighth Count"})"));
+                auto gq = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"get"})"));
+                check (gq["flow"].toString() == "flow" && gq["flow_rate"].toString() == "1/8" && gq["words"].toString().startsWith ("one two three"), "Sylph Flow: a Flow preset brings its mode, rate and words (" + gq["flow_rate"].toString() + ", \"" + gq["words"].toString() + "\")");
+            }
             call ("delete_track", R"({"track":"Sy2"})");
         }
 

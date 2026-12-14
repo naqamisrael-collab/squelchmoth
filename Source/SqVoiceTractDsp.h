@@ -575,12 +575,13 @@ namespace SqTract
         /** The consonants still to play before (onset) or after (coda) the vowel. Fixed size: nothing is allocated. */
         struct Queue
         {
-            Event e[Syl::maxC] {}; int head = 0, count = 0;
+            static constexpr int cap = Syl::maxC * 2;      // the closing sounds of one syllable and the opening sounds of the next (2.28)
+            Event e[cap] {}; int head = 0, count = 0;
             void clear()                  { head = count = 0; }
             bool empty() const            { return count == 0; }
-            void push_back (Event v)      { if (count < Syl::maxC) e[(head + count++) % Syl::maxC] = v; }
+            void push_back (Event v)      { if (count < cap) e[(head + count++) % cap] = v; }
             Event& front()                { return e[head]; }
-            void pop()                    { head = (head + 1) % Syl::maxC; --count; }
+            void pop()                    { head = (head + 1) % cap; --count; }
         } queue;
         Syl syl; bool haveSyl = false, inVowel = false, closing = false, gateOn = false;
         Shape shape, vowelA, vowelB; float vowelAge = 0, glideAt = 0.09f;
@@ -621,6 +622,19 @@ namespace SqTract
             for (int k = 0; k < s.nOnset; ++k) queue.push_back ({ s.onset[k], consonant (s.onset[k]).ms * 0.001f });
             vowelA = shapeFor (s.vowel); vowelB = shapeFor (glideTo (s.vowel)); vowelAge = 0; inVowel = queue.empty();
             if (! legato) { noteAge = 0; vibPhase = 0; }
+            if (inVowel) enterVowel();
+        }
+        /** On to the next syllable without a breath, singing the closing consonants of the one before it first
+            ("hot dog" keeps its T). Used when one held note runs through several syllables. */
+        void follow (const Syl& s, double pitchHz)
+        {
+            if (! haveSyl || finished || ! gateOn) { start (s, pitchHz, false); return; }
+            const Syl prev = syl;
+            syl = s; hz = pitchHz; closing = false;
+            queue.clear();
+            for (int k = 0; k < prev.nCoda; ++k) queue.push_back ({ prev.coda[k], consonant (prev.coda[k]).ms * 0.001f });
+            for (int k = 0; k < s.nOnset; ++k) queue.push_back ({ s.onset[k], consonant (s.onset[k]).ms * 0.001f });
+            vowelA = shapeFor (s.vowel); vowelB = shapeFor (glideTo (s.vowel)); vowelAge = 0; inVowel = queue.empty();
             if (inVowel) enterVowel();
         }
         void setPitch (double pitchHz)   { hz = pitchHz; }
