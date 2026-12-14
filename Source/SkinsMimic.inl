@@ -36,7 +36,7 @@
             const float w = in.getWidth() / 16.0f, h = in.getHeight() / (float) SqSynth::SqMimicPlugin::gridRows;
             return juce::Rectangle<float> (in.getX() + w * (float) step, in.getY() + h * (float) row, w, h).reduced (1.5f);
         }
-        bool showGrid = false;
+        bool showGrid = juce::SystemStats::getEnvironmentVariable ("SQUELCH_MIMIC_GRID", {}) == "1";      // (the variable is for drawing the grid in the face renderer)
         juce::Rectangle<float> beatButton() const     { auto a = padsArea(); return juce::Rectangle<float> (a.getRight() - 132.0f, a.getY() + 3.0f, 126.0f, 15.0f); }
         juce::Rectangle<float> padsArea() const       { auto r = getLocalBounds().toFloat().reduced (6.0f); return r.removeFromLeft (r.getWidth() * 0.60f); }
         juce::Rectangle<float> padCell (int pad) const
