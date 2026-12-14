@@ -225,6 +225,13 @@ int main (int argc, char** argv)
         const double vowel = rms (a, (size_t) (0.2 * sr), (size_t) (0.3 * sr)), qa = quietest (a), qb = quietest (b);
         check (qa < 0.12 * vowel && qa < 0.5 * qb, "hot dog on one held note: with the T kept the mouth closes to %.1f dB under the vowel between the words (%.1f dB without it)", 20 * std::log10 (vowel / (qa + 1e-12)), 20 * std::log10 (vowel / (qb + 1e-12)));
     }
+    // 8d. word stress and phrases (2.29; no dictionary in this test, so stress comes from spellings and the rules)
+    {
+        auto pat = [] (const std::string& text) { std::string o; for (auto& s : toSyllables (text)) { o += (char) ('0' + s.stress); if (s.phraseEnd) o += '/'; } return o; };
+        check (pat ("[B AH0 N AE1 N AH0]") == "010/", "a spelled word keeps its stress digits: %s", pat ("[B AH0 N AE1 N AH0]").c_str());
+        check (pat ("the cat is on the mat") == "010001/", "small joining words carry no beat: the cat is on the mat -> %s", pat ("the cat is on the mat").c_str());
+        check (pat ("hello, world. go") == "10/1/1/" || pat ("hello, world. go") == "01/1/1/", "commas and full stops end phrases: hello, world. go -> %s", pat ("hello, world. go").c_str());
+    }
     // 9. mouth drums and creatures
     {
         const double sr = 48000;

@@ -13,7 +13,11 @@ void registerSylphTools()
          "consonants (0-200 %), speed (articulation, 50-200 %), velSens, doubleMix, fxDelay, fxDelayTime (beats), fxDelayFb, fxReverb, fxSize, width, level (dB).\n"
          " Flow: set flow to 'flow' (or 1) and ONE held note runs through the words on the tempo grid, a syllable to a step - a chant, a rapped line on one pitch, a stutter. flowRate '1/4', '1/8', '1/8 T', "
          "'1/16', '1/16 T' or '1/32'; flowGate 20-100 % (100 joins the syllables, less makes each one short). The words run on from note to note and start again when the song starts; in Flow a note does not "
-         "keep its own place in the words. flow 'sing' (or 0) goes back to a syllable a note.",
+         "keep its own place in the words. flow 'sing' (or 0) goes back to a syllable a note.\n"
+         " Speak: flow 'speak' (or 2) - every note SAYS the next whole phrase of the words (up to the next , . ! ? or the end) and then stops, however long it is held: stressed syllables longer, higher and "
+         "fuller, the pitch falling through the phrase from the note's pitch, no vibrato. flowRate is how fast it talks. Write punctuation into the words to make phrases, then one note a phrase.\n"
+         " flowAccent 0-100 %: how much word stress and the falling line are marked (0 = flat, a robot). get shows 'stress': each syllable's stress (1 main, 2 lesser, 0 none) with a slash at each phrase end; "
+         "stress comes from the dictionary, or from digits in a spelling: [B AH0 N AE1 N AH0].",
          R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["add","get","set","words","restart","preset","open"]},
             "params":{"type":"object"},"text":{"type":"string"},"preset":{"type":"string"}},"required":["track","action"]})json",
          [this] (const juce::var& a) -> ToolResult
@@ -27,7 +31,7 @@ void registerSylphTools()
                  for (size_t i = 0; i < bk.specs.size(); ++i) set (ps, bk.specs[i].id, bk.params[i]->getCurrentValue());
                  set (o, "params", ps);
                  set (o, "vowel_name", P::vowelNames()[juce::jlimit (0, 11, (int) std::lround (bk[P::vowel]))]);
-                 set (o, "flow", bk[P::flow] > 0.5f ? "flow" : "sing"); set (o, "flow_rate", P::flowRateNames()[juce::jlimit (0, 5, (int) std::lround (bk[P::flowRate]))]);
+                 set (o, "flow", bk[P::flow] > 1.5f ? "speak" : bk[P::flow] > 0.5f ? "flow" : "sing"); set (o, "stress", m.describeStress()); set (o, "flow_rate", P::flowRateNames()[juce::jlimit (0, 5, (int) std::lround (bk[P::flowRate]))]);
                  set (o, "words", m.getLyrics()); set (o, "syllables", m.describeSyllables()); set (o, "syllable_count", m.syllableCount()); set (o, "next_syllable", m.syllableCount() > 0 ? m.lyricPosition() % m.syllableCount() + 1 : 0);
                  set (o, "notes_in_clips", m.notesInClips()); set (o, "dictionary_words", SqSynth::SylphDictionary::wordCount()); set (o, "tract_sections", m.tractSections()); set (o, "voices_sounding", m.activeVoiceCount());
                  return o;
@@ -44,7 +48,7 @@ void registerSylphTools()
                              if (! pr.value.isInt() && ! pr.value.isDouble() && ! pr.value.isBool())
                              {
                                  const auto txt = pr.value.toString().trim();
-                                 if (key.equalsIgnoreCase ("flow")) { bk.params[(size_t) P::flow]->setParameter (txt.equalsIgnoreCase ("flow") || txt.equalsIgnoreCase ("on") ? 1.0f : 0.0f, juce::sendNotification); continue; }
+                                 if (key.equalsIgnoreCase ("flow")) { bk.params[(size_t) P::flow]->setParameter (txt.equalsIgnoreCase ("speak") ? 2.0f : txt.equalsIgnoreCase ("flow") || txt.equalsIgnoreCase ("on") ? 1.0f : 0.0f, juce::sendNotification); continue; }
                                  if (key.equalsIgnoreCase ("flowRate") || key.equalsIgnoreCase ("Flow Rate"))
                                  {
                                      const auto names = P::flowRateNames(); int k = -1; for (int i = 0; i < names.size(); ++i) if (names[i].removeCharacters (" ").equalsIgnoreCase (txt.removeCharacters (" "))) k = i;

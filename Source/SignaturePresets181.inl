@@ -174,6 +174,12 @@
         } },
         { "Sylph", {
             B ("Lead | Init Sylph", {  }, {  }, {  }),
+            B ("Speak | Plain Voice", { N ("flow", 2), N ("flowRate", 3) }, { { "wordSet", 8 } }, {  }),
+            B ("Speak | Low Announcer", { N ("flow", 2), N ("flowRate", 3), N ("size", 18.6f), N ("effort", 60), N ("flowAccent", 75), N ("fxReverb", 12) }, { { "wordSet", 9 } }, {  }),
+            B ("Speak | Small Robot", { N ("flow", 2), N ("flowRate", 3), N ("size", 12.5f), N ("flowAccent", 0), N ("drift", 0), N ("effort", 65) }, { { "wordSet", 8 } }, {  }),
+            B ("Speak | Slow Storyteller", { N ("flow", 2), N ("flowRate", 2), N ("breath", 30), N ("flowAccent", 80), N ("fxReverb", 22) }, { { "wordSet", 9 } }, {  }),
+            B ("Speak | Fast Talker", { N ("flow", 2), N ("flowRate", 4), N ("speed", 150), N ("flowAccent", 70) }, { { "wordSet", 8 } }, {  }),
+            B ("Speak | Whisperer", { N ("flow", 2), N ("flowRate", 3), N ("breath", 90), N ("effort", 8), N ("air", 45), N ("flowAccent", 50) }, { { "wordSet", 9 } }, {  }),
             B ("Flow | Sixteenth Chant", { N ("flow", 1), N ("flowRate", 3), N ("vibDepth", 0), N ("scoop", 0) }, { { "wordSet", 6 } }, {  }),
             B ("Flow | Eighth Count", { N ("flow", 1), N ("flowRate", 1), N ("vibDepth", 10) }, { { "wordSet", 7 } }, {  }),
             B ("Flow | Triplet Chant", { N ("flow", 1), N ("flowRate", 4), N ("vibDepth", 0), N ("scoop", 0) }, { { "wordSet", 6 } }, {  }),

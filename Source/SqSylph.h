@@ -26,7 +26,7 @@ namespace SqSynth
             }
             if (wordCount() > 0) SqTract::dictionary() = &lookup;
         }
-        static bool lookup (const std::string& word, std::vector<SqTract::Ph>& out)
+        static bool lookup (const std::string& word, std::vector<SqTract::Ph>& out, std::vector<uint8_t>* stress)
         {
             const auto* base = static_cast<const juce::uint8*> (blob().getData()); const int n = wordCount();
             int lo = 0, hi = n - 1;
@@ -34,7 +34,7 @@ namespace SqSynth
             {
                 const int mid = (lo + hi) / 2; const auto* e = base + juce::ByteOrder::littleEndianInt (base + 4 + 4 * mid);
                 const int c = std::strcmp (word.c_str(), reinterpret_cast<const char*> (e));
-                if (c == 0) { e += std::strlen (reinterpret_cast<const char*> (e)) + 1; while (*e != 0xff) out.push_back ((SqTract::Ph) *e++); return true; }
+                if (c == 0) { e += std::strlen (reinterpret_cast<const char*> (e)) + 1; while (*e != 0xff) { out.push_back ((SqTract::Ph) (*e & 0x3f)); if (stress != nullptr) stress->push_back ((uint8_t) (*e >> 6)); ++e; } return true; }
                 if (c < 0) hi = mid - 1; else lo = mid + 1;
             }
             return false;
@@ -46,6 +46,7 @@ namespace SqSynth
         SqTract::Singer singer;
         SqTract::Syl next;                      // set by the plug-in just before start
         float cm = 16.5f; bool fresh = true;
+        float accentSt = 0.0f, accentNow = 0.0f;      // semitones a stressed or spoken syllable sits above the note (2.29)
         float tmp[128] = {};
 
         void prepare (double rate)   { VoiceBase::prepare (rate); singer.prepare (rate, cm, 0x5eed1234u); fresh = true; }
@@ -61,7 +62,8 @@ namespace SqSynth
         void kill() override                 { VoiceBase::kill(); singer.prepare (sr, cm, 0x5eed1234u); }
         inline void render (float* l, float* r, int n)
         {
-            singer.setPitch (chunkFrequency (bend));
+            accentNow += (accentSt - accentNow) * 0.04f;
+            singer.setPitch (chunkFrequency (bend) * std::pow (2.0, (double) accentNow / 12.0));
             for (int pos = 0; pos < n; pos += 64)
             {
                 const int m = juce::jmin (64, n - pos);
@@ -78,7 +80,7 @@ namespace SqSynth
     {
     public:
         enum P { size, air, effort, movement, bright, breath, rough, fry, ring, nasal, vowel, glide, vibRate, vibDepth, vibDelay, scoop, drift,
-                 attack, release, consonants, speed, velSens, doubleMix, fxDelay, fxDelayTime, fxDelayFb, fxReverb, fxSize, width, level, flow, flowRate, flowGate, numParams };
+                 attack, release, consonants, speed, velSens, doubleMix, fxDelay, fxDelayTime, fxDelayFb, fxReverb, fxSize, width, level, flow, flowRate, flowGate, flowAccent, numParams };
         static constexpr const char* xmlTypeName = "sqmSylph";
         static const char* getPluginName()   { return NEEDS_TRANS("Sylph"); }
         juce::String getName() const override { return "Sylph"; }
@@ -88,9 +90,10 @@ namespace SqSynth
 
         /** The words the "Words" presets load (a preset names one by its place here). */
         static juce::StringArray wordSets()   { return { "hello world", "la la la la", "ooh ~ ah ~", "daisy daisy give me your answer do", "hallelujah hallelujah", "ah ~ men ~",
-                                                         "ta ka ta ka ta ka ta ka", "one two three four five six seven eight" }; }
+                                                         "ta ka ta ka ta ka ta ka", "one two three four five six seven eight",
+                                                         "hello, how are you today? i am a voice made of air.", "welcome to the show. tonight, we begin." }; }
         // ---- Flow (2.28): one held note runs through the words on a tempo grid
-        static juce::StringArray flowNames()       { return { "SING", "FLOW" }; }
+        static juce::StringArray flowNames()       { return { "SING", "FLOW", "SPEAK" }; }
         static juce::StringArray flowRateNames()   { return { "1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32" }; }
         static double flowBeats (int i)            { static const double b[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 }; return b[juce::jlimit (0, 5, i)]; }
         static juce::StringArray vowelNames()   { return { "AH (father)", "A (cat)", "UH (cup)", "AW (law)", "EH (bed)", "ER (bird)", "AY (day)", "IH (sit)", "EE (see)", "OH (go)", "U (book)", "OO (blue)" }; }
@@ -111,7 +114,8 @@ namespace SqSynth
                 { "consonants", "Consonants", 0, 200, 100, 1, " %", 0 }, { "speed", "Articulation", 50, 200, 100, 1, " %", 0 }, { "velSens", "Velocity", 0, 100, 50, 1, " %", 0 },
                 { "doubleMix", "Double", 0, 100, 0, 1, " %", 0 }, { "fxDelay", "Delay", 0, 100, 0, 1, " %", 0 }, { "fxDelayTime", "Delay Time", 0.125f, 2, 0.5f, 1, " beats", 3 }, { "fxDelayFb", "Delay FB", 0, 95, 35, 1, " %", 0 },
                 { "fxReverb", "Reverb", 0, 100, 18, 1, " %", 0 }, { "fxSize", "Reverb Size", 0, 100, 55, 1, " %", 0 }, { "width", "Width", 0, 200, 100, 1, " %", 0 }, { "level", "Level", -24, 12, 0, 1, " dB", 1 },
-                { "flow", "Flow", 0, 1, 0, 1, "", 0 }, { "flowRate", "Flow Rate", 0, 5, 3, 1, "", 0 }, { "flowGate", "Flow Gate", 20, 100, 100, 1, " %", 0 } };
+                { "flow", "Flow", 0, 2, 0, 1, "", 0 }, { "flowRate", "Flow Rate", 0, 5, 3, 1, "", 0 }, { "flowGate", "Flow Gate", 20, 100, 100, 1, " %", 0 },
+                { "flowAccent", "Flow Accent", 0, 100, 60, 1, " %", 0 } };
             jassert ((int) specs.size() == numParams);
             bank.create (*this, specs);
             SylphDictionary::load();
@@ -142,6 +146,13 @@ namespace SqSynth
                 parts.add (t);
             }
             return parts.joinIntoString (" | ");
+        }
+        /** Each syllable's stress (1 main, 2 lesser, 0 none), with a slash after the last syllable of a phrase: "0 1 0 / 1". */
+        juce::String describeStress() const
+        {
+            const juce::SpinLock::ScopedLockType sl (lock); juce::String t;
+            for (auto& s : syllables) { t << (t.isEmpty() ? "" : " ") << s.stress; if (s.phraseEnd && &s != &syllables.back()) t << " /"; }
+            return t;
         }
         void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id) override
         {
@@ -203,9 +214,11 @@ namespace SqSynth
                         const auto it = std::upper_bound (noteStarts.begin(), noteStarts.end(), now + 0.03);
                         if (it != noteStarts.begin() && std::abs (*(it - 1) - now) < 0.06) at = (int) (it - noteStarts.begin()) - 1;      // this note is in a clip: its own place
                     }
+                    if (bank[flow] > 1.5f) { int guard = 0; while (at % n != 0 && ! pods[(size_t) ((at - 1) % n)].phraseEnd && guard++ < n) ++at; }      // Speak: every note says the next whole phrase
                     s = pods[(size_t) (at % n)]; lyricPos = at + 1;
                 }
             }
+            shapeSyllable (s, juce::jlimit (0, 2, (int) std::lround (bank[flow]))); speakDone = false;
             v.next = s; v.cm = bank[size]; v.bend = pitchBend;
             const bool joined = v.active && ! v.releasing;
             if (joined) { v.slur (note, glideSeconds (true)); v.velocity = vel; }
@@ -213,26 +226,46 @@ namespace SqSynth
             lastNoteHz = (float) SqDsp::noteHz (note); lastNoteNumber = note;
             flowClock = 0.0; flowGated = false;
         }
-        /** Flow: while a key is held the words run on, one syllable to a step of the grid. */
+        /** What a syllable's stress and its place in the phrase do to it (2.29). Flow: stressed syllables are higher and
+            fuller. Speak: the same, on a line that falls through the phrase, with stressed syllables longer. */
+        void shapeSyllable (const SqTract::Syl& s, int mode)
+        {
+            auto& v = voices[0]; const float a = bank[flowAccent] * 0.01f;
+            if (mode == 0) { v.accentSt = 0.0f; flowAir = 1.0f; flowStep = 1.0; return; }
+            const float st = s.stress == 1 ? 1.0f : s.stress == 2 ? 0.5f : 0.0f;
+            flowAir = 1.0f - 0.35f * a * (1.0f - st);
+            if (mode == 1) { v.accentSt = 2.0f * a * st; flowStep = 1.0; }
+            else
+            {
+                v.accentSt = a * (1.5f - 4.0f * s.phrasePos) + 2.5f * a * st - (s.phraseEnd ? 1.5f * a : 0.0f);
+                flowStep = (s.stress == 1 ? 1.25 : s.stress == 2 ? 1.0 : 0.72) * (s.phraseEnd ? 1.3 : 1.0);
+            }
+            flowPhraseEnd = s.phraseEnd;
+        }
+        /** Flow and Speak: while a key is held the words run on. Flow: a syllable to a step of the grid, for as long as the
+            key is down. Speak: one phrase (up to the next , . ! ? or the end of the words), at speaking lengths, then silence. */
         void runFlow()
         {
-            auto& v = voices[0];
-            if (bank[flow] < 0.5f || held.isEmpty() || (v.active && v.releasing)) return;
-            const double step = juce::jmax (0.02, flowBeats ((int) std::lround (bank[flowRate])) * 60.0 / juce::jmax (20.0, (double) bpm)) * sr;
+            auto& v = voices[0]; const int mode = juce::jlimit (0, 2, (int) std::lround (bank[flow]));
+            if (mode == 0 || held.isEmpty() || speakDone || (v.active && v.releasing)) return;
+            const double step = juce::jmax (0.02, flowBeats ((int) std::lround (bank[flowRate])) * 60.0 / juce::jmax (20.0, (double) bpm)) * sr * flowStep;
             flowClock += chunk;
             const double gate = bank[flowGate] * 0.01;
-            if (gate < 0.995 && ! flowGated && flowClock >= gate * step && v.active) { v.singer.stop(); flowGated = true; }
+            if (mode == 1 && gate < 0.995 && ! flowGated && flowClock >= gate * step && v.active) { v.singer.stop(); flowGated = true; }
             if (flowClock < step) return;
             flowClock -= step; flowGated = false;
+            if (mode == 2 && flowPhraseEnd) { if (v.active) v.singer.stop(); speakDone = true; return; }      // the phrase is said
             SqTract::Syl s; bool have = false;
             {
                 const juce::SpinLock::ScopedTryLockType sl (lock);
                 if (sl.isLocked() && ! pods.empty()) { const int at = lyricPos.load(); s = pods[(size_t) (at % (int) pods.size())]; lyricPos = at + 1; have = true; }
             }
             if (! have) return;                                   // no words: the vowel on the dial is simply held
+            shapeSyllable (s, mode);
             if (v.active) v.singer.follow (s, v.singer.hz);
             else { v.next = s; v.cm = bank[size]; v.start (held.getLast(), v.velocity, 0.0f, 0.0f); }
         }
+        float flowAir = 1.0f; double flowStep = 1.0; bool flowPhraseEnd = false, speakDone = false;
         double flowClock = 0.0; bool flowGated = false;
         void noteOff (int note) override
         {
@@ -248,12 +281,13 @@ namespace SqSynth
             wasPlaying = transportPlaying;
             runFlow();
             auto& c = voices[0].singer.c; const float vel = voices[0].velocity, vs = bank[velSens] * 0.01f;
-            c.air = juce::jlimit (0.0f, 1.0f, bank[air] * 0.01f * (1.0f - vs + vs * (0.4f + 0.75f * vel)) + 0.5f * aftertouch);
+            c.air = juce::jlimit (0.0f, 1.0f, (bank[air] * 0.01f * (1.0f - vs + vs * (0.4f + 0.75f * vel)) + 0.5f * aftertouch) * flowAir);
             c.effort = juce::jlimit (0.0f, 1.0f, bank[effort] * 0.01f + 0.15f * vs * (vel - 0.6f)); c.breath = bank[breath] * 0.01f; c.rough = bank[rough] * 0.01f; c.fry = bank[fry] * 0.01f;
             c.nasal = bank[nasal] * 0.01f; c.movement = bank[movement] * 0.01f; c.consonants = bank[consonants] * 0.01f; c.speed = bank[speed] * 0.01f;
             c.vibRate = bank[vibRate]; c.vibCents = bank[vibDepth] * (1.0f + 1.5f * mv.v[(int) ModSource::modWheel]); c.vibDelay = bank[vibDelay] * 0.001f; c.scoop = bank[scoop]; c.drift = bank[drift];
             c.attack = bank[attack] * 0.001f; c.release = bank[release] * 0.001f;
             glideTime = bank[glide] * 0.001f;
+            if (bank[flow] > 1.5f) { c.vibCents = 0.0f; c.scoop = 0.0f; }        // speech has no vibrato and no scoop
             const float rg = bank[ring] * 0.09f, br = bank[bright];
             if (std::abs (rg - lastRing) > 0.01f) { ringEq.peak (masterRate, 3000.0, 1.6, rg); lastRing = rg; }
             if (std::abs (br - lastBright) > 0.01f) { brightEq.highShelf (masterRate, 3500.0, br); lastBright = br; }
@@ -286,6 +320,7 @@ namespace SqSynth
         {
             auto parsed = SqTract::toSyllables (lyrics.get().toStdString());
             std::vector<SqTract::Syl> flat; flat.reserve (parsed.size()); for (auto& x : parsed) flat.emplace_back (x);
+            for (size_t a0 = 0; a0 < flat.size();) { size_t b0 = a0; while (b0 < flat.size() - 1 && ! flat[b0].phraseEnd) ++b0; for (size_t k = a0; k <= b0; ++k) flat[k].phrasePos = b0 > a0 ? (float) (k - a0) / (float) (b0 - a0) : 0.0f; a0 = b0 + 1; }
             const juce::SpinLock::ScopedLockType sl (lock);
             syllables.swap (parsed); pods.swap (flat); lyricPos = 0;
         }
