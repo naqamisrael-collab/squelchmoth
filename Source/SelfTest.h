@@ -391,6 +391,23 @@ inline int runSelfTest()
         call ("swarm_choir", R"({"track":"Chords","action":"preset","preset":"Choir | Chamber Choir"})");
         call ("create_midi_clip", "{\"track\":\"Chords\",\"length_bars\":4,\"notes\":[" + notes ({ { 57, 0, 3.8 }, { 60, 0, 3.8 }, { 64, 0, 3.8 }, { 53, 4, 3.8 }, { 57, 4, 3.8 }, { 60, 4, 3.8 }, { 55, 8, 3.8 }, { 60, 8, 3.8 }, { 64, 8, 3.8 }, { 55, 12, 3.8 }, { 59, 12, 3.8 }, { 62, 12, 3.8 } }) + "]}");
         bounceTo ("Chords", "06 Swarm Choir (played chords, ah).wav", 5, 3.0);
+        // (dev, 2.33) SQUELCH_MIMIC_AUDIT=1: every Mimic preset plays every pad once at full strength, one a beat, to be measured
+        if (juce::SystemStats::getEnvironmentVariable ("SQUELCH_MIMIC_AUDIT", {}).isNotEmpty())
+        {
+            tempo (120);
+            call ("add_track", R"({"kind":"instrument","name":"Audit","instrument":"Mimic"})");
+            juce::String ns; for (int pad = 0; pad < 24; ++pad) ns << (pad ? "," : "") << "{\"pitch\":" << SqSynth::SqMimicPlugin::noteForPad (pad) << ",\"start_beat\":" << pad << ",\"length_beats\":0.4,\"velocity\":127}";
+            call ("create_midi_clip", "{\"track\":\"Audit\",\"length_bars\":7,\"notes\":[" + ns + "]}");
+            int k = 0;
+            for (auto& pr : SignaturePresets::forName ("Mimic"))
+            {
+                const juce::String nm (pr.name);
+                call ("mimic", "{\"track\":\"Audit\",\"action\":\"preset\",\"preset\":\"" + nm + "\"}");
+                call ("mimic", R"({"track":"Audit","action":"set","params":{"variation":0}})");      // every hit the same, so a level can be read off one hit
+                bounceTo ("Audit", "audit " + juce::String (k++).paddedLeft ('0', 2) + " " + nm.replace (" | ", " - ") + ".wav", 8, 1.0);
+            }
+            return 0;
+        }
         // 5. Mimic: three written beats at their own tempos
         int k = 7;
         for (auto* style : { "Boom Bap", "Trap", "Beatbox Showcase", "House" })

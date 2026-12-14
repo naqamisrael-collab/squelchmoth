@@ -247,6 +247,18 @@ int main (int argc, char** argv)
                 worstRatio = std::max (worstRatio, p / (vowel + 1e-9));
             }
         check (worst < 0.95 && worstRatio < 5.0, "%d runs of a stop into the next word (it you, each see, edge way ...): the loudest instant is %.2f (%s), %.1f times its opening vowel (2.31: 12.9)", runs, worst, which.c_str(), worstRatio);
+        // every closing consonant into every opening one (2.33): 21 x 23 pairs, three vowels, on one held note
+        {
+            const char* C[] = { "P", "B", "M", "T", "D", "N", "K", "G", "NG", "F", "V", "TH", "DH", "S", "Z", "SH", "ZH", "CH", "JH", "HH", "L", "R", "W", "Y" };
+            double w2 = 0; std::string wh; int n2 = 0, over = 0;
+            for (const char* c1 : C) for (const char* c2 : C) for (const char* v2 : { "AA1", "IY1", "UW1" })
+            {
+                const std::string a = c1, b = c2; if (a == "HH" || a == "W" || a == "Y" || b == "NG") continue;
+                const std::string t = "[AA1 " + a + "] [" + b + " " + v2 + "]"; const double pk = peakOf (t, 110.0, 0.14); ++n2;
+                if (pk > 0.5) ++over; if (pk > w2) { w2 = pk; wh = t; }
+            }
+            check (w2 < 1.25 && over < n2 / 20, "%d joins of a closing consonant to an opening one: the loudest instant is %.2f (%s), and %d pass 0.5 (vowels peak near 0.2)", n2, w2, wh.c_str(), over);
+        }
         // and the burst is still there: a T before a vowel is heard above the closure before it
         {
             Singer s; s.prepare (sr, 16.5f, 7); s.c.vibCents = 0; s.c.scoop = 0; s.c.breath = 0; auto sy = toSyllables ("a ta"); std::vector<float> o;
