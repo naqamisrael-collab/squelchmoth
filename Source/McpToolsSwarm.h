@@ -13,7 +13,7 @@ void registerSwarmTools()
          "vowel (0-11, with no words), vibRate (Hz), vibDepth (cents), vibDelay (ms), vibAgree (0 = everyone's own vibrato, 100 = in step), scoop, drift (cents), attack, release (ms), consonants (%), "
          "speed (%), velSens, spread (stage width %), room (%), roomSize (%), width (%), level (dB).\n"
          " Harmony: set harmony to a name or number - off, octaves, third above, third below, sixth below, triad above, triad below, seventh, fifths, four parts (the played note on top, two parts and a bass under it) - "
-         "with key ('A', 'F#') and scale ('major' or 'minor'). Then ONE played note sings the whole chord in the key; a note outside the key keeps its distance from the scale note under it. Each part uses 'singers' voices, "
+         "with key ('A', 'F#') and scale ('major', 'minor', 'dorian', 'mixolydian' or 'harmonic minor'). Then ONE played note sings the whole chord in the key; a note outside the key keeps its distance from the scale note under it. Each part uses 'singers' voices, "
          "16 in all: with four parts keep singers at 1-2 or play one note at a time.",
          R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["add","get","set","words","restart","preset","open"]},
             "params":{"type":"object"},"text":{"type":"string"},"preset":{"type":"string"}},"required":["track","action"]})json",
@@ -28,7 +28,7 @@ void registerSwarmTools()
                  for (size_t i = 0; i < bk.specs.size(); ++i) set (ps, bk.specs[i].id, bk.params[i]->getCurrentValue());
                  set (o, "params", ps);
                  set (o, "harmony_name", P::harmonyNames()[juce::jlimit (0, 9, (int) std::lround (bk[P::harmony]))].toLowerCase());
-                 { static const char* kn[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }; set (o, "harmony_key", juce::String (kn[juce::jlimit (0, 11, (int) std::lround (bk[P::harmKey]))]) + (bk[P::harmScale] > 0.5f ? " minor" : " major")); }
+                 { static const char* kn[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }; set (o, "harmony_key", juce::String (kn[juce::jlimit (0, 11, (int) std::lround (bk[P::harmKey]))]) + " " + P::harmScaleNames()[juce::jlimit (0, 4, (int) std::lround (bk[P::harmScale]))].toLowerCase()); }
                  set (o, "section_name", P::sectionNames()[juce::jlimit (0, 5, (int) std::lround (bk[P::section]))]);
                  set (o, "words", m.getLyrics()); set (o, "syllables", m.describeSyllables()); set (o, "syllable_count", m.syllableCount()); set (o, "next_syllable", m.syllableCount() > 0 ? m.lyricPosition() % m.syllableCount() + 1 : 0);
                  set (o, "chords_in_clips", m.notesInClips());
@@ -53,7 +53,7 @@ void registerSwarmTools()
                                  bk.params[(size_t) P::harmony]->setParameter ((float) k, juce::sendNotification); continue;
                              }
                              if ((key.equalsIgnoreCase ("key") || key.equalsIgnoreCase ("harmKey")) && ! pr.value.isInt() && ! pr.value.isDouble()) { bk.params[(size_t) P::harmKey]->setParameter ((float) pitchClassArg (pr.value), juce::sendNotification); continue; }
-                             if ((key.equalsIgnoreCase ("scale") || key.equalsIgnoreCase ("harmScale")) && ! pr.value.isInt() && ! pr.value.isDouble()) { bk.params[(size_t) P::harmScale]->setParameter (pr.value.toString().startsWithIgnoreCase ("min") ? 1.0f : 0.0f, juce::sendNotification); continue; }
+                             if ((key.equalsIgnoreCase ("scale") || key.equalsIgnoreCase ("harmScale")) && ! pr.value.isInt() && ! pr.value.isDouble()) { const auto t = pr.value.toString().trim(); int sc = 0; const auto sn = P::harmScaleNames(); for (int q = 0; q < sn.size(); ++q) if (sn[q].equalsIgnoreCase (t)) sc = q; if (t.equalsIgnoreCase ("min") || t.equalsIgnoreCase ("natural minor")) sc = 1; bk.params[(size_t) P::harmScale]->setParameter ((float) sc, juce::sendNotification); continue; }
                              for (size_t i = 0; i < bk.specs.size(); ++i) if (key.equalsIgnoreCase (bk.specs[i].id) || key.equalsIgnoreCase (bk.specs[i].name)) found = (int) i;
                              if (found < 0) return ToolResult::error ("Unknown Swarm Choir parameter '" + key + "'");
                              auto& p = *bk.params[(size_t) found]; p.setParameter ((float) juce::jlimit ((double) p.valueRange.start, (double) p.valueRange.end, (double) pr.value), juce::sendNotification);

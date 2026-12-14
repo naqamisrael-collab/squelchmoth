@@ -151,7 +151,7 @@ namespace SqSynth
         juce::String describeStress() const
         {
             const juce::SpinLock::ScopedLockType sl (lock); juce::String t;
-            for (auto& s : syllables) { t << (t.isEmpty() ? "" : " ") << s.stress; if (s.phraseEnd && &s != &syllables.back()) t << " /"; }
+            for (auto& s : syllables) { t << (t.isEmpty() ? "" : " ") << s.stress; if (s.phraseEnd && s.question) t << " ?"; else if (s.phraseEnd && &s != &syllables.back()) t << " /"; }
             return t;
         }
         void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id) override
@@ -232,13 +232,14 @@ namespace SqSynth
         {
             auto& v = voices[0]; const float a = bank[flowAccent] * 0.01f;
             if (mode == 0) { v.accentSt = 0.0f; flowAir = 1.0f; flowStep = 1.0; return; }
-            const float st = s.stress == 1 ? 1.0f : s.stress == 2 ? 0.5f : 0.0f;
-            flowAir = 1.0f - 0.35f * a * (1.0f - st);
+            const float st = s.stress == 3 ? 1.6f : s.stress == 1 ? 1.0f : s.stress == 2 ? 0.5f : 0.0f;      // 3: a word leaned on
+            flowAir = juce::jmin (1.15f, 1.0f - 0.35f * a * (1.0f - st));
             if (mode == 1) { v.accentSt = 2.0f * a * st; flowStep = 1.0; }
             else
             {
-                v.accentSt = a * (1.5f - 4.0f * s.phrasePos) + 2.5f * a * st - (s.phraseEnd ? 1.5f * a : 0.0f);
-                flowStep = (s.stress == 1 ? 1.25 : s.stress == 2 ? 1.0 : 0.72) * (s.phraseEnd ? 1.3 : 1.0);
+                // a statement drops at its end; a question rises there
+                v.accentSt = a * (1.5f - 4.0f * s.phrasePos) + 2.5f * a * st + (s.phraseEnd ? (s.question ? 6.5f * a : -1.5f * a) : 0.0f);
+                flowStep = (s.stress == 3 ? 1.5 : s.stress == 1 ? 1.25 : s.stress == 2 ? 1.0 : 0.72) * (s.phraseEnd ? 1.3 : 1.0);
             }
             flowPhraseEnd = s.phraseEnd;
         }

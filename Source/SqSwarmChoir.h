@@ -77,21 +77,21 @@ namespace SqSynth
 
         // ---- Harmony (2.25): one played note brings on the other parts, in the key
         static juce::StringArray harmonyNames()   { return { "OFF", "OCTAVES", "THIRD ABOVE", "THIRD BELOW", "SIXTH BELOW", "TRIAD ABOVE", "TRIAD BELOW", "SEVENTH", "FIFTHS", "FOUR PARTS" }; }
-        static juce::StringArray harmScaleNames() { return { "MAJOR", "MINOR" }; }
+        static juce::StringArray harmScaleNames() { return { "MAJOR", "MINOR", "DORIAN", "MIXOLYDIAN", "HARMONIC MINOR" }; }
         /** A note moved `steps` places along the key's scale. A note outside the key keeps its distance from the scale note under it. */
-        static int diatonic (int note, int steps, int key, bool minor)
+        static int diatonic (int note, int steps, int key, int scale)
         {
-            static const int maj[7] = { 0, 2, 4, 5, 7, 9, 11 }, mnr[7] = { 0, 2, 3, 5, 7, 8, 10 };
-            const int* sc = minor ? mnr : maj;
+            static const int all[5][7] = { { 0, 2, 4, 5, 7, 9, 11 }, { 0, 2, 3, 5, 7, 8, 10 }, { 0, 2, 3, 5, 7, 9, 10 }, { 0, 2, 4, 5, 7, 9, 10 }, { 0, 2, 3, 5, 7, 8, 11 } };      // major, minor, dorian, mixolydian, harmonic minor (2.31)
+            const int* sc = all[juce::jlimit (0, 4, scale)];
             const int rel = note - key, oct = (int) std::floor (rel / 12.0), pc = rel - 12 * oct;
             int deg = 0; for (int i = 0; i < 7; ++i) if (sc[i] <= pc) deg = i;
             const int off = pc - sc[deg], d = deg + steps, dOct = (int) std::floor (d / 7.0), dd = d - 7 * dOct;
             return key + 12 * (oct + dOct) + sc[dd] + off;
         }
         /** The notes a played note brings with it (not counting itself). Returns how many. */
-        static int harmonyNotes (int mode, int note, int key, bool minor, int out[3])
+        static int harmonyNotes (int mode, int note, int key, int scale, int out[3])
         {
-            auto st = [&] (int steps) { return juce::jlimit (0, 127, diatonic (note, steps, key, minor)); };
+            auto st = [&] (int steps) { return juce::jlimit (0, 127, diatonic (note, steps, key, scale)); };
             switch (mode)
             {
                 case 1: out[0] = juce::jlimit (0, 127, note - 12); out[1] = juce::jlimit (0, 127, note + 12); return 2;
@@ -130,7 +130,7 @@ namespace SqSynth
                 { "scoop", "Scoop", 0, 300, 25, 0.6f, " ct", 0 }, { "drift", "Drift", 0, 30, 8, 1, " ct", 0 }, { "attack", "Attack", 1, 2000, 70, 0.35f, " ms", 0 }, { "release", "Release", 5, 4000, 350, 0.35f, " ms", 0 },
                 { "consonants", "Consonants", 0, 200, 90, 1, " %", 0 }, { "speed", "Articulation", 50, 200, 100, 1, " %", 0 }, { "velSens", "Velocity", 0, 100, 40, 1, " %", 0 },
                 { "spread", "Stage Width", 0, 100, 75, 1, " %", 0 }, { "room", "Room", 0, 100, 32, 1, " %", 0 }, { "roomSize", "Room Size", 0, 100, 70, 1, " %", 0 }, { "width", "Width", 0, 200, 100, 1, " %", 0 }, { "level", "Level", -24, 12, -9, 1, " dB", 1 },
-                { "harmony", "Harmony", 0, 9, 0, 1, "", 0 }, { "harmKey", "Key", 0, 11, 0, 1, "", 0 }, { "harmScale", "Scale", 0, 1, 0, 1, "", 0 } };   // -9: three notes with two singers each measured -3.2 dBFS at -3
+                { "harmony", "Harmony", 0, 9, 0, 1, "", 0 }, { "harmKey", "Key", 0, 11, 0, 1, "", 0 }, { "harmScale", "Scale", 0, 4, 0, 1, "", 0 } };   // -9: three notes with two singers each measured -3.2 dBFS at -3
             jassert ((int) specs.size() == numParams);
             bank.create (*this, specs);
             SylphDictionary::load();
@@ -225,7 +225,7 @@ namespace SqSynth
                 }
             }
             sing (note, note, vel);
-            int extra[3]; const int ne = harmonyNotes ((int) std::lround (bank[harmony]), note, juce::jlimit (0, 11, (int) std::lround (bank[harmKey])), bank[harmScale] > 0.5f, extra);
+            int extra[3]; const int ne = harmonyNotes ((int) std::lround (bank[harmony]), note, juce::jlimit (0, 11, (int) std::lround (bank[harmKey])), juce::jlimit (0, 4, (int) std::lround (bank[harmScale])), extra);
             for (int i = 0; i < ne; ++i) if (extra[i] != note) sing (extra[i], note, vel * 0.85f);       // the played line a little in front of its harmony
             lastNoteHz = (float) SqDsp::noteHz (note); lastNoteNumber = note;
         }

@@ -3698,6 +3698,16 @@ inline int runSelfTest()
                 auto gs = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"get"})"));
                 check (fall > 250.0 && fall < 560.0 && spDb (0.2, 0.9) - spDb (1.6, 1.9) > 40.0 && (int) gs["next_syllable"] == 5 && gs["flow"].toString() == "speak",
                        "Sylph Speak: a note held for a bar says one phrase and stops (" + juce::String (spDb (0.2, 0.9) - spDb (1.6, 1.9), 1) + " dB down while the key is still held), its line falling " + juce::String (juce::roundToInt (fall)) + " cents from the first stress to the last; the next note starts at syllable " + juce::String ((int) gs["next_syllable"]));
+                // 2.31: Spanish by rule, a leaned-on word, and a question that rises
+                auto es = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"words","text":"es: hola coraz\u00f3n"})"));
+                auto lw = juce::JSON::parse (call ("sylph", R"({"track":"Sy2","action":"words","text":"i said NO"})"));
+                check (es["syllables"].toString() == "AO | L AA | K AO | R AA | S AO N" && es["stress"].toString() == "1 0 0 0 1" && lw["stress"].toString() == "1 1 3",
+                       "Sylph: 'es:' reads the words as Spanish (hola corazon -> " + es["syllables"].toString() + ", stress " + es["stress"].toString() + "), and a word in capitals is leaned on (i said NO -> " + lw["stress"].toString() + ")");
+                call ("sylph", R"({"track":"Sy2","action":"words","text":"is it you?"})");
+                double d2 = 0; const double rise = accentOf ("sylph-question.wav", 0.52, 0.28, &d2);
+                call ("sylph", R"({"track":"Sy2","action":"words","text":"is it you."})");
+                const double drop = accentOf ("sylph-statement.wav", 0.52, 0.28, &d2);
+                check (rise > 300.0 && rise < 620.0 && drop < -200.0, "Sylph Speak: 'is it you?' ends " + juce::String (juce::roundToInt (rise)) + " cents above its middle, 'is it you.' ends " + juce::String (juce::roundToInt (-drop)) + " cents below it");
             }
             call ("delete_track", R"({"track":"Sy2"})");
         }
@@ -3747,6 +3757,11 @@ inline int runSelfTest()
                                     && SC::harmonyNotes (5, 57, 9, true, o1) == 2 && o1[0] == 60 && o1[1] == 64 && SC::harmonyNotes (5, 57, 9, false, o2) == 2 && o2[0] == 61 && o2[1] == 64
                                     && SC::harmonyNotes (9, 69, 9, true, o3) == 3 && o3[0] == 65 && o3[1] == 62 && o3[2] == 50 && SC::harmonyNotes (0, 60, 0, false, o3) == 0;
                 check (tables, "Swarm Choir Harmony: A in A minor brings C and E, in A major C# and E; four parts under an A are F, D and a low D; a note outside the key keeps its distance");
+                call ("add_track", R"({"kind":"instrument","name":"Sc","instrument":"Swarm Choir"})");
+                auto scv = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sc","action":"set","params":{"harmony":"third above","key":"A","scale":"dorian"}})"));
+                check (SC::diatonic (69, -1, 9, 4) == 68 && SC::diatonic (69, 5, 9, 2) == 78 && SC::diatonic (69, 6, 9, 3) == 79 && SC::diatonic (69, 5, 9, 1) == 77 && scv["harmony_key"].toString() == "A dorian",
+                       "Swarm Choir Harmony: three more scales - under A the harmonic minor has G#, A dorian has F# where A minor has F, A mixolydian has G (the tool reads back " + scv["harmony_key"].toString() + ")");
+                call ("delete_track", R"({"track":"Sc"})");
                 call ("add_track", R"({"kind":"instrument","name":"Sh","instrument":"Swarm Choir"})");
                 call ("swarm_choir", R"({"track":"Sh","action":"set","params":{"singers":1,"tuneSpread":0,"tightness":0,"vibDepth":0,"drift":0,"scoop":0,"room":0,"spread":0,"harmony":"triad above","key":"A","scale":"minor"}})");
                 call ("create_midi_clip", R"({"track":"Sh","length_bars":1,"notes":[{"pitch":57,"start_beat":0,"length_beats":3}]})");
@@ -3878,6 +3893,37 @@ inline int runSelfTest()
                     auto ft = dir.getChildFile ("mimic-hot.wav"); ft.deleteFile(); call ("bounce", "{\"path\":\"" + ft.getFullPathName() + "\",\"tracks\":[\"Mb\"],\"start_bar\":1,\"end_bar\":3,\"bit_depth\":32}");
                     double r2 = 44100.0; auto H2 = loadMi (ft, r2); float pkh = 0; for (int c = 0; c < H2.getNumChannels(); ++c) pkh = juce::jmax (pkh, H2.getMagnitude (c, 0, H2.getNumSamples()));
                     check (pkh > 0.7f && pkh < 0.9665f, "Mimic: a Trap beat with Level pushed to +12 dB is held under the ceiling (peak " + juce::String (juce::Decibels::gainToDecibels (pkh), 2) + " dBFS)");
+                }
+                // 2.31: hearing a beat back, and the step toggle
+                {
+                    call ("add_track", R"({"kind":"instrument","name":"Mh","instrument":"Mimic"})");
+                    call ("mimic", R"({"track":"Mh","action":"set","params":{"room":0,"variation":0}})");
+                    juce::String ns; struct Hit { int pitch; double beat; }; std::vector<Hit> truth;
+                    for (int bar = 0; bar < 2; ++bar) { const Hit one[] = { { 36, 0 }, { 42, 0.5 }, { 40, 1 }, { 42, 1.5 }, { 36, 2 }, { 42, 2.5 }, { 40, 3 }, { 46, 3.5 } }; for (auto h : one) truth.push_back ({ h.pitch, h.beat + 4.0 * bar }); }
+                    for (auto& h : truth) ns << (ns.isEmpty() ? "" : ",") << "{\"pitch\":" << h.pitch << ",\"start_beat\":" << h.beat << ",\"length_beats\":0.2,\"velocity\":110}";
+                    call ("create_midi_clip", "{\"track\":\"Mh\",\"length_bars\":2,\"notes\":[" + ns + "]}");
+                    auto fh = dir.getChildFile ("mimic-heard-src.wav"); fh.deleteFile(); call ("bounce", "{\"path\":\"" + fh.getFullPathName() + "\",\"tracks\":[\"Mh\"],\"start_bar\":1,\"end_bar\":3,\"tail_seconds\":0.5,\"bit_depth\":24}");
+                    auto hv = juce::JSON::parse (call ("mimic", "{\"track\":\"Mh\",\"action\":\"from_audio\",\"path\":\"" + fh.getFullPathName() + "\",\"start_bar\":5}"));
+                    auto heardNotes = juce::JSON::parse (call ("get_midi_notes", R"({"track":"Mh","clip":2})"));
+                    int right = 0, placed = 0, total = 0;
+                    if (auto* arr = heardNotes.getArray())
+                    {
+                        total = arr->size();
+                        for (auto& h : truth)
+                        {
+                            bool atBeat = false, samePad = false;
+                            for (auto& nv : *arr) if (std::abs ((double) nv["start_beat"] - h.beat) < 0.01) { atBeat = true; if ((int) nv["pitch"] == h.pitch) samePad = true; }
+                            placed += atBeat ? 1 : 0; right += samePad ? 1 : 0;
+                        }
+                    }
+                    check (total == 16 && placed == 16 && right >= 15, "Mimic hears a beat back: of 16 hits it played (kick, hat, snare, hat ... with an open hat closing each bar), " + juce::String (placed) + " were put on the right sixteenth and " + juce::String (right) + " named right (" + hv["last_beat_written"].toString() + ")");
+                    call ("mimic", R"({"track":"Mh","action":"step","pad":"K Snare","bar":9,"step":5})");
+                    auto s1 = juce::JSON::parse (call ("get_midi_notes", R"({"track":"Mh","clip":3})"));
+                    const bool put = s1.isArray() && s1.size() == 1 && (int) s1[0]["pitch"] == 40 && std::abs ((double) s1[0]["start_beat"] - 1.0) < 0.001;
+                    call ("mimic", R"({"track":"Mh","action":"step","pad":"K Snare","bar":9,"step":5})");
+                    auto s2 = juce::JSON::parse (call ("get_midi_notes", R"({"track":"Mh","clip":3})"));
+                    check (put && s2.isArray() && s2.size() == 0, "Mimic step grid: a step in an empty bar makes a clip there with that hit (K Snare on beat 2), and the same step again takes it off");
+                    call ("delete_track", R"({"track":"Mh"})");
                 }
                 call ("delete_track", R"({"track":"Mb"})");
             }
@@ -4049,6 +4095,24 @@ inline int runSelfTest()
                     check (had && ! sv.hasProperty ("match") && uv2["match"].isObject() && uv2["style"].toString() == "Rap No Tune | Upfront Bars", "Sirenwing Match: choosing another style clears the match (it was measured against the old chain) and Undo brings both back");
                     auto ev = call ("sirenwing", R"({"track":"SM","action":"match","path":")" + sdir.getChildFile ("not there.wav").getFullPathName().replace ("\\", "/") + R"("})", false);
                     check (ev.contains ("No file"), "Sirenwing Match: a reference that is not there is refused in words");
+                    // 2.31: the middle of a full mix, and a part of each file
+                    {
+                        call ("sirenwing", R"({"track":"SM","action":"stage","stage":8,"on":false})");
+                        juce::AudioBuffer<float> mix (2, ref.getNumSamples()); juce::Random rs (31); float zl = 0, zr = 0; double refE = 0, sideE = 0;
+                        for (int q = 0; q < ref.getNumSamples(); ++q) { zl += (rs.nextFloat() * 2.0f - 1.0f - zl) * 0.05f; zr += (rs.nextFloat() * 2.0f - 1.0f - zr) * 0.05f; mix.setSample (0, q, zl); mix.setSample (1, q, zr); refE += (double) ref.getSample (0, q) * ref.getSample (0, q); sideE += 0.5 * ((double) zl * zl + (double) zr * zr); }
+                        const float sg = (float) std::sqrt (refE / (sideE + 1e-20));          // the sides as loud as the voice, and all low end
+                        for (int q = 0; q < ref.getNumSamples(); ++q) { mix.setSample (0, q, ref.getSample (0, q) + sg * mix.getSample (0, q)); mix.setSample (1, q, ref.getSample (0, q) + sg * mix.getSample (1, q)); }
+                        float mp = juce::jmax (mix.getMagnitude (0, 0, mix.getNumSamples()), mix.getMagnitude (1, 0, mix.getNumSamples())); if (mp > 0.9f) mix.applyGain (0.9f / mp);
+                        auto mixWav = sdir.getChildFile ("reference mix.wav"); writeWav (mixWav, mix, bsr);
+                        auto errOf = [&] (const juce::var& v) { double e = 0; for (int k = 0; k < SirenMatch::numBands; ++k) { if (SirenMatch::centreHz (k) < 100.0 || SirenMatch::centreHz (k) > 8000.0) continue;
+                            const double want = 0.25 * known[(size_t) juce::jmax (0, k - 1)] + 0.5 * known[(size_t) k] + 0.25 * known[(size_t) juce::jmin (SirenMatch::numBands - 1, k + 1)] - km; e = juce::jmax (e, std::abs ((double) v["match"]["curve"][k]["db"] - want)); } return e; };
+                        const auto mp1 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match","path":")" + mixWav.getFullPathName().replace ("\\", "/") + R"("})"));
+                        const auto mc1 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match","centre":true,"path":")" + mixWav.getFullPathName().replace ("\\", "/") + R"("})"));
+                        const double ePlain = errOf (mp1), eCentre = errOf (mc1);
+                        check (eCentre < 2.5 && ePlain > 2.0 * eCentre && mc1["match"]["reference"].toString().contains ("centre"), "Sirenwing Match: with low noise as loud as the voice panned to both sides of the reference, matching its centre is " + juce::String (eCentre, 2) + " dB from the voice's own curve; matching the whole mix is " + juce::String (ePlain, 1) + " dB out");
+                        const auto mr1 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match","ref_start_seconds":0,"ref_end_seconds":5,"take_start_seconds":0,"take_end_seconds":5,"path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})"));
+                        check (errOf (mr1) < 1.5, "Sirenwing Match: the first five seconds of the take against the first five of the reference give the same curve (" + juce::String (errOf (mr1), 2) + " dB out)");
+                    }
                 }
             }
         }

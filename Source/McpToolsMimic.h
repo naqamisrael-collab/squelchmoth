@@ -13,9 +13,13 @@ void registerMimicTools()
          " audition: 'pad' - plays it once.\n"
          " beat: writes a ready-made beat as a MIDI clip on this track - 'style' (Boom Bap, Trap, Trap Half-Time, Drill, Jersey Club, House, Garage 2-Step, Drum And Bass, Reggaeton, Afrobeats, Dancehall, Funk, Rock, "
          "Slow Jam, Lo-Fi, Phonk, Beatbox Showcase; 'list' names them with their tempos), 'bars' (1-64, default 4; every fourth bar is a fill), 'start_bar' (default 1), set_tempo true to set the session to the style's BPM. "
-         "The same style and length always give the same notes; edit them afterwards like any clip.",
-         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["add","get","set","pad","audition","beat","preset","open"]},
-            "params":{"type":"object"},"pad":{"type":["string","integer"]},"tune":{"type":"number"},"decay":{"type":"number"},"level":{"type":"number"},"pan":{"type":"number"},"preset":{"type":"string"},"style":{"type":"string"},"bars":{"type":"integer"},"start_bar":{"type":"number"},"set_tempo":{"type":"boolean"}},"required":["track","action"]})json",
+         "The same style and length always give the same notes; edit them afterwards like any clip.\n"
+         " from_audio: 'path' to a recording of beatboxing (or any one-sound-at-a-time drum part) - finds the hits and writes them as a clip on this track: a hit that is mostly under 150 Hz is a kick, mostly over 5 kHz "
+         "a hat (open if it rings past 150 ms), anything else a snare. start_bar (default 1); quantize (default true) puts each hit on the nearest sixteenth of the session tempo - set the tempo first. "
+         "It hears three kinds of sound, not sixteen, and two at once as one.\n"
+         " step: toggles one hit in the bar - 'pad' (name or note), 'bar' (default 1), 'step' (1-16). Makes a one-bar clip when the bar has none. The face has the same thing as a grid (STEP GRID).",
+         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["add","get","set","pad","audition","beat","from_audio","step","preset","open"]},
+            "params":{"type":"object"},"pad":{"type":["string","integer"]},"tune":{"type":"number"},"decay":{"type":"number"},"level":{"type":"number"},"pan":{"type":"number"},"preset":{"type":"string"},"style":{"type":"string"},"bars":{"type":"integer"},"start_bar":{"type":"number"},"set_tempo":{"type":"boolean"},"path":{"type":"string"},"quantize":{"type":"boolean"},"bar":{"type":"integer"},"step":{"type":"integer"}},"required":["track","action"]})json",
          [this] (const juce::var& a) -> ToolResult
          {
              using P = SqSynth::SqMimicPlugin;
@@ -74,6 +78,23 @@ void registerMimicTools()
                      if (ui.refresh) ui.refresh();
                      return ToolResult::ok (juce::String());
                  }
+                 if (action == "from_audio")
+                 {
+                     if (! has (a, "path")) return ToolResult::error ("from_audio needs 'path': the recording");
+                     juce::String e; int counts[4]; const double startBeat = std::floor ((juce::jmax (1.0, has (a, "start_bar") ? (double) a["start_bar"] : 1.0) - 1.0)) * 4.0;
+                     if (m.writeFromAudio (juce::File (str (a, "path")), startBeat, flag (a, "quantize", true), e, counts) < 0) return ToolResult::error (e);
+                     if (ui.refresh) ui.refresh();
+                     return ToolResult::ok (juce::String());
+                 }
+                 if (action == "step")
+                 {
+                     const int pad = findPad(); if (pad < 0) return ToolResult::error ("step: 'pad' is a name (e.g. 'K Snare') or its note number");
+                     const int step = has (a, "step") ? (int) a["step"] : 0, bar = juce::jmax (1, has (a, "bar") ? (int) a["bar"] : 1);
+                     if (step < 1 || step > 16) return ToolResult::error ("step must be 1-16");
+                     m.lastBeat = juce::String (m.toggleStep (pad, bar - 1, step - 1) ? "put " : "took ") + P::padName (pad) + " at bar " + juce::String (bar) + " step " + juce::String (step);
+                     if (ui.refresh) ui.refresh();
+                     return ToolResult::ok (juce::String());
+                 }
                  if (action == "pad" || action == "audition")
                  {
                      const int pad = findPad(); if (pad < 0) return ToolResult::error ("pad: a name (e.g. 'K Snare') or its note number - see get for the list");
@@ -82,7 +103,7 @@ void registerMimicTools()
                      if (has (a, "level")) setP (P::pp (pad, P::pLevel), num (a, "level")); if (has (a, "pan")) setP (P::pp (pad, P::pPan), num (a, "pan"));
                      return ToolResult::ok (juce::String());
                  }
-                 return ToolResult::error ("Unknown action '" + action + "': add, get, set, pad, audition, beat, preset, open");
+                 return ToolResult::error ("Unknown action '" + action + "': add, get, set, pad, audition, beat, from_audio, step, preset, open");
              });
          });
 }

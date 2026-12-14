@@ -123,6 +123,127 @@ namespace SqSynth
         }
         juce::String lastBeat;
 
+        // ---------------------------------------------------------------- hearing a beat (2.31)
+        struct Heard { double seconds; int pad; float strength; };
+        /** Finds the hits in a recording of ONE mouth (or one drum at a time) and says which each is: a kick (most of its
+            energy under 150 Hz), a hat (most of it over 5 kHz; an open one if it is still ringing after 150 ms) or a snare
+            (everything else). Fixed written rules; two sounds at once are heard as one, hits closer than 110 ms are one
+            hit (so thirty-second rolls are lost), and anything under an eighth of the loudest hit is left out. */
+        static std::vector<Heard> hearBeat (const float* x, int n, double fs)
+        {
+            std::vector<Heard> out; const int N = 1024, hop = 256;
+            if (x == nullptr || n < N * 4 || fs <= 0) return out;
+            juce::dsp::FFT fft (10); std::vector<float> win ((size_t) N), buf ((size_t) N * 2), prev ((size_t) N / 2 + 1, 0.0f), flux;
+            for (int i = 0; i < N; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (2.0f * juce::MathConstants<float>::pi * (float) i / (float) N);
+            for (int p = 0; p + N <= n; p += hop)
+            {
+                for (int i = 0; i < N; ++i) buf[(size_t) i] = x[p + i] * win[(size_t) i];
+                std::fill (buf.begin() + N, buf.end(), 0.0f); fft.performFrequencyOnlyForwardTransform (buf.data());
+                float f = 0; for (int b = 0; b <= N / 2; ++b) { f += juce::jmax (0.0f, buf[(size_t) b] - prev[(size_t) b]); prev[(size_t) b] = buf[(size_t) b]; }
+                flux.push_back (flux.empty() ? 0.0f : f);
+            }
+            if (flux.size() < 8) return out;
+            auto sorted = flux; std::sort (sorted.begin(), sorted.end());
+            const float top = sorted.back(), thr = sorted[sorted.size() / 2] * 3.0f + 0.05f * top;
+            float peakAll = 0; for (int i = 0; i < n; ++i) peakAll = juce::jmax (peakAll, std::abs (x[i]));
+            if (top <= 0 || peakAll < 1.0e-4f) return out;
+            juce::dsp::FFT big (11); const int M = 2048; std::vector<float> wb ((size_t) M), bb ((size_t) M * 2);
+            for (int i = 0; i < M; ++i) wb[(size_t) i] = 0.5f - 0.5f * std::cos (2.0f * juce::MathConstants<float>::pi * (float) i / (float) M);
+            juce::dsp::FFT longFft (13); std::vector<float> lb ((size_t) 8192 * 2);
+            double lastT = -1.0;
+            for (int i = 3; i + 3 < (int) flux.size(); ++i)
+            {
+                if (flux[(size_t) i] < thr) continue;
+                bool isMax = true; for (int k = i - 3; k <= i + 3; ++k) if (flux[(size_t) k] > flux[(size_t) i]) isMax = false;
+                if (! isMax) continue;
+                // the flux peaks when the sound is fullest; the hit began where its level first left the floor
+                const int centre = i * hop + N / 2; float local = 0; for (int k = centre; k < juce::jmin (n, centre + (int) (0.05 * fs)); ++k) local = juce::jmax (local, std::abs (x[k]));
+                int start = centre; const int back = juce::jmax (0, centre - (int) (0.12 * fs));
+                int quiet = 0; for (int k = centre; k >= back; --k) { if (std::abs (x[k]) > 0.12f * local) { start = k; quiet = 0; } else if (++quiet > (int) (0.004 * fs)) break; }
+                const double t = start / fs;
+                if (t - lastT < 0.11) continue;                  // a kick's body follows its click by a tenth of a second: that is one hit, not two
+                if (local < 0.12f * peakAll) continue;           // the flutter in an open hat's tail is not a hit
+                lastT = t;
+                if (start + M > n) continue;
+                for (int k = 0; k < M; ++k) bb[(size_t) k] = x[start + k] * wb[(size_t) k];
+                std::fill (bb.begin() + M, bb.end(), 0.0f); big.performFrequencyOnlyForwardTransform (bb.data());
+                double low = 0, high = 0, all = 1.0e-20;
+                for (int b = 1; b <= M / 2; ++b) { const double hz = b * fs / M, e = (double) bb[(size_t) b] * bb[(size_t) b]; all += e; if (hz > 5000.0) high += e; }
+                // the low end is weighed over 190 ms, because a kick's body arrives after its click
+                { const int L = 8192; double allL = 1.0e-20; for (int k = 0; k < L; ++k) lb[(size_t) k] = start + k < n ? x[start + k] * (0.5f - 0.5f * std::cos (2.0f * juce::MathConstants<float>::pi * (float) k / (float) L)) : 0.0f;
+                  std::fill (lb.begin() + L, lb.end(), 0.0f); longFft.performFrequencyOnlyForwardTransform (lb.data());
+                  for (int b = 1; b <= L / 2; ++b) { const double hz = b * fs / L, e = (double) lb[(size_t) b] * lb[(size_t) b]; allL += e; if (hz < 150.0) low += e; }
+                  low = low / allL * all; }
+                auto rmsAt = [&] (double a, double b2) { double s2 = 0; int c = 0; for (int k = start + (int) (a * fs); k < juce::jmin (n, start + (int) (b2 * fs)); ++k) { s2 += (double) x[k] * x[k]; ++c; } return std::sqrt (s2 / juce::jmax (1, c)); };
+                int pad = 3;                                                             // K Snare
+                if (low / all > 0.3) pad = 0;                                            // Deep Kick
+                else if (high / all > 0.45) pad = rmsAt (0.15, 0.2) > 0.15 * rmsAt (0.0, 0.05) ? 8 : 6;      // Open Hat or Closed Hat
+                out.push_back ({ t, pad, juce::jlimit (0.2f, 1.0f, local / peakAll) });
+            }
+            return out;
+        }
+        /** Hears a recording and writes what it heard as a MIDI clip on this plug-in's track. Returns the notes written,
+            or -1 with `err` set. `counts` (kick, snare, closed hat, open hat) says what it took the hits for. */
+        int writeFromAudio (const juce::File& f, double startBeat, bool quantise, juce::String& err, int counts[4])
+        {
+            for (int k = 0; k < 4; ++k) counts[k] = 0;
+            auto* t = dynamic_cast<te::AudioTrack*> (getOwnerTrack()); if (t == nullptr) { err = "Mimic is not on a track that can hold a MIDI clip"; return -1; }
+            if (! f.existsAsFile()) { err = "No file at \"" + f.getFullPathName() + "\""; return -1; }
+            juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+            if (r == nullptr) { err = "\"" + f.getFileName() + "\" is not audio this program can read"; return -1; }
+            const int n = (int) juce::jmin ((juce::int64) (r->sampleRate * 300.0), (juce::int64) r->lengthInSamples);
+            juce::AudioBuffer<float> b ((int) juce::jmax (1u, r->numChannels), juce::jmax (1, n)); r->read (&b, 0, n, 0, true, true);
+            std::vector<float> mono ((size_t) n); for (int i = 0; i < n; ++i) { double s = 0; for (int c = 0; c < b.getNumChannels(); ++c) s += b.getSample (c, i); mono[(size_t) i] = (float) (s / b.getNumChannels()); }
+            const auto hits = hearBeat (mono.data(), n, r->sampleRate);
+            if (hits.empty()) { err = "No hits found in \"" + f.getFileName() + "\""; return -1; }
+            const double bpmNow = edit.tempoSequence.getBpmAt (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (startBeat)));
+            const double lengthBeats = std::ceil ((n / r->sampleRate) * bpmNow / 60.0 / 4.0) * 4.0;
+            const auto t0 = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (startBeat)), t1 = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (startBeat + lengthBeats));
+            auto clip = t->insertMIDIClip ("Heard from " + f.getFileNameWithoutExtension(), { t0, t1 }, nullptr);
+            if (clip == nullptr) { err = "Could not create the clip"; return -1; }
+            for (auto& h : hits)
+            {
+                double beat = h.seconds * bpmNow / 60.0; if (quantise) beat = std::round (beat * 4.0) / 4.0;
+                if (beat >= lengthBeats) continue;
+                clip->getSequence().addNote (noteForPad (h.pad), te::BeatPosition::fromBeats (beat), te::BeatDuration::fromBeats (0.22), juce::jlimit (1, 127, (int) std::lround (127.0f * h.strength)), 0, &edit.getUndoManager());
+                ++counts[h.pad == 0 ? 0 : h.pad == 3 ? 1 : h.pad == 6 ? 2 : 3];
+            }
+            lastBeat = "heard " + juce::String ((int) hits.size()) + " hits in " + f.getFileName() + ": " + juce::String (counts[0]) + " kicks, " + juce::String (counts[1]) + " snares, " + juce::String (counts[2]) + " closed hats, " + juce::String (counts[3]) + " open hats";
+            return (int) hits.size();
+        }
+
+        // ---------------------------------------------------------------- the step grid (2.31): the bar under the playhead, on this track's own clip
+        static int gridPad (int row)      { static const int p[10] = { 0, 1, 2, 3, 5, 6, 8, 9, 10, 13 }; return p[juce::jlimit (0, 9, row)]; }      // kicks, snares, rim, hats, click, pop, throat bass
+        static constexpr int gridRows = 10;
+        int gridBar() const               { return (int) std::floor (edit.tempoSequence.toBeats (edit.getTransport().getPosition()).inBeats() / 4.0); }
+        te::MidiClip* clipAtBar (int bar, bool create)
+        {
+            auto* t = dynamic_cast<te::AudioTrack*> (getOwnerTrack()); if (t == nullptr) return nullptr;
+            const double b0 = bar * 4.0 + 0.001;
+            for (auto* c : t->getClips()) if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+            { const double s = edit.tempoSequence.toBeats (mc->getPosition().getStart()).inBeats(), e = edit.tempoSequence.toBeats (mc->getPosition().getEnd()).inBeats(); if (b0 >= s && b0 < e) return mc; }
+            if (! create) return nullptr;
+            const auto t0 = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (bar * 4.0)), t1 = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (bar * 4.0 + 4.0));
+            return t->insertMIDIClip ("Mimic steps", { t0, t1 }, nullptr).get();
+        }
+        te::MidiNote* stepNote (te::MidiClip& mc, int pad, int bar, int step) const
+        {
+            const double want = bar * 4.0 + step * 0.25 - edit.tempoSequence.toBeats (mc.getPosition().getStart()).inBeats() + mc.getPosition().getOffset().inSeconds() * 0.0;
+            for (auto* nt : mc.getSequence().getNotes()) if (nt->getNoteNumber() == noteForPad (pad) && nt->getStartBeat().inBeats() > want - 0.03 && nt->getStartBeat().inBeats() < want + 0.09) return nt;      // a swung step sits a little late
+            return nullptr;
+        }
+        bool stepOn (int pad, int bar, int step)   { if (auto* mc = clipAtBar (bar, false)) return stepNote (*mc, pad, bar, step) != nullptr; return false; }
+        /** Puts a hit on a step of the bar, or takes it off. Makes a one-bar clip if the bar has none. */
+        bool toggleStep (int pad, int bar, int step)
+        {
+            auto* mc = clipAtBar (bar, true); if (mc == nullptr) return false;
+            auto* um = &edit.getUndoManager();
+            if (auto* nt = stepNote (*mc, pad, bar, step)) { mc->getSequence().removeNote (*nt, um); return false; }
+            const double at = bar * 4.0 + step * 0.25 - edit.tempoSequence.toBeats (mc->getPosition().getStart()).inBeats();
+            mc->getSequence().addNote (noteForPad (pad), te::BeatPosition::fromBeats (at), te::BeatDuration::fromBeats (pad == 13 ? 0.5 : 0.22), 100, 0, um);
+            return true;
+        }
+
         void noteOn (int note, float vel) override
         {
             const int pad = padForNote (note); if (pad < 0) return;

@@ -232,6 +232,14 @@ int main (int argc, char** argv)
         check (pat ("the cat is on the mat") == "010001/", "small joining words carry no beat: the cat is on the mat -> %s", pat ("the cat is on the mat").c_str());
         check (pat ("hello, world. go") == "10/1/1/" || pat ("hello, world. go") == "01/1/1/", "commas and full stops end phrases: hello, world. go -> %s", pat ("hello, world. go").c_str());
     }
+    // 8f. Spanish by rule, leaned-on words and questions (2.31)
+    {
+        auto pat = [] (const std::string& text) { std::string o; for (auto& s : toSyllables (text)) { o += (char) ('0' + s.stress); if (s.phraseEnd) o += s.question ? '?' : '/'; } return o; };
+        check (syl ("es: hola") == "AO | L AA" && syl ("es: gracias") == "G R AA | S Y AA S" && syl ("es: corazón") == "K AO | R AA | S AO N" && syl ("es: quiero") == "K Y EH | R AO" && syl ("es: lluvia") == "Y UW | B Y AA" && syl ("es: niño") == "N IY N | Y AO",
+               "Spanish by rule: hola %s, gracias %s, corazon %s, quiero %s, lluvia %s, nino %s", syl ("es: hola").c_str(), syl ("es: gracias").c_str(), syl ("es: corazón").c_str(), syl ("es: quiero").c_str(), syl ("es: lluvia").c_str(), syl ("es: niño").c_str());
+        check (pat ("es: hola corazón feliz, la música") == "10001/01100/" || pat ("es: hola corazón feliz, la música") == "100010" "1/0100/", "Spanish stress: hola corazon feliz, la musica -> %s", pat ("es: hola corazón feliz, la música").c_str());
+        check (pat ("i said NO") == "113/" && pat ("the *cat* sat") == "031/" && pat ("is it you? yes.") == "000?1/", "leaned-on words and questions: %s  %s  %s", pat ("i said NO").c_str(), pat ("the *cat* sat").c_str(), pat ("is it you? yes.").c_str());
+    }
     // 8e. the last stage (2.30): untouched under -3 dBFS, never over -0.3 dBFS, no step where it starts
     {
         float worst = 0, top = 0; bool same = true;

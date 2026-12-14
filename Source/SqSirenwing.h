@@ -122,15 +122,18 @@ namespace SirenMatch
     using Bands = std::array<double, numBands>;
 
     /** Average power in each band over the frames within 30 dB of the loud ones (so silence and room do not count). */
-    inline bool ltas (const float* mono, int n, double sr, Bands& outDb)
+    /** `right`, when given, makes this a CENTRE measure (2.31): it averages the product of the two channels at each
+        frequency, so what is the same in both (the middle of the picture, where a lead vocal sits) adds up and what is
+        panned to a side or different in each channel averages away. It is not a vocal separator: a bass and a snare in the middle still count. */
+    inline bool ltas (const float* mono, int n, double sr, Bands& outDb, const float* right = nullptr)
     {
         const int order = 12, N = 1 << order, hop = N / 2;
         if (mono == nullptr || n < N * 4 || sr <= 0) return false;
         juce::dsp::FFT fft (order);
-        std::vector<float> win ((size_t) N), buf ((size_t) N * 2);
+        std::vector<float> win ((size_t) N), buf ((size_t) N * 2), bufR ((size_t) N * 2);
         for (int i = 0; i < N; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (2.0f * juce::MathConstants<float>::pi * (float) i / (float) N);
         std::vector<double> lev;
-        for (int p = 0; p + N <= n; p += hop) { double s2 = 0; for (int i = 0; i < N; ++i) s2 += (double) mono[p + i] * mono[p + i]; lev.push_back (10.0 * std::log10 (s2 / N + 1.0e-14)); }
+        for (int p = 0; p + N <= n; p += hop) { double s2 = 0; for (int i = 0; i < N; ++i) { const double v = right != nullptr ? 0.5 * ((double) mono[p + i] + right[p + i]) : (double) mono[p + i]; s2 += v * v; } lev.push_back (10.0 * std::log10 (s2 / N + 1.0e-14)); }
         auto sorted = lev; std::sort (sorted.begin(), sorted.end());
         const double gate = sorted[(size_t) juce::jmin ((int) sorted.size() - 1, (int) (sorted.size() * 0.9))] - 30.0;
         std::vector<double> acc ((size_t) N / 2 + 1, 0.0); int used = 0;
@@ -140,11 +143,26 @@ namespace SirenMatch
             const int p = (int) f * hop;
             for (int i = 0; i < N; ++i) buf[(size_t) i] = mono[p + i] * win[(size_t) i];
             std::fill (buf.begin() + N, buf.end(), 0.0f);
-            fft.performFrequencyOnlyForwardTransform (buf.data());
-            for (int b = 0; b <= N / 2; ++b) acc[(size_t) b] += (double) buf[(size_t) b] * buf[(size_t) b];
+            if (right == nullptr)
+            {
+                fft.performFrequencyOnlyForwardTransform (buf.data());
+                for (int b = 0; b <= N / 2; ++b) acc[(size_t) b] += (double) buf[(size_t) b] * buf[(size_t) b];
+            }
+            else
+            {
+                for (int i = 0; i < N; ++i) bufR[(size_t) i] = right[p + i] * win[(size_t) i];
+                std::fill (bufR.begin() + N, bufR.end(), 0.0f);
+                fft.performRealOnlyForwardTransform (buf.data(), true); fft.performRealOnlyForwardTransform (bufR.data(), true);
+                for (int b = 0; b <= N / 2; ++b)
+                {
+                    const double lr = buf[(size_t) b * 2], li = buf[(size_t) b * 2 + 1], rr = bufR[(size_t) b * 2], ri = bufR[(size_t) b * 2 + 1];
+                    acc[(size_t) b] += lr * rr + li * ri;        // the cross-spectrum: what is the same in both channels adds up frame after frame, what is not averages away
+                }
+            }
             ++used;
         }
         if (used < 8) return false;
+        if (right != nullptr) for (auto& a : acc) a = juce::jmax (a, 0.0);
         for (int k = 0; k < numBands; ++k)
         {
             const double lo = centreHz (k) * std::pow (2.0, -1.0 / 6.0), hi = centreHz (k) * std::pow (2.0, 1.0 / 6.0);
@@ -208,6 +226,8 @@ namespace SirenMatch
     inline double responseDb (const std::array<juce::IIRCoefficients, numBands>& c, const std::array<bool, numBands>& active, double hz, double sr)
     { double r = 0; for (int j = 0; j < numBands; ++j) if (active[(size_t) j]) r += peakDbAt (c[(size_t) j], hz, sr); return r; }
 }
+
+namespace SirenMatch { struct Range { double refStart = 0, refEnd = 0, takeStart = 0, takeEnd = 0; bool centre = false; }; }
 
 //==============================================================================
 class SqSirenwingPlugin : public SqHiveRackPlugin
@@ -333,15 +353,18 @@ public:
             { const double len = wc->getPosition().getLength().inSeconds(); if (len > longest) { longest = len; file = te::AudioFile (wc->getPlaybackFile()).getFile(); } }
         return file;
     }
-    static bool readFile (const juce::File& f, juce::AudioBuffer<float>& stereo, double& fileSr, double maxSeconds)
+    static bool readFile (const juce::File& f, juce::AudioBuffer<float>& stereo, double& fileSr, double maxSeconds, double startSeconds = 0.0, double endSeconds = 0.0, bool* wasStereo = nullptr)
     {
         juce::AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
         if (r == nullptr || r->sampleRate <= 0) return false;
-        const int n = (int) juce::jmin ((juce::int64) (r->sampleRate * maxSeconds), (juce::int64) r->lengthInSamples);
+        const juce::int64 s0 = juce::jlimit ((juce::int64) 0, (juce::int64) r->lengthInSamples, (juce::int64) (juce::jmax (0.0, startSeconds) * r->sampleRate));
+        juce::int64 avail = (juce::int64) r->lengthInSamples - s0; if (endSeconds > startSeconds) avail = juce::jmin (avail, (juce::int64) ((endSeconds - startSeconds) * r->sampleRate));
+        const int n = (int) juce::jmin ((juce::int64) (r->sampleRate * maxSeconds), avail);
         if (n < 8) return false;
-        stereo.setSize (2, n); r->read (&stereo, 0, n, 0, true, true);
+        stereo.setSize (2, n); r->read (&stereo, 0, n, s0, true, true);
         if (r->numChannels < 2) stereo.copyFrom (1, 0, stereo, 0, 0, n);
+        if (wasStereo != nullptr) *wasStereo = r->numChannels >= 2;
         fileSr = r->sampleRate; return true;
     }
     static std::vector<float> toMono (const juce::AudioBuffer<float>& b)
@@ -368,19 +391,23 @@ public:
         c->baseClassDeinitialise();
         return true;
     }
-    struct MatchReport { juce::String refName, takeName; double refSeconds = 0, takeSeconds = 0; std::array<float, SirenMatch::numBands> curve {}; float biggest = 0; double biggestHz = 0; int held = 0; };
+    /** Which part of each file to compare (seconds; an end of 0 = to the end), and whether to take only the middle of a stereo reference. */
+    using MatchRange = SirenMatch::Range;
+    struct MatchReport { juce::String refName, takeName; bool centreUsed = false; double refSeconds = 0, takeSeconds = 0; std::array<float, SirenMatch::numBands> curve {}; float biggest = 0; double biggestHz = 0; int held = 0; };
     /** Reads the reference, runs this track's take through the chain as it is now, and sets the Match equaliser to the
         difference in tone. Returns an error text or empty. */
-    juce::String matchTo (const juce::File& ref, MatchReport& rep, juce::File take = {})
+    juce::String matchTo (const juce::File& ref, MatchReport& rep, juce::File take = {}, MatchRange range = {})
     {
         if (! ref.existsAsFile()) return "No file at \"" + ref.getFullPathName() + "\"";
         if (take == juce::File()) take = takeFile();
         if (take == juce::File()) return "No audio clip on this track to compare with the reference. Record or import the vocal first.";
-        juce::AudioBuffer<float> rb, tb; double rsr = 0, tsr = 0;
-        if (! readFile (ref, rb, rsr, 180.0)) return "\"" + ref.getFileName() + "\" is not audio this program can read";
-        if (! readFile (take, tb, tsr, 90.0)) return "\"" + take.getFileName() + "\" is not audio this program can read";
+        juce::AudioBuffer<float> rb, tb; double rsr = 0, tsr = 0; bool refStereo = false;
+        if (! readFile (ref, rb, rsr, 180.0, range.refStart, range.refEnd, &refStereo)) return "\"" + ref.getFileName() + "\" is not audio this program can read";
+        if (! readFile (take, tb, tsr, 90.0, range.takeStart, range.takeEnd)) return "\"" + take.getFileName() + "\" is not audio this program can read";
         SirenMatch::Bands R, T;
-        { const auto m = toMono (rb); if (! SirenMatch::ltas (m.data(), (int) m.size(), rsr, R)) return "\"" + ref.getFileName() + "\" is too short or too quiet to take a tone from (it needs a second or more of voice)"; }
+        rep.centreUsed = range.centre && refStereo;
+        if (rep.centreUsed) { if (! SirenMatch::ltas (rb.getReadPointer (0), rb.getNumSamples(), rsr, R, rb.getReadPointer (1))) return "\"" + ref.getFileName() + "\" has too little in the middle of its stereo picture to take a tone from"; }
+        else { const auto m = toMono (rb); if (! SirenMatch::ltas (m.data(), (int) m.size(), rsr, R)) return "\"" + ref.getFileName() + "\" is too short or too quiet to take a tone from (it needs a second or more of voice)"; }
         if (! renderThroughChain (tb, tsr)) return "Could not run the take through the chain";
         { const auto m = toMono (tb); if (! SirenMatch::ltas (m.data(), (int) m.size(), tsr, T)) return "The take is too short or too quiet to compare"; }
         rep.curve = SirenMatch::curve (R, T); rep.refName = ref.getFileName(); rep.takeName = take.getFileName(); rep.refSeconds = rb.getNumSamples() / rsr; rep.takeSeconds = tb.getNumSamples() / tsr;
@@ -392,7 +419,7 @@ public:
             if (std::abs (rep.curve[(size_t) k]) >= SirenMatch::maxDb - 0.01f) ++rep.held;
         }
         pushUndo();
-        matchRef.setValue (ref.getFileName(), getUndoManager());
+        matchRef.setValue (ref.getFileName() + (rep.centreUsed ? "  (its centre)" : ""), getUndoManager());
         matchCurve.setValue (txt.joinIntoString (","), getUndoManager());
         redesignMatch(); changed();
         return {};
