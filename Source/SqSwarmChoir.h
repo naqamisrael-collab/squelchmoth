@@ -177,7 +177,7 @@ namespace SqSynth
         }
         void refreshNoteMap()
         {
-            std::vector<double> starts;
+            struct N { double start, end; int pitch; }; std::vector<N> ns;
             if (auto* at = dynamic_cast<te::AudioTrack*> (getOwnerTrack()))
                 for (auto* c : at->getClips())
                     if (auto* mc = dynamic_cast<te::MidiClip*> (c))
@@ -186,14 +186,37 @@ namespace SqSynth
                         for (auto* n : seq.getNotes())
                         {
                             const auto t = n->getEditStartTime (*mc);
-                            if (t >= range.getStart() && t < range.getEnd()) starts.push_back (edit.tempoSequence.toBeats (t).inBeats());
+                            if (t >= range.getStart() && t < range.getEnd()) { const double b0 = edit.tempoSequence.toBeats (t).inBeats(); ns.push_back ({ b0, b0 + n->getLengthBeats().inBeats(), n->getNoteNumber() }); }
                         }
                     }
-            std::sort (starts.begin(), starts.end());
-            starts.erase (std::unique (starts.begin(), starts.end(), [] (double a, double b) { return std::abs (a - b) < 0.02; }), starts.end());   // a chord (played a little apart, even) is one syllable
-            if (starts == noteStarts) return;
+            std::sort (ns.begin(), ns.end(), [] (const N& a, const N& b) { return a.start < b.start; });
+            // a chord (played a little apart, even) is one syllable; its top note is the tune
+            std::vector<double> starts, ends; std::vector<int> tune;
+            for (auto& n : ns)
+            {
+                if (! starts.empty() && std::abs (n.start - starts.back()) < 0.02) { tune.back() = juce::jmax (tune.back(), n.pitch); ends.back() = juce::jmax (ends.back(), n.end); }
+                else { starts.push_back (n.start); ends.push_back (n.end); tune.push_back (n.pitch); }
+            }
+            // Voice Led (2.37): the whole written line is planned at once, so each chord is chosen for where the tune goes next too
+            const int hm = (int) std::lround (bank[harmony]), hk = juce::jlimit (0, 11, (int) std::lround (bank[harmKey])), hs = juce::jlimit (0, 4, (int) std::lround (bank[harmScale]));
+            const int sig = hm == 10 ? 1 + hk + 12 * hs : 0;
+            if (starts == noteStarts && tune == planTune && sig == planSig) return;
+            std::vector<Led> pl;
+            if (hm == 10 && ! tune.empty())
+            {
+                std::vector<double> gap (tune.size(), 99.0); for (size_t i = 0; i + 1 < tune.size(); ++i) gap[i] = starts[i + 1] - ends[i];
+                leadLine (tune, gap, hk, hs, pl);
+            }
             const juce::SpinLock::ScopedLockType sl (lock);
-            noteStarts.swap (starts);
+            noteStarts.swap (starts); planTune.swap (tune); plan.swap (pl); planSig = sig;
+        }
+        /** For the tests and Claude: the parts planned for the notes in this track's clips ("" when Voice Led is off). */
+        juce::String plannedChords() const
+        {
+            static const char* rn[7] = { "I", "ii", "iii", "IV", "V", "vi", "vii" }; juce::String t;
+            const juce::SpinLock::ScopedLockType sl (lock);
+            for (auto& l : plan) t << (t.isEmpty() ? "" : " ") << (l.alto < 0 ? juce::String ("-") : juce::String (rn[juce::jlimit (0, 6, l.root)]) + (l.inverted ? "6" : ""));
+            return t;
         }
 
         //==========================================================================
@@ -204,60 +227,133 @@ namespace SqSynth
             lastRing = lastBright = -999.0f; masterRate = rate; lyricPos = 0; wasPlaying = false; clock = 0; lastOn = -100000; led = Led(); ledTune = -1; ledAt = -100000;
         }
         // ---- Voice led (2.36): the played note is the tune; alto, tenor and bass are found for it, not copied from it.
-        struct Led { int alto = -1, tenor = -1, bass = -1, root = -1; };      // root: the scale degree (0-6) the chord is built on
+        struct Led { int alto = -1, tenor = -1, bass = -1, root = -1; bool inverted = false; };      // root: the scale degree (0-6) the chord is built on; inverted: the bass sings its third (2.37)
         /** The seven notes of the key as pitch classes from the key note. */
         static const int* scaleOf (int scale)
         {
             static const int all[5][7] = { { 0, 2, 4, 5, 7, 9, 11 }, { 0, 2, 3, 5, 7, 8, 10 }, { 0, 2, 3, 5, 7, 9, 10 }, { 0, 2, 4, 5, 7, 9, 10 }, { 0, 2, 3, 5, 7, 8, 11 } };
             return all[juce::jlimit (0, 4, scale)];
         }
-        /** Three parts under a tune note. The chord is one of the key's own three-note chords that has the tune note in it
-            (so the note is its root, its third or its fifth); of those, the one that costs least: the home, fourth and fifth
-            chords are free, the others cost a little, and every semitone a part has to move from where it was costs too. The
-            alto and tenor take the chord notes nearest to where they were, under the tune and in order; the bass takes the
-            chord's root. A bass that would move in fifths or octaves alongside the tune is charged for it. A note outside
-            the key returns false (the caller falls back to plain parallel parts). `prev` may have -1s: nothing sung yet. */
-        static bool leadVoices (int tune, int prevTune, int key, int scale, const Led& prev, Led& out)
+        static int degreeOf (int note, int key, int scale)   { const int* sc = scaleOf (scale); const int pc = ((note - key) % 12 + 12) % 12; for (int i = 0; i < 7; ++i) if (sc[i] == pc) return i; return -1; }
+        /** Every way of putting three parts under a tune note: the chord is one of the key's own three-note chords with the
+            tune note in it (as root, third or fifth); the alto and tenor are chord notes under the tune, in order, within an
+            octave of the part above; the bass is the chord's root, or its third when nobody above sings the third. Empty
+            when the note is outside the key. */
+        static void waysUnder (int tune, int key, int scale, std::vector<Led>& out)
         {
-            const int* sc = scaleOf (scale); const int pc = ((tune - key) % 12 + 12) % 12;
-            int deg = -1; for (int i = 0; i < 7; ++i) if (sc[i] == pc) deg = i;
-            if (deg < 0) return false;
-            static const float chordCost[7] = { 0.0f, 2.0f, 3.5f, 0.0f, 0.0f, 1.5f, 5.0f };      // I ii iii IV V vi vii
-            const int pa = prev.alto >= 0 ? prev.alto : tune - 4, pt = prev.tenor >= 0 ? prev.tenor : tune - 9, pb = prev.bass >= 0 ? prev.bass : juce::jlimit (36, 52, tune - 24);
-            float best = 1e9f; bool found = false;
-            for (int which = 0; which < 3; ++which)                       // the tune note as root, third, fifth
+            out.clear(); const int deg = degreeOf (tune, key, scale); if (deg < 0) return;
+            const int* sc = scaleOf (scale); const int tunePc = ((tune % 12) + 12) % 12;
+            for (int which = 0; which < 3; ++which)
             {
                 const int r = ((deg - 2 * which) % 7 + 7) % 7;
                 const int tones[3] = { (key + sc[r]) % 12, (key + sc[(r + 2) % 7]) % 12, (key + sc[(r + 4) % 7]) % 12 };
+                auto isTone = [&] (int pc) { return pc == tones[0] || pc == tones[1] || pc == tones[2]; };
                 for (int a = tune - 1; a >= tune - 12; --a)
                 {
-                    const int apc = ((a % 12) + 12) % 12; if (apc != tones[0] && apc != tones[1] && apc != tones[2]) continue;
+                    const int apc = ((a % 12) + 12) % 12; if (! isTone (apc)) continue;
                     for (int t = a - 1; t >= a - 12; --t)
                     {
-                        const int tpc = ((t % 12) + 12) % 12; if (tpc != tones[0] && tpc != tones[1] && tpc != tones[2]) continue;
-                        // the bass: the root, in the octave nearest to where the bass was, under the tenor and not below a low C
-                        int b = -1; float bd = 1e9f;
-                        for (int c = 28; c <= 60; ++c) if (c % 12 == tones[0] && c < t - 2 && std::abs (c - pb) < bd) { bd = (float) std::abs (c - pb); b = c; }
-                        if (b < 0) continue;
-                        float cost = chordCost[r] + 0.45f * (float) (std::abs (a - pa) + std::abs (t - pt)) + 0.12f * bd;
-                        const int tunePc = ((tune % 12) + 12) % 12;
-                        const bool hasThird = tunePc == tones[1] || apc == tones[1] || tpc == tones[1]; if (! hasThird) cost += 6.0f;         // a chord without its third is hollow
-                        if (apc == tpc) cost += 1.5f;                                                                                         // two inner parts on one note wastes a part
-                        if (apc == tones[1] && tpc == tones[1]) cost += 2.0f;
-                        if (r == prev.root && prevTune >= 0 && tune != prevTune) cost += 0.6f;                                                // the tune moved: let the chord move too, a little
-                        if (prevTune >= 0 && prev.bass >= 0)
+                        const int tpc = ((t % 12) + 12) % 12; if (! isTone (tpc)) continue;
+                        const bool thirdAbove = tunePc == tones[1] || apc == tones[1] || tpc == tones[1];
+                        for (int inv = 0; inv < 2; ++inv)
                         {
-                            const int i0 = ((prevTune - prev.bass) % 12 + 12) % 12, i1 = ((tune - b) % 12 + 12) % 12;
-                            const bool together = (tune - prevTune) * (b - prev.bass) > 0;
-                            if (together && i0 == i1 && (i1 == 0 || i1 == 7)) cost += 4.0f;                                                   // fifths or octaves moving side by side
+                            if (inv == 1 && thirdAbove) continue;
+                            for (int c = 28; c <= 60; ++c)
+                                if (c % 12 == tones[inv] && c < t - 2 && c > t - 26) { Led l; l.alto = a; l.tenor = t; l.bass = c; l.root = r; l.inverted = inv == 1; out.push_back (l); }
                         }
-                        if (cost < best - 1.0e-4f) { best = cost; out.alto = a; out.tenor = t; out.bass = b; out.root = r; found = true; }
                     }
                 }
             }
-            return found;
         }
-        Led led; int ledTune = -1; juce::int64 ledAt = -100000;
+        /** What one way costs on its own. `phraseEnd`: nothing follows for a beat or more, so this is where the line comes to rest. */
+        static float wayCost (int tune, int key, int scale, const Led& w, bool phraseEnd)
+        {
+            static const float chordCost[7] = { 0.0f, 1.3f, 3.0f, 0.0f, 0.0f, 1.0f, 4.5f };      // I ii iii IV V vi vii: home, fourth and fifth are free
+            const int* sc = scaleOf (scale); const int third = (key + sc[(w.root + 2) % 7]) % 12, deg = degreeOf (tune, key, scale);
+            auto pcOf = [] (int n) { return ((n % 12) + 12) % 12; };
+            float c = chordCost[w.root];
+            if (w.inverted) c += 1.4f;                                                                              // a chord on its third is weaker than one on its root
+            if (! w.inverted && pcOf (tune) != third && pcOf (w.alto) != third && pcOf (w.tenor) != third) c += 6.0f;     // no third anywhere: hollow
+            if (pcOf (w.alto) == pcOf (w.tenor)) c += 1.5f;                                                         // two inner parts on one note wastes a part
+            if (w.tenor - w.bass > 19) c += 0.6f;                                                                   // a hole between the bass and the tenor
+            if (w.bass < 36) c += 0.5f;                                                                             // under the low C the bass singers thin out
+            if (deg == 0 && w.root == 0) c -= 1.0f;                                                                 // the key note in the tune wants the home chord
+            if (phraseEnd)
+            {
+                // where the line comes to rest: home on its root if the tune allows it, the fifth chord if not; anything else is unfinished
+                if (w.root == 0 && ! w.inverted) c -= 4.0f; else if (w.root == 4 && ! w.inverted) c -= 1.0f; else c += 2.5f;
+            }
+            return c;
+        }
+        /** What it costs to go from one way to the next: how far the alto, tenor and bass move, fifths or octaves moving side
+            by side between any two of the four parts, and how the two chords follow each other. */
+        static float stepCost (int tuneA, const Led& a, int tuneB, const Led& b)
+        {
+            float c = 0.45f * (float) (std::abs (b.alto - a.alto) + std::abs (b.tenor - a.tenor)) + 0.12f * (float) std::abs (b.bass - a.bass);
+            if (std::abs (b.bass - a.bass) > 7) c += 0.8f;                                                           // a bass leap of more than a fifth
+            const int was[4] = { tuneA, a.alto, a.tenor, a.bass }, is[4] = { tuneB, b.alto, b.tenor, b.bass };
+            for (int x = 0; x < 4; ++x) for (int y = x + 1; y < 4; ++y)
+            {
+                const int i0 = ((was[x] - was[y]) % 12 + 12) % 12, i1 = ((is[x] - is[y]) % 12 + 12) % 12;
+                if ((is[x] - was[x]) * (is[y] - was[y]) > 0 && i0 == i1 && (i1 == 0 || i1 == 7)) c += (x == 0 && y == 3) ? 4.0f : 3.0f;
+            }
+            // how chords follow: fifth-to-home and second-to-fifth are the strong moves; fifth-to-fourth and fifth-to-second pull backwards
+            static const float follow[7][7] = { /* from I */ { 0.3f, 0, 0, 0, 0, 0, 0 }, /* ii */ { 1.0f, 0.3f, 1.0f, 1.0f, -0.7f, 1.0f, 0.3f }, /* iii */ { 0.5f, 0.5f, 0.3f, 0, 0.5f, -0.3f, 0.5f },
+                                                /* IV */ { -0.2f, 0, 0.5f, 0.3f, -0.3f, 0.5f, 0.3f }, /* V */ { -1.0f, 0.8f, 0.8f, 0.8f, 0.3f, -0.2f, 0.8f }, /* vi */ { 0.5f, -0.3f, 0.5f, -0.3f, 0, 0.3f, 0.5f }, /* vii */ { -0.5f, 1, 1, 1, 0.5f, 1, 0.3f } };
+            if (tuneA != tuneB || a.root != b.root) c += follow[a.root][b.root];
+            return c;
+        }
+        /** Note by note, for playing live: the cheapest way under this note given the one before. `prev` may be unset (-1s).
+            Returns false for a note outside the key. */
+        static bool leadVoices (int tune, int prevTune, int key, int scale, const Led& prev, Led& out)
+        {
+            std::vector<Led> ways; waysUnder (tune, key, scale, ways); if (ways.empty()) return false;
+            Led from = prev; const bool fresh = prev.alto < 0 || prevTune < 0;
+            if (fresh) { from.alto = tune - 4; from.tenor = tune - 9; from.bass = juce::jlimit (36, 52, tune - 24); from.root = 0; }
+            float best = 1e9f;
+            for (auto& w : ways)
+            {
+                float c = wayCost (tune, key, scale, w, false);
+                c += fresh ? 0.45f * (float) (std::abs (w.alto - from.alto) + std::abs (w.tenor - from.tenor)) + 0.12f * (float) std::abs (w.bass - from.bass) : stepCost (prevTune, from, tune, w);
+                if (c < best - 1.0e-4f) { best = c; out = w; }
+            }
+            return true;
+        }
+        /** A whole line at once, for notes that are written in a clip: the cheapest path through every note's ways, so a chord
+            is chosen for where the tune is going as well as where it has been. `gapAfter[i]` is the silence in beats after
+            note i (a beat or more ends a phrase; so does the last note). Notes outside the key get alto = -1. */
+        static void leadLine (const std::vector<int>& tune, const std::vector<double>& gapAfter, int key, int scale, std::vector<Led>& out)
+        {
+            const size_t n = tune.size(); out.assign (n, Led());
+            size_t i = 0;
+            while (i < n)
+            {
+                // a run of notes in the key, up to and including a phrase end
+                if (degreeOf (tune[i], key, scale) < 0) { ++i; continue; }
+                size_t j = i; while (j + 1 < n && degreeOf (tune[j + 1], key, scale) >= 0 && gapAfter[j] < 1.0) ++j;
+                std::vector<std::vector<Led>> ways (j - i + 1); std::vector<std::vector<float>> cost (j - i + 1); std::vector<std::vector<int>> back (j - i + 1);
+                for (size_t k = i; k <= j; ++k)
+                {
+                    auto& w = ways[k - i]; waysUnder (tune[k], key, scale, w); cost[k - i].assign (w.size(), 1e9f); back[k - i].assign (w.size(), -1);
+                    const bool end = k == j && (k + 1 >= n || gapAfter[k] >= 1.0);
+                    for (size_t q = 0; q < w.size(); ++q)
+                    {
+                        const float own = wayCost (tune[k], key, scale, w[q], end);
+                        if (k == i) { cost[0][q] = own + 0.2f * (float) std::abs (w[q].alto - (tune[k] - 4)) + 0.2f * (float) std::abs (w[q].tenor - (tune[k] - 9)); continue; }
+                        const auto& pw = ways[k - i - 1];
+                        for (size_t pq = 0; pq < pw.size(); ++pq)
+                        {
+                            const float c = cost[k - i - 1][pq] + own + stepCost (tune[k - 1], pw[pq], tune[k], w[q]);
+                            if (c < cost[k - i][q]) { cost[k - i][q] = c; back[k - i][q] = (int) pq; }
+                        }
+                    }
+                }
+                int at = 0; { float best = 1e9f; auto& last = cost[j - i]; for (size_t q = 0; q < last.size(); ++q) if (last[q] < best) { best = last[q]; at = (int) q; } }
+                for (size_t k = j + 1; k-- > i;) { if (at < 0 || ways[k - i].empty()) break; out[k] = ways[k - i][(size_t) at]; at = back[k - i][(size_t) at]; }
+                i = j + 1;
+            }
+        }
+        Led led; int ledTune = -1; juce::int64 ledAt = -100000; std::vector<int> planTune; std::vector<Led> plan; int planSig = 0;
         void noteOn (int note, float vel) override
         {
             held.removeAllInstancesOf (note); held.add (note);
@@ -286,8 +382,19 @@ namespace SqSynth
             {
                 // voice led: after two seconds of silence the parts start afresh
                 if (clock - ledAt > (juce::int64) (2.0 * sr)) { led = Led(); ledTune = -1; }
-                Led now;
-                if (leadVoices (note, ledTune, hk, hs, led, now)) { extra[0] = now.alto; extra[1] = now.tenor; extra[2] = now.bass; ne = 3; led = now; ledTune = note; }
+                Led now; bool planned = false;
+                {
+                    // a note that is written in a clip takes its place in the plan made for the whole line
+                    const juce::SpinLock::ScopedTryLockType sl (lock);
+                    if (sl.isLocked() && transportPlaying && ! noteStarts.empty() && plan.size() == noteStarts.size())
+                    {
+                        const double nowB = chunkBeat() + (double) eventOffsetInChunk / sr * bpm / 60.0;
+                        const auto it = std::upper_bound (noteStarts.begin(), noteStarts.end(), nowB + 0.03);
+                        if (it != noteStarts.begin() && std::abs (*(it - 1) - nowB) < 0.06)
+                        { const size_t k = (size_t) (it - noteStarts.begin()) - 1; if (planTune[k] == note && plan[k].alto >= 0) { now = plan[k]; planned = true; } }
+                    }
+                }
+                if (planned || leadVoices (note, ledTune, hk, hs, led, now)) { extra[0] = now.alto; extra[1] = now.tenor; extra[2] = now.bass; ne = 3; led = now; ledTune = note; }
                 else ne = harmonyNotes (9, note, hk, hs, extra);          // a note outside the key: plain parts under it, and the led parts stay where they were
                 ledAt = clock;
             }
