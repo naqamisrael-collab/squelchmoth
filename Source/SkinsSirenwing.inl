@@ -65,12 +65,18 @@
                 m.addItem (1, "Match the whole song to a reference...");
                 m.addItem (2, haveLoop ? "Match only the looped bars (" + juce::String (barOf (lr.getStart())) + " to " + juce::String (barOf (lr.getEnd())) + ") to a reference..." : juce::String ("Match only the looped bars (set a loop range first)"), haveLoop && (int) sw->sections().size() < SirenMatch::maxSections);
                 m.addSeparator();
-                m.addItem (3, "Remove the match", sw->hasMatch());
+                {
+                    // 2.38: one section at a time
+                    const auto secs = sw->sections();
+                    for (int i = 0; i < (int) secs.size(); ++i) m.addItem (10 + i, "Remove section " + juce::String (i + 1) + " (bars " + juce::String (barOf (te::TimePosition::fromSeconds (secs[(size_t) i].start))) + " to " + juce::String (barOf (te::TimePosition::fromSeconds (secs[(size_t) i].end))) + ")");
+                }
+                m.addItem (3, sw->sections().empty() ? "Remove the match" : "Remove the whole match", sw->hasMatch());
                 juce::Component::SafePointer<SirenwingViz> safe (this); const double s0 = lr.getStart().inSeconds(), s1 = lr.getEnd().inSeconds();
                 m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (btns[3].toNearestInt())), [safe, s0, s1] (int pick)
                 {
                     if (safe == nullptr || safe->sw == nullptr || pick == 0) return;
                     if (pick == 3) { safe->sw->clearMatch(); safe->note = "Match removed"; safe->repaint(); return; }
+                    if (pick >= 10) { safe->note = safe->sw->removeSection (pick - 9) ? "Section " + juce::String (pick - 9) + " removed" : juce::String ("That section is no longer there"); safe->repaint(); return; }
                     auto fc = std::make_shared<juce::FileChooser> ("Choose the reference vocal (an isolated vocal works best)", juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
                     fc->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe, fc, pick, s0, s1] (const juce::FileChooser& ch)
                     {

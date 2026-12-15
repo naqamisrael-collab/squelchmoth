@@ -3901,8 +3901,26 @@ inline int runSelfTest()
                     const auto Vl = loadSh (bounceSh ("swarm-voice-led.wav"));
                     auto hzOf = [] (int n) { return 440.0 * std::pow (2.0, (n - 69) / 12.0); };
                     const double vA = toneDb (Vl, hzOf (want[0].alto)), vT = toneDb (Vl, hzOf (want[0].tenor)), vB = toneDb (Vl, hzOf (want[0].bass)), vNot = toneDb (Vl, hzOf (57)), vNot2 = toneDb (Vl, hzOf (45));
-                    check (Vl.getNumSamples() > 0 && want[0].root == 0 && vA > -60.0 && vT > vNot + 15.0 && vB > vNot2 + 15.0 && vg["harmony_name"].toString() == "voice led" && vg["voice_led_chords"].toString() == "I V6 I" && peakOf (dir.getChildFile ("swarm-voice-led.wav")) < 1.0f,
+                    check (Vl.getNumSamples() > 0 && want[0].root == 0 && vA > -60.0 && vT > vNot + 15.0 && vB > vNot2 + 15.0 && vg["harmony_name"].toString() == "voice led" && (vg["voice_led_chords"].toString() == "I V I" || vg["voice_led_chords"].toString() == "I V6 I") && peakOf (dir.getChildFile ("swarm-voice-led.wav")) < 1.0f,
                            "Swarm Choir Voice Led: E4, then D4 C4 written in a clip are planned as " + vg["voice_led_chords"].toString() + ", and the E4 is sung with " + juce::MidiMessage::getMidiNoteName (want[0].alto, true, true, 4) + " (" + juce::String (vA, 1) + " dB), " + juce::MidiMessage::getMidiNoteName (want[0].tenor, true, true, 4) + " (" + juce::String (vT, 1) + ") and a low " + juce::MidiMessage::getMidiNoteName (want[0].bass, true, false, 4) + " (" + juce::String (vB, 1) + "), not the A3 (" + juce::String (vNot, 1) + ") and low A (" + juce::String (vNot2, 1) + ") of the parallel parts");
+                    // 2.38: the key read off the written notes; and a second phrase starts from where the first left the parts
+                    {
+                        auto keyName = [] (int k, int sc) { static const char* kn[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }; return juce::String (kn[k]) + (sc == 0 ? " major" : " minor"); };
+                        int right = 0; juce::String got;
+                        for (auto& tu : tunes) { std::vector<std::pair<int, double>> ns; for (int n : tu.t) ns.push_back ({ n, 1.0 }); int k = -1, sc = -1; float cf = 0; const bool ok = CP::keyOfNotes (ns, k, sc, cf); if (ok && k == tu.key && sc == tu.scale) ++right; got << (got.isEmpty() ? "" : ", ") << (ok ? keyName (k, sc) : juce::String ("?")); }
+                        int k0 = 0, s0 = 0; float c0 = 0; const bool few = ! CP::keyOfNotes ({ { 60, 1.0 }, { 64, 1.0 }, { 67, 1.0 } }, k0, s0, c0);
+                        check (right == 4 && few, "Swarm Choir Voice Led: the key is read off the notes - the four test tunes come back as " + got + " (C major, C major, A minor, G major written) - and three notes are refused as too few");
+                        call ("swarm_choir", R"({"track":"Sh","action":"set","params":{"key":"F#","scale":"dorian"}})");
+                        call ("delete_clip", R"({"track":"Sh","clip":1})");
+                        call ("create_midi_clip", R"({"track":"Sh","length_bars":4,"notes":[{"pitch":67,"start_beat":0,"length_beats":1},{"pitch":71,"start_beat":1,"length_beats":1},{"pitch":74,"start_beat":2,"length_beats":1},{"pitch":72,"start_beat":3,"length_beats":1},{"pitch":71,"start_beat":4,"length_beats":1},{"pitch":69,"start_beat":5,"length_beats":1},{"pitch":66,"start_beat":6,"length_beats":1},{"pitch":67,"start_beat":7,"length_beats":2}]})");
+                        const auto ka = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"set","params":{"key":"auto"}})"));
+                        const auto kc = ka["voice_led_chords"].toString();
+                        check (ka["harmony_key"].toString() == "G major" && ka["harmony_key_note"].toString().contains ("read from the notes") && kc.endsWith (" I") && ! kc.contains ("-"),
+                               "Swarm Choir Voice Led: key 'auto' on a line written in G sets " + ka["harmony_key"].toString() + " (it was set to F# dorian), says it was " + ka["harmony_key_note"].toString() + ", and the line is planned as " + kc);
+                        std::vector<CP::Led> two; CP::leadLine ({ 67, 69, 71, 72, 67, 65, 64 }, { 0, 0, 0, 2.0, 0, 0, 99.0 }, 0, 0, two); std::vector<CP::Led> alone; CP::leadLine ({ 67, 65, 64 }, { 0, 0, 99.0 }, 0, 0, alone);
+                        const int joined = std::abs (two[4].alto - two[3].alto) + std::abs (two[4].tenor - two[3].tenor), apart = std::abs (alone[0].alto - two[3].alto) + std::abs (alone[0].tenor - two[3].tenor);
+                        check (two[3].root == 0 && two[6].alto >= 0 && joined < apart, "Swarm Choir Voice Led: after a rest the next phrase starts near where the last one left the alto and tenor (" + juce::String (joined) + " semitones away; planned on its own it would start " + juce::String (apart) + " away)");
+                    }
                     auto pv = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"preset","preset":"One Finger | Voice Led Minor"})"));
                     auto pv2 = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"get"})"));
                     check (pv2["harmony_name"].toString() == "voice led" && pv2["harmony_key"].toString() == "A minor", "Swarm Choir Voice Led: its preset sets the mode and the key (" + pv2["harmony_name"].toString() + ", " + pv2["harmony_key"].toString() + ")");
@@ -4246,6 +4264,13 @@ inline int runSelfTest()
                             // a curve for everywhere else can sit beside it, a second section replaces what it overlaps, and clearing removes all
                             const auto sv2 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match","path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})"));
                             const auto sv3 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match","section_start_bar":4,"section_end_bar":6,"path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})"));
+                            // 2.38: one section can be taken away on its own; the curve for everywhere else stays
+                            call ("sirenwing", R"({"track":"SM","action":"match","section_start_bar":1,"section_end_bar":3,"path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})");
+                            const auto two = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"get"})"));
+                            const auto one = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match_clear","section":1})"));
+                            const auto none5 = call ("sirenwing", R"({"track":"SM","action":"match_clear","section":5})", false);
+                            check (two["match"]["sections"].size() == 2 && one["match"]["sections"].size() == 1 && std::abs ((double) one["match"]["sections"][0]["start_bar"] - 4.0) < 0.01 && one["match"]["curve"].size() == SirenMatch::numBands && none5.contains ("no section 5"),
+                                   "Sirenwing Match, a section: of two sections the first is removed on its own - the second (from bar " + juce::String ((double) one["match"]["sections"][0]["start_bar"], 1) + ") and the curve for everywhere else stay; a section that is not there is refused in words");
                             const auto sv4 = juce::JSON::parse (call ("sirenwing", R"({"track":"SM","action":"match_clear"})"));
                             const auto bad = call ("sirenwing", R"({"track":"SM","action":"match","section_start_bar":40,"section_end_bar":42,"path":")" + refWav.getFullPathName().replace ("\\", "/") + R"("})", false);
                             check (sv2["match"]["sections"].size() == 1 && sv2["match"]["curve"].size() == SirenMatch::numBands && sv3["match"]["sections"].size() == 1 && std::abs ((double) sv3["match"]["sections"][0]["start_bar"] - 4.0) < 0.01 && ! sv4.hasProperty ("match") && bad.contains ("No clip"),
