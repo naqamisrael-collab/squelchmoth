@@ -3846,55 +3846,63 @@ inline int runSelfTest()
                 auto gh = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"preset","preset":"One Finger | Four Part Minor"})"));
                 auto gh2 = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"get"})"));
                 check (gh2["harmony_name"].toString() == "four parts" && gh2["harmony_key"].toString() == "A minor", "Swarm Choir Harmony: a One Finger preset sets the mode and the key (" + gh2["harmony_name"].toString() + ", " + gh2["harmony_key"].toString() + ")");
-                // 2.36: Voice Led. The played note is the tune; the other three parts are found for it.
+                // 2.36 / 2.37: Voice Led. The played note is the tune; the other three parts are found for it - note by note when
+                // played live, the whole line at once when it is written in a clip.
                 {
                     using CP = SqSynth::SqSwarmChoirPlugin;
                     struct Tune { const char* name; int key, scale; std::vector<int> t; };
                     const std::vector<Tune> tunes = { { "a scale up and down in C", 0, 0, { 60, 62, 64, 65, 67, 69, 71, 72, 71, 69, 67, 65, 64, 62, 60 } }, { "a stepwise tune in C", 0, 0, { 64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 64, 62, 62 } },
                                                       { "a tune in A minor", 9, 1, { 69, 71, 72, 71, 69, 67, 69, 64, 69, 72, 76, 74, 72, 71, 69 } }, { "a leaping tune in G", 7, 0, { 67, 71, 74, 79, 78, 76, 74, 72, 71, 69, 67, 74, 71, 67 } } };
-                    int notes = 0, bad = 0, side = 0, ledMove = 0, parMove = 0, leapLed = 0, leapPar = 0, kinds = 0; bool seen[7] = {};
+                    auto sideBySide = [] (int ta, const CP::Led& a, int tb, const CP::Led& b)
+                    { const int was[4] = { ta, a.alto, a.tenor, a.bass }, is[4] = { tb, b.alto, b.tenor, b.bass }; int k = 0;
+                      for (int x = 0; x < 4; ++x) for (int y = x + 1; y < 4; ++y) { const int i0 = ((was[x] - was[y]) % 12 + 12) % 12, i1 = ((is[x] - is[y]) % 12 + 12) % 12; if ((is[x] - was[x]) * (is[y] - was[y]) > 0 && i0 == i1 && (i1 == 0 || i1 == 7)) ++k; } return k; };
+                    int notes = 0, bad[2] = {}, side[2] = {}, move[2] = {}, parMove = 0, inv[2] = {}, homeEnds = 0, tonicEnds = 0, worse = 0; bool seen[7] = {}; int kinds = 0; juce::String ends;
                     for (auto& tu : tunes)
                     {
-                        CP::Led prev; int pt = -1, pa9 = -1, pt9 = -1; const int* sc = CP::scaleOf (tu.scale);
-                        auto inKey = [&] (int n) { const int pc = ((n - tu.key) % 12 + 12) % 12; for (int i = 0; i < 7; ++i) if (sc[i] == pc) return true; return false; };
-                        for (int n : tu.t)
+                        const int* sc = CP::scaleOf (tu.scale);
+                        auto inKey = [&] (int n) { return CP::degreeOf (n, tu.key, tu.scale) >= 0; };
+                        std::vector<CP::Led> live (tu.t.size()), planned; { CP::Led prev; int pt = -1; for (size_t i = 0; i < tu.t.size(); ++i) { if (! CP::leadVoices (tu.t[i], pt, tu.key, tu.scale, prev, live[i])) ++bad[0]; prev = live[i]; pt = tu.t[i]; } }
+                        CP::leadLine (tu.t, std::vector<double> (tu.t.size(), 0.0), tu.key, tu.scale, planned);
+                        int mv[2] = {}, pm = 0;
+                        for (int which = 0; which < 2; ++which)
                         {
-                            CP::Led now; ++notes;
-                            if (! CP::leadVoices (n, pt, tu.key, tu.scale, prev, now)) { ++bad; continue; }
-                            const int r = now.root, tones[3] = { (tu.key + sc[r]) % 12, (tu.key + sc[(r + 2) % 7]) % 12, (tu.key + sc[(r + 4) % 7]) % 12 };
-                            auto isTone = [&] (int x) { const int pc = ((x % 12) + 12) % 12; return pc == tones[0] || pc == tones[1] || pc == tones[2]; };
-                            auto isThird = [&] (int x) { return ((x % 12) + 12) % 12 == tones[1]; };
-                            // every part a note of the key and of one chord of the key; the tune in that chord; the third sung by somebody; the bass on the root; the parts in order
-                            if (! (inKey (now.alto) && inKey (now.tenor) && inKey (now.bass) && isTone (n) && isTone (now.alto) && isTone (now.tenor) && now.bass % 12 == tones[0]
-                                   && (isThird (n) || isThird (now.alto) || isThird (now.tenor)) && now.bass < now.tenor && now.tenor < now.alto && now.alto < n)) ++bad;
-                            seen[r] = true;
-                            const int a9 = CP::diatonic (n, -2, tu.key, tu.scale), t9 = CP::diatonic (n, -4, tu.key, tu.scale);
-                            if (pt >= 0)
+                            auto& L = which == 0 ? live : planned;
+                            for (size_t i = 0; i < L.size(); ++i)
                             {
-                                const int i0 = ((pt - prev.bass) % 12 + 12) % 12, i1 = ((n - now.bass) % 12 + 12) % 12;
-                                if ((n - pt) * (now.bass - prev.bass) > 0 && i0 == i1 && (i1 == 0 || i1 == 7)) ++side;
-                                const int lm = std::abs (now.alto - prev.alto) + std::abs (now.tenor - prev.tenor), pm = std::abs (a9 - pa9) + std::abs (t9 - pt9);
-                                ledMove += lm; parMove += pm; if (&tu == &tunes[2] || &tu == &tunes[3]) { leapLed += lm; leapPar += pm; }
+                                const auto& now = L[i]; const int n = tu.t[i], r = juce::jlimit (0, 6, now.root), tones[3] = { (tu.key + sc[r]) % 12, (tu.key + sc[(r + 2) % 7]) % 12, (tu.key + sc[(r + 4) % 7]) % 12 };
+                                auto isTone = [&] (int x) { const int pc = ((x % 12) + 12) % 12; return pc == tones[0] || pc == tones[1] || pc == tones[2]; };
+                                auto isThird = [&] (int x) { return ((x % 12) + 12) % 12 == tones[1]; };
+                                // every part a note of the key and of one chord of the key; the tune in that chord; the third sung by somebody; the bass on the root or the third; the parts in order
+                                if (! (now.alto >= 0 && inKey (now.alto) && inKey (now.tenor) && inKey (now.bass) && isTone (n) && isTone (now.alto) && isTone (now.tenor) && now.bass % 12 == tones[now.inverted ? 1 : 0]
+                                       && (isThird (n) || isThird (now.alto) || isThird (now.tenor) || isThird (now.bass)) && now.bass < now.tenor && now.tenor < now.alto && now.alto < n)) ++bad[which];
+                                if (which == 1) { seen[r] = true; ++notes; } if (now.inverted) ++inv[which];
+                                if (i > 0) { side[which] += sideBySide (tu.t[i - 1], L[i - 1], n, now); mv[which] += std::abs (now.alto - L[i - 1].alto) + std::abs (now.tenor - L[i - 1].tenor); }
                             }
-                            prev = now; pt = n; pa9 = a9; pt9 = t9;
                         }
+                        for (size_t i = 1; i < tu.t.size(); ++i) pm += std::abs (CP::diatonic (tu.t[i], -2, tu.key, tu.scale) - CP::diatonic (tu.t[i - 1], -2, tu.key, tu.scale)) + std::abs (CP::diatonic (tu.t[i], -4, tu.key, tu.scale) - CP::diatonic (tu.t[i - 1], -4, tu.key, tu.scale));
+                        move[0] += mv[0]; move[1] += mv[1]; parMove += pm; if (mv[1] >= pm) ++worse;
+                        const bool onTonicChord = CP::degreeOf (tu.t.back(), tu.key, tu.scale) % 2 == 0 && CP::degreeOf (tu.t.back(), tu.key, tu.scale) <= 4;
+                        if (onTonicChord) { ++tonicEnds; if (planned.back().root == 0 && ! planned.back().inverted) ++homeEnds; }
+                        static const char* rn[7] = { "I", "ii", "iii", "IV", "V", "vi", "vii" }; ends << (ends.isEmpty() ? "" : ", ") << rn[juce::jlimit (0, 6, planned[planned.size() - 2].root)] << " " << rn[juce::jlimit (0, 6, planned.back().root)];
                     }
                     for (bool b : seen) kinds += b ? 1 : 0;
                     CP::Led none, off; const bool outside = ! CP::leadVoices (61, -1, 0, 0, none, off);
-                    check (bad == 0 && side == 0 && kinds >= 3 && outside,
-                           "Swarm Choir Voice Led: over four tunes (" + juce::String (notes) + " notes) every chord is a three-note chord of the key with the tune in it, somebody sings its third, the bass is on its root, the parts never cross, and the bass never moves in fifths or octaves beside the tune (" + juce::String (kinds) + " different chords used; a note outside the key is handed back)");
-                    check (leapLed * 3 < leapPar * 2, "Swarm Choir Voice Led: on the two tunes that leap, the alto and tenor move " + juce::String (leapLed) + " semitones in all where parallel parts move " + juce::String (leapPar) + " (all four tunes: " + juce::String (ledMove) + " against " + juce::String (parMove) + ")");
-                    // and it sings: one E4 in C major brings C4, G3 and a low C; the plain four parts would bring C4, A3 and a low A
-                    CP::Led want; CP::leadVoices (64, -1, 0, 0, none, want);
+                    check (bad[0] == 0 && bad[1] == 0 && kinds >= 4 && outside,
+                           "Swarm Choir Voice Led: over four tunes (" + juce::String (notes) + " notes), live and planned, every chord is a three-note chord of the key with the tune in it, somebody sings its third, the bass is on its root or its third, and the parts never cross (" + juce::String (kinds) + " different chords used, " + juce::String (inv[1]) + " on their third; a note outside the key is handed back)");
+                    check (side[1] == 0 && side[0] <= 2, "Swarm Choir Voice Led: no two of the four parts move in fifths or octaves side by side in a planned line (0 of " + juce::String (notes - 4) + " steps; note by note, live: " + juce::String (side[0]) + ")");
+                    check (worse == 0 && move[1] * 4 < parMove * 3 && move[1] <= move[0], "Swarm Choir Voice Led: the alto and tenor move " + juce::String (move[1]) + " semitones over the four planned lines, " + juce::String (move[0]) + " note by note, " + juce::String (parMove) + " as parallel parts - and less than parallel parts on every one of the four");
+                    check (tonicEnds >= 3 && homeEnds == tonicEnds, "Swarm Choir Voice Led: a planned line that can end on the home chord does, on its root (" + juce::String (homeEnds) + " of " + juce::String (tonicEnds) + "; the last two chords of the four: " + ends + ")");
+                    // in the app: a written line is planned and reported, and what is sung is what was planned
                     call ("swarm_choir", R"({"track":"Sh","action":"set","params":{"singers":1,"tuneSpread":0,"tightness":0,"vibDepth":0,"drift":0,"scoop":0,"room":0,"spread":0,"harmony":"voice led","key":"C","scale":"major"}})");
                     call ("delete_clip", R"({"track":"Sh","clip":1})");
-                    call ("create_midi_clip", R"({"track":"Sh","length_bars":1,"notes":[{"pitch":64,"start_beat":0,"length_beats":3}]})");
+                    call ("create_midi_clip", R"({"track":"Sh","length_bars":2,"notes":[{"pitch":64,"start_beat":0,"length_beats":3},{"pitch":62,"start_beat":4,"length_beats":1},{"pitch":60,"start_beat":5,"length_beats":2}]})");
+                    auto vg = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"get"})"));
+                    std::vector<CP::Led> want; CP::leadLine ({ 64, 62, 60 }, { 1.0, 0.0, 99.0 }, 0, 0, want);
                     const auto Vl = loadSh (bounceSh ("swarm-voice-led.wav"));
                     auto hzOf = [] (int n) { return 440.0 * std::pow (2.0, (n - 69) / 12.0); };
-                    const double vA = toneDb (Vl, hzOf (want.alto)), vT = toneDb (Vl, hzOf (want.tenor)), vB = toneDb (Vl, hzOf (want.bass)), vNot = toneDb (Vl, hzOf (57)), vNot2 = toneDb (Vl, hzOf (45));
-                    auto vg = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"get"})"));
-                    check (Vl.getNumSamples() > 0 && want.alto == 60 && want.tenor == 55 && vA > -60.0 && vT > vNot + 15.0 && vB > vNot2 + 15.0 && vg["harmony_name"].toString() == "voice led" && peakOf (dir.getChildFile ("swarm-voice-led.wav")) < 1.0f,
-                           "Swarm Choir Voice Led: one E4 in C major is sung with C4 (" + juce::String (vA, 1) + " dB), G3 (" + juce::String (vT, 1) + ") and a low C (" + juce::String (vB, 1) + "), not the A3 (" + juce::String (vNot, 1) + ") and low A (" + juce::String (vNot2, 1) + ") of the parallel parts");
+                    const double vA = toneDb (Vl, hzOf (want[0].alto)), vT = toneDb (Vl, hzOf (want[0].tenor)), vB = toneDb (Vl, hzOf (want[0].bass)), vNot = toneDb (Vl, hzOf (57)), vNot2 = toneDb (Vl, hzOf (45));
+                    check (Vl.getNumSamples() > 0 && want[0].root == 0 && vA > -60.0 && vT > vNot + 15.0 && vB > vNot2 + 15.0 && vg["harmony_name"].toString() == "voice led" && vg["voice_led_chords"].toString() == "I V6 I" && peakOf (dir.getChildFile ("swarm-voice-led.wav")) < 1.0f,
+                           "Swarm Choir Voice Led: E4, then D4 C4 written in a clip are planned as " + vg["voice_led_chords"].toString() + ", and the E4 is sung with " + juce::MidiMessage::getMidiNoteName (want[0].alto, true, true, 4) + " (" + juce::String (vA, 1) + " dB), " + juce::MidiMessage::getMidiNoteName (want[0].tenor, true, true, 4) + " (" + juce::String (vT, 1) + ") and a low " + juce::MidiMessage::getMidiNoteName (want[0].bass, true, false, 4) + " (" + juce::String (vB, 1) + "), not the A3 (" + juce::String (vNot, 1) + ") and low A (" + juce::String (vNot2, 1) + ") of the parallel parts");
                     auto pv = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"preset","preset":"One Finger | Voice Led Minor"})"));
                     auto pv2 = juce::JSON::parse (call ("swarm_choir", R"({"track":"Sh","action":"get"})"));
                     check (pv2["harmony_name"].toString() == "voice led" && pv2["harmony_key"].toString() == "A minor", "Swarm Choir Voice Led: its preset sets the mode and the key (" + pv2["harmony_name"].toString() + ", " + pv2["harmony_key"].toString() + ")");
