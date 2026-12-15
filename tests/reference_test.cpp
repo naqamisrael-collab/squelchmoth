@@ -200,22 +200,23 @@ static int transcribeOnly (const char* path, const char* outp)
     std::printf ("     === A2M %s ===\n", juce::File (path).getFileName().toRawUTF8());
     auto r = SqRef::analyse (L.data(), R.data(), n, rd->sampleRate);
     std::printf ("     --- %.1f BPM, %d bars, %d sub notes, %.2f hat onsets a beat, %.0f %% of the gaps between sixteenths hold a hat\n", r.bpm, (int) r.drums.size(), (int) r.sub.size(), (double) r.hatDensity, 100.0 * r.hatsBetween);
+    std::printf ("     swing: %.3f  eighth %.3f  lead %.1f ms  pairs %d\n", r.swing, r.swingEighth, r.hitLead * 1000.0, r.swingPairs);
     if (outp != nullptr)
     {
         juce::String ev;
         for (size_t b = 0; b < r.drums.size() && b + 1 < r.bars.size(); ++b)
         {
             const double st = (r.bars[b + 1] - r.bars[b]) / 16.0;
-            for (auto& x : r.drums[b].hatExtra) ev << "hat\t" << juce::String (r.bars[b] + x[0] * st, 4) << "\t0\t1\n";
+            for (auto& x : r.drums[b].hatExtra) ev << "hat\t" << juce::String (r.bars[b] + x[0] * st + r.hitLead, 4) << "\t0\t1\n";
             for (int i = 0; i < 16; ++i)
             {
-                const double t = r.bars[b] + i * st;
+                const double t = r.bars[b] + i * st + (std::getenv ("SQ_NO_SWING") != nullptr ? 0.0 : SqRef::swingShift (r, i, st));      // (SQ_NO_SWING: the transcript without the swing, to measure what writing it buys)
                 if (r.drums[b].kick[(size_t) i] > 0)  ev << "kick\t" << juce::String (t, 4) << "\t0\t0\n";
                 if (r.drums[b].snare[(size_t) i] > 0) ev << "snare\t" << juce::String (t, 4) << "\t0\t0\n";
                 if (r.drums[b].hat[(size_t) i] > 0)   ev << "hat\t" << juce::String (t, 4) << "\t0\t0\n";
             }
         }
-        for (auto& sn : r.sub) ev << "sub\t" << juce::String (sn.startSec, 4) << "\t" << juce::String (sn.lengthSec, 4) << "\t" << juce::String (sn.midi, 1) << "\n";
+        for (auto& sn : r.sub) ev << "sub\t" << juce::String (sn.startSec + (std::getenv ("SQ_NO_SWING") != nullptr ? 0.0 : r.hitLead), 4) << "\t" << juce::String (sn.lengthSec, 4) << "\t" << juce::String (sn.midi, 1) << "\n";
         juce::File (outp).replaceWithText (ev);
     }
     return 0;
@@ -264,6 +265,7 @@ int main()
         check (sOk >= sTot * 9 / 10, "snare on 2 and 4 (" + juce::String (sOk) + "/" + juce::String (sTot) + "; e.g. " + SqRef::typicalRow (r.drums, 8 - firstBar, 16 - firstBar, 1) + ")");
         int rolls = 0; for (auto& d : r.drums) rolls += d.hatRolls;
         check (rolls >= 4, "1/32 hat rolls found (" + juce::String (rolls) + " beats with rolls; 6 written)");
+        { const double st = r.bars.size() > 1 ? (r.bars[1] - r.bars[0]) / 16.0 : 0.0; check (std::abs (SqRef::swingShift (r, 1, st) - SqRef::swingShift (r, 0, st)) < 1.0e-9 && r.swing < 0.535, "a straight beat is written straight (swing read " + juce::String (r.swing * 100, 1) + " %, under the 53.5 % at which it is written)"); }
         // 2.39: the roll's in-between hits are written as notes - on the half of a step, in the last beat of the bars that roll
         {
             int extras = 0, inRollBeat = 0, onHalf = 0, barsWith = 0;
@@ -292,6 +294,11 @@ int main()
         auto r = SqRef::analyse (s.L.data(), s.R.data(), (int) s.L.size(), s.sr);
         check (std::abs (r.bpm - 92.0) < 0.5, "tempo 92 BPM within 0.5 (" + juce::String (r.bpm, 2) + ")");
         check (std::abs (r.swing - 0.62) < 0.05, "swing 62 % measured (" + juce::String (r.swing * 100, 1) + " %)");
+        // 2.40: and written - an off-beat sixteenth is put as late as it was played, an on-beat one where the hit starts
+        {
+            const double st = r.bars.size() > 1 ? (r.bars[1] - r.bars[0]) / 16.0 : 0.0, late = SqRef::swingShift (r, 1, st) - SqRef::swingShift (r, 0, st), want = (0.62 - 0.5) * 2.0 * st;
+            check (st > 0 && std::abs (late - want) < 0.006 && std::abs (r.hitLead) < 0.02, "swing is written: the off-beat sixteenths go " + juce::String (late * 1000.0, 1) + " ms late (played " + juce::String (want * 1000.0, 1) + "), measured from " + juce::String (r.swingPairs) + " pairs of hats; the grid is moved " + juce::String (r.hitLead * 1000.0, 1) + " ms to where the hits start");
+        }
         int falseRolls = 0; for (auto& d : r.drums) falseRolls += d.hatRolls;
         check (falseRolls == 0, "swung straight 16th hats are not read as rolls (" + juce::String (falseRolls) + ")");
         { int extras = 0; for (auto& d : r.drums) extras += (int) d.hatExtra.size(); check (extras == 0, "and no hat is written between their steps (" + juce::String (extras) + ")"); }
@@ -508,6 +515,7 @@ int main()
                 std::printf ("\n");
                 int perK[16] = {}; for (auto& d : r.drums) for (int i = 0; i < 16; ++i) if (d.kick[(size_t) i] > 0) ++perK[i];
                 std::printf ("     sub notes: %d  (glides %d)\n", (int) r.sub.size(), r.subGlides);
+                std::printf ("     swing: %.3f  eighth %.3f  lead %.1f ms  pairs %d\n", r.swing, r.swingEighth, r.hitLead * 1000.0, r.swingPairs);
                 // SQ_A2M_OUT=<file>: the transcript as events in seconds, to be scored note by note against the
                 // notes a render was actually built from (the .notes.tsv the self-test keeps beside it).
                 if (auto* outp = std::getenv ("SQ_A2M_OUT"))
@@ -516,16 +524,16 @@ int main()
                     for (size_t b = 0; b < r.drums.size() && b + 1 < r.bars.size(); ++b)
                     {
                         const double st = (r.bars[b + 1] - r.bars[b]) / 16.0;
-                        for (auto& x : r.drums[b].hatExtra) ev << "hat\t" << juce::String (r.bars[b] + x[0] * st, 4) << "\t0\t1\n";
+                        for (auto& x : r.drums[b].hatExtra) ev << "hat\t" << juce::String (r.bars[b] + x[0] * st + r.hitLead, 4) << "\t0\t1\n";
                         for (int i = 0; i < 16; ++i)
                         {
-                            const double t = r.bars[b] + i * st;
+                            const double t = r.bars[b] + i * st + (std::getenv ("SQ_NO_SWING") != nullptr ? 0.0 : SqRef::swingShift (r, i, st));      // (SQ_NO_SWING: the transcript without the swing, to measure what writing it buys)
                             if (r.drums[b].kick[(size_t) i] > 0)  ev << "kick\t" << juce::String (t, 4) << "\t0\t0\n";
                             if (r.drums[b].snare[(size_t) i] > 0) ev << "snare\t" << juce::String (t, 4) << "\t0\t0\n";
                             if (r.drums[b].hat[(size_t) i] > 0)   ev << "hat\t" << juce::String (t, 4) << "\t0\t0\n";
                         }
                     }
-                    for (auto& n : r.sub) ev << "sub\t" << juce::String (n.startSec, 4) << "\t" << juce::String (n.lengthSec, 4) << "\t" << juce::String (n.midi, 1) << "\n";
+                    for (auto& n : r.sub) ev << "sub\t" << juce::String (n.startSec + (std::getenv ("SQ_NO_SWING") != nullptr ? 0.0 : r.hitLead), 4) << "\t" << juce::String (n.lengthSec, 4) << "\t" << juce::String (n.midi, 1) << "\n";
                     juce::File (outp).replaceWithText (ev);
                 }
                 std::printf ("     kick hits per step: ");

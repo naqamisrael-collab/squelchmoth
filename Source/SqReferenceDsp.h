@@ -54,6 +54,9 @@ namespace SqRef
         std::array<float, 3> widthBands {}; // side/mid energy ratio: < 150 Hz, 150 Hz - 2 kHz, > 2 kHz
         float pumpDb = 0;                   // gain swing at the beat period in the 300 Hz - 3 kHz band (sidechain feel)
         float hatDensity = 0;               // hat hits per beat (average)
+        double swingEighth = 0.5;           // the same as swing, for the eighth after each beat: a song read at twice its tempo swings there (2.40)
+        double hitLead = 0;                 // seconds from a grid line to where the hits on it start (negative: the hits come first); added to everything written (2.40)
+        int swingPairs = 0;                 // how many on-beat / off-beat hat pairs the swing was measured from (2.40)
         float hatsBetween = 0;              // share of the gaps BETWEEN sixteenth steps that hold a hat-like hit (see transcribeDrums)
     };
 
@@ -1174,6 +1177,53 @@ namespace SqRef
             }
             r.hatsBetween = gaps > 0 ? (float) filled / (float) gaps : 0.0f;
         }
+        // ---- swing, measured from the hats themselves (2.40) ------------------------------------------------------------
+        // The measure above looks for the off-beat's place on the 93 ms flux curve. Scored against ten renders written
+        // with swing it read 50-51 % for 55-58 % written, and 46-48 % for straight ones: no use on a mix. What does
+        // work is the hats' own timing on the fine curve: where an on-beat step and the off-beat step after it both
+        // hold a hat, how far through the pair the second hat's peak sits. Both peaks are found the same way, so
+        // whatever delay the curve has cancels. The middle value over the song, when there are enough pairs.
+        {
+            const int n = (int) f.eH.size(); std::vector<float> ratios, ratios8, leads;
+            if (n > 0)
+                for (size_t b = 0; b + 1 < r.bars.size() && b < r.drums.size(); ++b)
+                {
+                    const double step = (r.bars[b + 1] - r.bars[b]) / 16.0; if (step < 0.05) continue;
+                    auto peakAt = [&] (double t0, double t1) { const int i0 = juce::jlimit (0, n - 1, (int) (t0 * fr)), i1 = juce::jlimit (i0, n - 1, (int) (t1 * fr)); int at = i0; float m = 0; for (int q = i0; q <= i1; ++q) if (f.eH[(size_t) q] > m) { m = f.eH[(size_t) q]; at = q; } return at / fr; };
+                    for (int i = 0; i + 1 < 16; i += 2)
+                    {
+                        if (r.drums[b].hat[(size_t) i] <= 0 || r.drums[b].hat[(size_t) i + 1] <= 0) continue;
+                        const double t0 = r.bars[b] + i * step, p0 = peakAt (t0 - 0.25 * step, t0 + 0.25 * step), p1 = peakAt (t0 + 0.75 * step, t0 + 1.6 * step);
+                        ratios.push_back ((float) ((p1 - p0) / (2.0 * step)));
+                    }
+                    // the same question one level up: a song read at twice its tempo (a slow one, usually) has its swung
+                    // sixteenths on this grid's eighths, so it is the eighth after each beat that sits late
+                    for (int i = 0; i + 2 < 16; i += 4)
+                    {
+                        if (r.drums[b].hat[(size_t) i] <= 0 || r.drums[b].hat[(size_t) i + 2] <= 0) continue;
+                        const double t0 = r.bars[b] + i * step, p0 = peakAt (t0 - 0.25 * step, t0 + 0.25 * step), p1 = peakAt (t0 + 1.6 * step, t0 + 3.2 * step);
+                        ratios8.push_back ((float) ((p1 - p0) / (4.0 * step)));
+                    }
+                    // ...and where the hits are against the grid lines (2.40). Scored against the notes, every transcript sat
+                    // 9 to 19 ms late, the same amount on every step of a record: the grid follows where the energy peaks
+                    // and a note starts before its peak. Where a hat starts is measured - the moment its band passes a
+                    // quarter of the peak on the way up - against the line of the step it was heard on.
+                    for (int i = 0; i < 16; i += 2)
+                    {
+                        if (r.drums[b].hat[(size_t) i] <= 0) continue;
+                        const double t0 = r.bars[b] + i * step; const int ip = juce::jlimit (0, n - 1, (int) (peakAt (t0 - 0.25 * step, t0 + 0.25 * step) * fr));
+                        const float pk = f.eH[(size_t) ip]; int q = ip; const int lo = juce::jmax (0, ip - (int) (0.040 * fr));
+                        while (q > lo && f.eH[(size_t) q] > 0.25f * pk) --q;
+                        if (q > lo) leads.push_back ((float) ((q + 1) / fr - t0));
+                    }
+                }
+            r.swingPairs = (int) ratios.size();
+            if (leads.size() >= 24) { std::nth_element (leads.begin(), leads.begin() + (long) leads.size() / 2, leads.end()); r.hitLead = juce::jlimit (-0.03, 0.01, (double) leads[leads.size() / 2]); }
+            r.swingEighth = 0.5;
+            if (ratios8.size() >= 24) { std::nth_element (ratios8.begin(), ratios8.begin() + (long) ratios8.size() / 2, ratios8.end()); r.swingEighth = juce::jlimit (0.4, 0.8, (double) ratios8[ratios8.size() / 2]); }
+            if (ratios.size() >= 24) { std::nth_element (ratios.begin(), ratios.begin() + (long) ratios.size() / 2, ratios.end()); r.swing = juce::jlimit (0.4, 0.8, (double) ratios[ratios.size() / 2]); }
+            else r.swing = 0.5;      // too few pairs to say: straight. (The older reading is not kept as a fall-back: it was the one that read mixes wrong.)
+        }
         // ---- hats between the steps (2.39) -----------------------------------------------------------------------
         // The transcript was written on sixteenths, so a roll's in-between hits were never in it. A hit between two
         // steps - half-way (a thirty-second) or at a third and two thirds (a triplet) - is written when it is a new
@@ -1246,6 +1296,16 @@ namespace SqRef
 
     //==========================================================================
     /** The sub / 808 line: autocorrelation pitch on a 25-110 Hz band, every 23 ms; notes, glides, octave jumps. */
+    /** How much later than its grid line an off-beat sixteenth (steps 1, 3, 5 ...) is written, in seconds (2.40). Nothing
+        under 53.5 %: straight songs measure 48-52 %, and a transcript should not wobble for that. */
+    inline double swingShift (const Result& r, int stepInBar, double stepSeconds)
+    {
+        double late = 0;
+        if (r.swing >= 0.535) { if (stepInBar % 2 == 1) late = (r.swing - 0.5) * 2.0 * stepSeconds; }
+        else if (r.swingEighth >= 0.535 && stepInBar % 4 == 2) late = (r.swingEighth - 0.5) * 4.0 * stepSeconds;      // only where the sixteenths are straight
+        return r.hitLead + late;
+    }
+
     inline void trackSub (const std::vector<float>& mono, Result& r)
     {
         r.sub.clear(); r.subGlides = r.subOctaveJumps = 0;
