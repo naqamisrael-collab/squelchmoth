@@ -40,10 +40,10 @@ void registerNotesTools()
                  for (size_t b = 0; b < r.drums.size() && b + 1 < r.bars.size(); ++b)
                  {
                      const double step = (r.bars[b + 1] - r.bars[b]) / 16.0;
-                     for (auto& x : r.drums[b].hatExtra) { ns.add (note (42, (r.bars[b] + x[0] * step) * bps, 0.1, juce::roundToInt (40 + 70 * x[1]))); ++hats; ++hatsBetween; }      // a roll's thirty-seconds and triplets
+                     for (auto& x : r.drums[b].hatExtra) { ns.add (note (42, (r.bars[b] + x[0] * step + r.hitLead) * bps, 0.1, juce::roundToInt (40 + 70 * x[1]))); ++hats; ++hatsBetween; }      // a roll's thirty-seconds and triplets
                      for (int i = 0; i < 16; ++i)
                      {
-                         const double t = (r.bars[b] + i * step) * bps; const auto& d = r.drums[b];
+                         const double t = (r.bars[b] + i * step + SqRef::swingShift (r, i, step)) * bps; const auto& d = r.drums[b];      // (2.40: off-beat sixteenths are written as late as they were played)
                          if (d.kick[(size_t) i] > 0)  { ns.add (note (36, t, 0.25, juce::roundToInt (60 + 67 * d.kick[(size_t) i]))); ++kicks; }
                          if (d.snare[(size_t) i] > 0) { ns.add (note (38, t, 0.25, juce::roundToInt (60 + 67 * d.snare[(size_t) i]))); ++snares; }
                          if (d.hat[(size_t) i] > 0)   { ns.add (note (42, t, 0.2, juce::roundToInt (50 + 70 * d.hat[(size_t) i]))); ++hats; }
@@ -73,7 +73,7 @@ void registerNotesTools()
                      const auto& n = sub[i];
                      double len = n.lengthSec;
                      if (i + 1 < sub.size() && sub[i + 1].glide) len = sub[i + 1].startSec - n.startSec + 0.06;    // overlap into a glide
-                     ns.add (note ((int) std::lround (n.midi), n.startSec * bps, len * bps, 108)); ++bassNotes;
+                     ns.add (note ((int) std::lround (n.midi), juce::jmax (0.0, n.startSec + r.hitLead) * bps, len * bps, 108)); ++bassNotes;      // (2.40: a bass note starts with its kick, which is written where it starts, not where it peaks)
                  }
                  if (ns.isEmpty()) made.add ("no bass / 808 notes found");
                  else
@@ -85,6 +85,6 @@ void registerNotesTools()
              }
              if (ui.refresh) ui.refresh();
              return ToolResult::ok ("Audio to MIDI from " + job->label + " (" + juce::String (r.bpm, 1) + " BPM, " + r.keyName + "): " + made.joinIntoString ("; ")
-                                    + ". Hits are placed on the detected 16th grid; a hat roll's in-between hits (thirty-seconds and triplets) are written where they are heard clearly, which is about two in five of them. Swing is not written yet. Mute the audio to hear the MIDI alone.");
+                                    + ". Hits are placed on the detected 16th grid; a hat roll's in-between hits (thirty-seconds and triplets) are written where they are heard clearly, which is about two in five of them. Off-beat sixteenths are written late by the swing that was measured, when it is 53.5 % or more. Mute the audio to hear the MIDI alone.");
          });
 }
