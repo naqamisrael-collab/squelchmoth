@@ -23,12 +23,12 @@ void registerSirenwingTools()
          "reference is a full mix; a bass and a snare in the middle still count, so an isolated vocal is still better. "
          "A curve FOR PART OF THE SONG: give section_start_bar and section_end_bar (the bar it stops before) and the curve is kept for those bars only - the take is measured over those bars, and the "
          "equaliser fades to that curve over an eighth of a second as the song reaches them and back as it leaves. Up to 8 sections; a new one replaces what it overlaps; the curve made without a section "
-         "is the one for everywhere else (flat if there is none). Give ref_start_seconds / ref_end_seconds with it to pick the same part of the reference.\n"
+         "is the one for everywhere else (flat if there is none). Give ref_start_seconds / ref_end_seconds with it to pick the same part of the reference. match_clear with section:N (1 = the earliest) takes away that one section's curve and leaves the rest.\n"
          " set: input, output (dB), mix (%), match_amount (0-100 % of the curve).",
          R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["add","get","styles","style","preset","listen","fit","match","match_clear","stage","key","set","undo","open"]},
             "style":{"type":"string"},"preset":{"type":"string"},"bank":{"type":"string"},"path":{"type":"string"},"stage":{"type":["string","integer"]},"on":{"type":"boolean"},"plugin":{"type":"string"},
             "params":{"type":"object"},"open":{"type":"boolean"},"root":{"type":["string","integer"]},"scale":{"type":"string"},"detect":{"type":"boolean"},"session":{"type":"boolean"},
-            "input":{"type":"number"},"output":{"type":"number"},"mix":{"type":"number"},"match_amount":{"type":"number"},"ref_start_seconds":{"type":"number"},"section_start_bar":{"type":"number"},"section_end_bar":{"type":"number"},"ref_end_seconds":{"type":"number"},"take_start_seconds":{"type":"number"},"take_end_seconds":{"type":"number"},"centre":{"type":"boolean"}},"required":["action"]})json",
+            "input":{"type":"number"},"output":{"type":"number"},"mix":{"type":"number"},"match_amount":{"type":"number"},"ref_start_seconds":{"type":"number"},"section_start_bar":{"type":"number"},"section":{"type":"integer"},"section_end_bar":{"type":"number"},"ref_end_seconds":{"type":"number"},"take_start_seconds":{"type":"number"},"take_end_seconds":{"type":"number"},"centre":{"type":"boolean"}},"required":["action"]})json",
          [this] (const juce::var& a) -> ToolResult
          {
              using P = SqSirenwingPlugin;
@@ -134,7 +134,11 @@ void registerSirenwingTools()
                      if (auto e = w.matchTo (juce::File (str (a, "path")), rep, {}, mr); e.isNotEmpty()) return ToolResult::error (e);
                      return ToolResult::ok ({});
                  }
-                 if (action == "match_clear") { w.clearMatch(); return ToolResult::ok ({}); }
+                 if (action == "match_clear")
+                 {
+                     if (has (a, "section")) { const int n = (int) a["section"]; if (! w.removeSection (n)) return ToolResult::error ("There is no section " + juce::String (n) + " (there " + ((int) w.sections().size() == 1 ? juce::String ("is 1 section") : "are " + juce::String ((int) w.sections().size()) + " sections") + "; they are numbered from the earliest)"); return ToolResult::ok ({}); }
+                     w.clearMatch(); return ToolResult::ok ({});
+                 }
                  if (action == "undo") { if (! w.undoLast()) return ToolResult::error ("Nothing to bring back"); return ToolResult::ok ({}); }
                  if (action == "set")
                  {

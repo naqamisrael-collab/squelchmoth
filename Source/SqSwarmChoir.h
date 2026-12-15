@@ -210,6 +210,32 @@ namespace SqSynth
             const juce::SpinLock::ScopedLockType sl (lock);
             noteStarts.swap (starts); planTune.swap (tune); plan.swap (pl); planSig = sig;
         }
+        /** The key a set of notes is most likely in (2.38): how long each of the twelve notes sounds, held against the
+            well-known profiles of a major and a minor key in all twelve places. `confidence` is how far the best fit stands
+            above the second best (0 = a coin toss). False when there is too little to tell (fewer than five notes or four
+            different ones). scale: 0 major, 1 minor. */
+        static bool keyOfNotes (const std::vector<std::pair<int, double>>& notesAndLengths, int& key, int& scale, float& confidence)
+        {
+            static const double maj[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 }, mnr[12] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
+            double h[12] = {}; int kinds = 0; for (auto& n : notesAndLengths) h[((n.first % 12) + 12) % 12] += juce::jmax (0.05, n.second);
+            for (double v : h) if (v > 0) ++kinds;
+            if (notesAndLengths.size() < 5 || kinds < 4) return false;
+            auto corr = [&] (const double* prof, int k) { double mh = 0, mp = 0; for (int i = 0; i < 12; ++i) { mh += h[i]; mp += prof[i]; } mh /= 12; mp /= 12; double a = 0, b = 0, c = 0; for (int i = 0; i < 12; ++i) { const double x = h[(i + k) % 12] - mh, y = prof[i] - mp; a += x * y; b += x * x; c += y * y; } return a / std::sqrt (b * c + 1e-12); };
+            double best = -2, second = -2;
+            for (int k = 0; k < 12; ++k) for (int m = 0; m < 2; ++m) { const double r = corr (m == 0 ? maj : mnr, k); if (r > best) { second = best; best = r; key = k; scale = m; } else if (r > second) second = r; }
+            confidence = (float) (best - second);
+            return true;
+        }
+        /** The key of what is written in this track's clips. Message thread. */
+        bool keyOfClips (int& key, int& scale, float& confidence) const
+        {
+            std::vector<std::pair<int, double>> ns;
+            if (auto* at = dynamic_cast<te::AudioTrack*> (const_cast<SqSwarmChoirPlugin*> (this)->getOwnerTrack()))
+                for (auto* c : at->getClips())
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                        for (auto* n : mc->getSequence().getNotes()) ns.push_back ({ n->getNoteNumber(), n->getLengthBeats().inBeats() });
+            return keyOfNotes (ns, key, scale, confidence);
+        }
         /** For the tests and Claude: the parts planned for the notes in this track's clips ("" when Voice Led is off). */
         juce::String plannedChords() const
         {
@@ -325,7 +351,7 @@ namespace SqSynth
         static void leadLine (const std::vector<int>& tune, const std::vector<double>& gapAfter, int key, int scale, std::vector<Led>& out)
         {
             const size_t n = tune.size(); out.assign (n, Led());
-            size_t i = 0;
+            size_t i = 0; Led carry; bool haveCarry = false;      // where the phrase before left the parts (2.38)
             while (i < n)
             {
                 // a run of notes in the key, up to and including a phrase end
@@ -339,7 +365,13 @@ namespace SqSynth
                     for (size_t q = 0; q < w.size(); ++q)
                     {
                         const float own = wayCost (tune[k], key, scale, w[q], end);
-                        if (k == i) { cost[0][q] = own + 0.2f * (float) std::abs (w[q].alto - (tune[k] - 4)) + 0.2f * (float) std::abs (w[q].tenor - (tune[k] - 9)); continue; }
+                        if (k == i)
+                        {
+                            // a new phrase starts near where the last one left the singers (a rest loosens this, it does not cancel it); the very first starts close under the tune
+                            cost[0][q] = own + (haveCarry ? 0.25f * (float) (std::abs (w[q].alto - carry.alto) + std::abs (w[q].tenor - carry.tenor)) + 0.06f * (float) std::abs (w[q].bass - carry.bass)
+                                                          : 0.2f * (float) std::abs (w[q].alto - (tune[k] - 4)) + 0.2f * (float) std::abs (w[q].tenor - (tune[k] - 9)));
+                            continue;
+                        }
                         const auto& pw = ways[k - i - 1];
                         for (size_t pq = 0; pq < pw.size(); ++pq)
                         {
@@ -350,9 +382,11 @@ namespace SqSynth
                 }
                 int at = 0; { float best = 1e9f; auto& last = cost[j - i]; for (size_t q = 0; q < last.size(); ++q) if (last[q] < best) { best = last[q]; at = (int) q; } }
                 for (size_t k = j + 1; k-- > i;) { if (at < 0 || ways[k - i].empty()) break; out[k] = ways[k - i][(size_t) at]; at = back[k - i][(size_t) at]; }
+                if (out[j].alto >= 0) { carry = out[j]; haveCarry = true; }
                 i = j + 1;
             }
         }
+        juce::String keyNote;      // how the key was arrived at, when it was read off the clips (for 'get'; message thread)
         Led led; int ledTune = -1; juce::int64 ledAt = -100000; std::vector<int> planTune; std::vector<Led> plan; int planSig = 0;
         void noteOn (int note, float vel) override
         {

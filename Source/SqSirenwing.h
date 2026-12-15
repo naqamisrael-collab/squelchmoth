@@ -362,6 +362,12 @@ public:
         for (auto& sc : v) { juce::StringArray g; for (float x : sc.gains) g.add (juce::String (x, 2)); all.add (juce::String (sc.start, 3) + "|" + juce::String (sc.end, 3) + "|" + sc.ref.replaceCharacters ("|;", "  ") + "|" + g.joinIntoString (",")); }
         matchSections.setValue (all.joinIntoString (";"), getUndoManager());
     }
+    /** Takes one section's curve away (1 = the earliest); the others and the curve for everywhere else stay (2.38). */
+    bool removeSection (int oneBased)
+    {
+        auto v = sections(); if (oneBased < 1 || oneBased > (int) v.size()) return false;
+        pushUndo(); v.erase (v.begin() + (oneBased - 1)); writeSections (v); redesignMatch(); changed(); return true;
+    }
     /** Which curve is in force at a time on the song's line: 0 = the one for everywhere else, 1.. = a section. */
     int sectionAt (double seconds) const { const auto v = sections(); for (int i = 0; i < (int) v.size(); ++i) if (seconds >= v[(size_t) i].start && seconds < v[(size_t) i].end) return i + 1; return 0; }
     /** Where a time on the song's line falls in the take's file, or -1 when no clip of this track is there. */
