@@ -27,7 +27,9 @@ namespace SqRef
     static const char* noteNames[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
 
     //==========================================================================
-    struct DrumBar { std::array<float, 16> kick {}, snare {}, hat {}; int hatRolls = 0; };   // 0..1 hit strength per step
+    struct DrumBar { std::array<float, 16> kick {}, snare {}, hat {}; int hatRolls = 0;      // 0..1 hit strength per step
+                     std::vector<std::array<float, 2>> hatExtra;      // 2.39: hats BETWEEN the steps - a roll's thirty-seconds and triplets - as { place in the bar in steps (2.5, 6.667 ...), strength }
+                     int rollBeats = 0; };                             // which of the bar's four beats held a roll (bit per beat)
     struct Chord   { double startSec = 0; int root = -1; juce::String quality, name, roman; float confidence = 0; };
     struct Section { int startBar = 0, bars = 0; char letter = 'A'; juce::String name; float energyDb = -100; int elements = 0; juce::StringArray elementList; };
     struct SubNote { double startSec = 0, lengthSec = 0; float midi = 0; bool glide = false; };
@@ -1015,7 +1017,7 @@ namespace SqRef
                         if (isMax) { ++onsets; lastHit = i; }
                     }
                 }
-                if (onsets >= 6) ++db.hatRolls;
+                if (onsets >= 6) { ++db.hatRolls; db.rollBeats |= 1 << beat; }
                 hatHits += onsets; ++beatsCounted;
             }
             if (std::getenv ("SQ_GRID_DEBUG") != nullptr)
@@ -1171,6 +1173,74 @@ namespace SqRef
                 }
             }
             r.hatsBetween = gaps > 0 ? (float) filled / (float) gaps : 0.0f;
+        }
+        // ---- hats between the steps (2.39) -----------------------------------------------------------------------
+        // The transcript was written on sixteenths, so a roll's in-between hits were never in it. A hit between two
+        // steps - half-way (a thirty-second) or at a third and two thirds (a triplet) - is written when it is a new
+        // hit, as loud as the song's quiet hats, made of noise, and sits in a roll: a hat was heard on the step before
+        // it and on the step after it, and it is not alone (see the end of this block). Without that context a hat's
+        // own tail and an effect's echo are written as notes.
+        {
+            // Chosen on seventeen renders, then scored once on ten never seen: a rise of 4.5 dB wrote 37 in-between hats, 1 of
+            // them false, and found 33 of the 83 written; at 4 dB 46 and 4 false, at 3.5 dB 72 and 23 false - an edge, not
+            // a plateau. Unseen: 11 written, none false, 11 of 28 found. The level and neighbour limits changed nothing.
+            const float riseMin = 4.5f, lvlMin = -22.0f, relNb = -12.0f;
+            // The step's own hat is still ringing in the gap, so "it rose from the quietest moment before" is true of every
+            // tail. What a new hit does that a tail cannot: it is louder than the few milliseconds just before it.
+            std::vector<std::vector<std::array<float, 2>>> kept;
+            auto span = [&] (double t0, double t1, bool peak) { const int n = (int) f.eH.size(); if (n == 0) return 0.0f; const int i0 = juce::jlimit (0, n - 1, (int) (t0 * fr)), i1 = juce::jlimit (i0, n - 1, (int) (t1 * fr)); float m = 0, sum = 0; for (int q = i0; q <= i1; ++q) { m = juce::jmax (m, f.eH[(size_t) q]); sum += f.eH[(size_t) q]; } return peak ? m : sum / (float) (i1 - i0 + 1); };
+            for (size_t b = 0; b + 1 < r.bars.size() && b < r.drums.size(); ++b)
+                {
+                    const double step = (r.bars[b + 1] - r.bars[b]) / 16.0; if (step < 0.06) continue;      // under 60 ms a step the gap is too short to tell a hit in it
+                    const int n = (int) f.eH.size(); if (n == 0) break;
+                    const double preLen = juce::jmin (0.022, step * 0.22);
+                    for (int i = 0; i < 16; ++i)
+                    {
+                        const bool before = r.drums[b].hat[(size_t) i] > 0, after = i < 15 ? r.drums[b].hat[(size_t) i + 1] > 0 : (b + 1 < r.drums.size() && r.drums[b + 1].hat[0] > 0);
+                        if (! (before && after)) continue;      // (asking only that the beat had been counted as a roll found nothing more and wrote 3 false)
+                        // where the step's own hat really is: the grid sits a few milliseconds off the hits (17 ms on one
+                        // render), and a third of a step is only 33, so places in the gap are measured from the hit, not the line
+                        const double ti = r.bars[b] + i * step; double s0 = ti; float pk0 = 0;
+                        if (before) { const int q0 = juce::jlimit (0, n - 1, (int) ((ti - 0.022) * fr)), q1 = juce::jlimit (q0, n - 1, (int) ((ti + 0.022) * fr)); int at = q0; for (int q = q0; q <= q1; ++q) if (f.eH[(size_t) q] > pk0) { pk0 = f.eH[(size_t) q]; at = q; } s0 = at / fr; }
+                        // every new hit in the gap: a local peak that is louder than the few milliseconds before it
+                        struct Hit { double t; float pk; }; Hit found[2] = { { 0, 0 }, { 0, 0 } };
+                        const int g0 = juce::jlimit (0, n - 1, (int) ((s0 + 0.24 * step) * fr)), g1 = juce::jlimit (g0, n - 1, (int) ((s0 + 0.78 * step) * fr)), half = juce::jmax (1, (int) (0.10 * step * fr));
+                        for (int q = g0; q <= g1; ++q)
+                        {
+                            const float v = f.eH[(size_t) q]; bool top = true;
+                            for (int j = juce::jmax (0, q - half); j <= juce::jmin (n - 1, q + half); ++j) if (f.eH[(size_t) j] > v) { top = false; break; }
+                            if (! top) continue;
+                            const double t = q / fr; const float pre = span (t - preLen, t - 0.006, false);
+                            if (dbRel (v, pre + 1e-15f) < riseMin || dbRel (v, refH) <= lvlMin) continue;
+                            if (! f.flatPres.empty() && f.flatPres[(size_t) frameOf (t + juce::jmin (0.035, step * 0.45))] < 0.03f) continue;
+                            if (before && dbRel (v, pk0 + 1e-15f) < relNb) continue;      // a roll's hits are of a kind: within reach of the step's own
+                            if (v > found[0].pk) { found[1] = found[0]; found[0] = { t, v }; } else if (v > found[1].pk) found[1] = { t, v };
+                        }
+                        for (auto& h : found)
+                        {
+                            if (h.pk <= 0) continue;
+                            // written on the nearest of the three places a roll uses: a third, a half, two thirds
+                            const double fr0 = (h.t - s0) / step; double place = 0.5; if (fr0 < 0.417) place = 1.0 / 3.0; else if (fr0 > 0.583) place = 2.0 / 3.0;
+                            bool dup = false; for (auto& x : r.drums[b].hatExtra) if (std::abs (x[0] - (float) (i + place)) < 0.01f) dup = true;
+                            if (! dup) r.drums[b].hatExtra.push_back ({ (float) (i + place), juce::jlimit (0.05f, 1.0f, 0.5f + dbRel (h.pk, refH) / 40.0f) });
+                        }
+                    }
+                }
+            // A roll is more than one hit. An in-between hit with none in the gap before or the gap after (or a second in
+            // its own gap) is far more often a stray than a note: on seventeen renders the lone ones were mostly false.
+            for (size_t b = 0; b < r.drums.size(); ++b)
+                {
+                    auto& ex = r.drums[b].hatExtra; std::vector<std::array<float, 2>> keep;
+                    auto gapHas = [&] (size_t bar, int gap, const std::array<float, 2>* notThis) { if (bar >= r.drums.size()) return false; for (auto& x : r.drums[bar].hatExtra) if (&x != notThis && (int) std::floor (x[0]) == gap) return true; return false; };
+                    for (auto& x : ex)
+                    {
+                        const int g = (int) std::floor (x[0]);
+                        const bool prev = g > 0 ? gapHas (b, g - 1, nullptr) : (b > 0 && gapHas (b - 1, 15, nullptr)), next = g < 15 ? gapHas (b, g + 1, nullptr) : gapHas (b + 1, 0, nullptr);
+                        if (prev || next || gapHas (b, g, &x)) keep.push_back (x);
+                    }
+                    kept.push_back (keep);
+                }
+            for (size_t b = 0; b < kept.size(); ++b) r.drums[b].hatExtra = kept[b];
         }
     }
 
