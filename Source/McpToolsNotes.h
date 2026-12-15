@@ -33,13 +33,14 @@ void registerNotesTools()
              {
                  juce::var nv (new juce::DynamicObject()); set (nv, "pitch", pitch); set (nv, "start_beat", startBeat); set (nv, "length_beats", juce::jmax (0.05, lenBeats)); set (nv, "velocity", juce::jlimit (1, 127, vel)); return nv;
              };
-             int kicks = 0, snares = 0, hats = 0, bassNotes = 0;
+             int kicks = 0, snares = 0, hats = 0, hatsBetween = 0, bassNotes = 0;
              if (what != "bass")
              {
                  juce::Array<juce::var> ns;
                  for (size_t b = 0; b < r.drums.size() && b + 1 < r.bars.size(); ++b)
                  {
                      const double step = (r.bars[b + 1] - r.bars[b]) / 16.0;
+                     for (auto& x : r.drums[b].hatExtra) { ns.add (note (42, (r.bars[b] + x[0] * step) * bps, 0.1, juce::roundToInt (40 + 70 * x[1]))); ++hats; ++hatsBetween; }      // a roll's thirty-seconds and triplets
                      for (int i = 0; i < 16; ++i)
                      {
                          const double t = (r.bars[b] + i * step) * bps; const auto& d = r.drums[b];
@@ -56,7 +57,7 @@ void registerNotesTools()
                      if (idx > 0)
                      {
                          juce::var d (new juce::DynamicObject()); set (d, "track", idx); set (d, "clip", 1); call ("delete_clip", d);
-                         if (writeClip (idx, base + " drums", ns)) made.add ("track " + juce::String (idx) + " drums: " + juce::String (kicks) + " kicks, " + juce::String (snares) + " snares, " + juce::String (hats) + " hats");
+                         if (writeClip (idx, base + " drums", ns)) made.add ("track " + juce::String (idx) + " drums: " + juce::String (kicks) + " kicks, " + juce::String (snares) + " snares, " + juce::String (hats) + " hats" + (hatsBetween > 0 ? " (" + juce::String (hatsBetween) + " of them between the sixteenths, in rolls)" : juce::String()));
                      }
                  }
              }
@@ -84,6 +85,6 @@ void registerNotesTools()
              }
              if (ui.refresh) ui.refresh();
              return ToolResult::ok ("Audio to MIDI from " + job->label + " (" + juce::String (r.bpm, 1) + " BPM, " + r.keyName + "): " + made.joinIntoString ("; ")
-                                    + ". Hits are placed on the detected 16th grid (swing and rolls are not written yet); mute the audio to hear the MIDI alone.");
+                                    + ". Hits are placed on the detected 16th grid; a hat roll's in-between hits (thirty-seconds and triplets) are written where they are heard clearly, which is about two in five of them. Swing is not written yet. Mute the audio to hear the MIDI alone.");
          });
 }

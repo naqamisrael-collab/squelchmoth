@@ -206,6 +206,7 @@ static int transcribeOnly (const char* path, const char* outp)
         for (size_t b = 0; b < r.drums.size() && b + 1 < r.bars.size(); ++b)
         {
             const double st = (r.bars[b + 1] - r.bars[b]) / 16.0;
+            for (auto& x : r.drums[b].hatExtra) ev << "hat\t" << juce::String (r.bars[b] + x[0] * st, 4) << "\t0\t1\n";
             for (int i = 0; i < 16; ++i)
             {
                 const double t = r.bars[b] + i * st;
@@ -263,6 +264,12 @@ int main()
         check (sOk >= sTot * 9 / 10, "snare on 2 and 4 (" + juce::String (sOk) + "/" + juce::String (sTot) + "; e.g. " + SqRef::typicalRow (r.drums, 8 - firstBar, 16 - firstBar, 1) + ")");
         int rolls = 0; for (auto& d : r.drums) rolls += d.hatRolls;
         check (rolls >= 4, "1/32 hat rolls found (" + juce::String (rolls) + " beats with rolls; 6 written)");
+        // 2.39: the roll's in-between hits are written as notes - on the half of a step, in the last beat of the bars that roll
+        {
+            int extras = 0, inRollBeat = 0, onHalf = 0, barsWith = 0;
+            for (auto& d : r.drums) { if (! d.hatExtra.empty()) ++barsWith; for (auto& x : d.hatExtra) { ++extras; if (x[0] >= 12.0f) ++inRollBeat; if (std::abs (x[0] - std::floor (x[0]) - 0.5f) < 0.01f) ++onHalf; } }
+            check (extras >= 12 && inRollBeat == extras && onHalf == extras, "the thirty-seconds of the rolls are written as notes: " + juce::String (extras) + " of 24 played, in " + juce::String (barsWith) + " bars, every one in the fourth beat and on the half of a step");
+        }
         juce::String secs; for (auto& sc : r.sections) secs << sc.letter << sc.bars << " ";
         std::printf ("     sections: %s\n", secs.toRawUTF8());
         bool bOk = r.sections.size() >= 4;
@@ -287,6 +294,7 @@ int main()
         check (std::abs (r.swing - 0.62) < 0.05, "swing 62 % measured (" + juce::String (r.swing * 100, 1) + " %)");
         int falseRolls = 0; for (auto& d : r.drums) falseRolls += d.hatRolls;
         check (falseRolls == 0, "swung straight 16th hats are not read as rolls (" + juce::String (falseRolls) + ")");
+        { int extras = 0; for (auto& d : r.drums) extras += (int) d.hatExtra.size(); check (extras == 0, "and no hat is written between their steps (" + juce::String (extras) + ")"); }
     }
     {
         auto s = makeSong (124.0, 0.5, false);
@@ -508,6 +516,7 @@ int main()
                     for (size_t b = 0; b < r.drums.size() && b + 1 < r.bars.size(); ++b)
                     {
                         const double st = (r.bars[b + 1] - r.bars[b]) / 16.0;
+                        for (auto& x : r.drums[b].hatExtra) ev << "hat\t" << juce::String (r.bars[b] + x[0] * st, 4) << "\t0\t1\n";
                         for (int i = 0; i < 16; ++i)
                         {
                             const double t = r.bars[b] + i * st;
