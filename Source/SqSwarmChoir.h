@@ -76,7 +76,7 @@ namespace SqSynth
         juce::String getSelectableDescription() override { return "Swarm Choir"; }
 
         // ---- Harmony (2.25): one played note brings on the other parts, in the key
-        static juce::StringArray harmonyNames()   { return { "OFF", "OCTAVES", "THIRD ABOVE", "THIRD BELOW", "SIXTH BELOW", "TRIAD ABOVE", "TRIAD BELOW", "SEVENTH", "FIFTHS", "FOUR PARTS" }; }
+        static juce::StringArray harmonyNames()   { return { "OFF", "OCTAVES", "THIRD ABOVE", "THIRD BELOW", "SIXTH BELOW", "TRIAD ABOVE", "TRIAD BELOW", "SEVENTH", "FIFTHS", "FOUR PARTS", "VOICE LED" }; }
         static juce::StringArray harmScaleNames() { return { "MAJOR", "MINOR", "DORIAN", "MIXOLYDIAN", "HARMONIC MINOR" }; }
         /** A note moved `steps` places along the key's scale. A note outside the key keeps its distance from the scale note under it. */
         static int diatonic (int note, int steps, int key, int scale)
@@ -130,7 +130,7 @@ namespace SqSynth
                 { "scoop", "Scoop", 0, 300, 25, 0.6f, " ct", 0 }, { "drift", "Drift", 0, 30, 8, 1, " ct", 0 }, { "attack", "Attack", 1, 2000, 70, 0.35f, " ms", 0 }, { "release", "Release", 5, 4000, 350, 0.35f, " ms", 0 },
                 { "consonants", "Consonants", 0, 200, 90, 1, " %", 0 }, { "speed", "Articulation", 50, 200, 100, 1, " %", 0 }, { "velSens", "Velocity", 0, 100, 40, 1, " %", 0 },
                 { "spread", "Stage Width", 0, 100, 75, 1, " %", 0 }, { "room", "Room", 0, 100, 32, 1, " %", 0 }, { "roomSize", "Room Size", 0, 100, 70, 1, " %", 0 }, { "width", "Width", 0, 200, 100, 1, " %", 0 }, { "level", "Level", -24, 12, -9, 1, " dB", 1 },
-                { "harmony", "Harmony", 0, 9, 0, 1, "", 0 }, { "harmKey", "Key", 0, 11, 0, 1, "", 0 }, { "harmScale", "Scale", 0, 4, 0, 1, "", 0 } };   // -9: three notes with two singers each measured -3.2 dBFS at -3
+                { "harmony", "Harmony", 0, 10, 0, 1, "", 0 }, { "harmKey", "Key", 0, 11, 0, 1, "", 0 }, { "harmScale", "Scale", 0, 4, 0, 1, "", 0 } };   // -9: three notes with two singers each measured -3.2 dBFS at -3
             jassert ((int) specs.size() == numParams);
             bank.create (*this, specs);
             SylphDictionary::load();
@@ -201,8 +201,63 @@ namespace SqSynth
         {
             if (juce::MessageManager::getInstance()->isThisTheMessageThread()) refreshNoteMap();
             for (auto& e : ringEq) e.reset(); for (auto& e : brightEq) e.reset();
-            lastRing = lastBright = -999.0f; masterRate = rate; lyricPos = 0; wasPlaying = false; clock = 0; lastOn = -100000;
+            lastRing = lastBright = -999.0f; masterRate = rate; lyricPos = 0; wasPlaying = false; clock = 0; lastOn = -100000; led = Led(); ledTune = -1; ledAt = -100000;
         }
+        // ---- Voice led (2.36): the played note is the tune; alto, tenor and bass are found for it, not copied from it.
+        struct Led { int alto = -1, tenor = -1, bass = -1, root = -1; };      // root: the scale degree (0-6) the chord is built on
+        /** The seven notes of the key as pitch classes from the key note. */
+        static const int* scaleOf (int scale)
+        {
+            static const int all[5][7] = { { 0, 2, 4, 5, 7, 9, 11 }, { 0, 2, 3, 5, 7, 8, 10 }, { 0, 2, 3, 5, 7, 9, 10 }, { 0, 2, 4, 5, 7, 9, 10 }, { 0, 2, 3, 5, 7, 8, 11 } };
+            return all[juce::jlimit (0, 4, scale)];
+        }
+        /** Three parts under a tune note. The chord is one of the key's own three-note chords that has the tune note in it
+            (so the note is its root, its third or its fifth); of those, the one that costs least: the home, fourth and fifth
+            chords are free, the others cost a little, and every semitone a part has to move from where it was costs too. The
+            alto and tenor take the chord notes nearest to where they were, under the tune and in order; the bass takes the
+            chord's root. A bass that would move in fifths or octaves alongside the tune is charged for it. A note outside
+            the key returns false (the caller falls back to plain parallel parts). `prev` may have -1s: nothing sung yet. */
+        static bool leadVoices (int tune, int prevTune, int key, int scale, const Led& prev, Led& out)
+        {
+            const int* sc = scaleOf (scale); const int pc = ((tune - key) % 12 + 12) % 12;
+            int deg = -1; for (int i = 0; i < 7; ++i) if (sc[i] == pc) deg = i;
+            if (deg < 0) return false;
+            static const float chordCost[7] = { 0.0f, 2.0f, 3.5f, 0.0f, 0.0f, 1.5f, 5.0f };      // I ii iii IV V vi vii
+            const int pa = prev.alto >= 0 ? prev.alto : tune - 4, pt = prev.tenor >= 0 ? prev.tenor : tune - 9, pb = prev.bass >= 0 ? prev.bass : juce::jlimit (36, 52, tune - 24);
+            float best = 1e9f; bool found = false;
+            for (int which = 0; which < 3; ++which)                       // the tune note as root, third, fifth
+            {
+                const int r = ((deg - 2 * which) % 7 + 7) % 7;
+                const int tones[3] = { (key + sc[r]) % 12, (key + sc[(r + 2) % 7]) % 12, (key + sc[(r + 4) % 7]) % 12 };
+                for (int a = tune - 1; a >= tune - 12; --a)
+                {
+                    const int apc = ((a % 12) + 12) % 12; if (apc != tones[0] && apc != tones[1] && apc != tones[2]) continue;
+                    for (int t = a - 1; t >= a - 12; --t)
+                    {
+                        const int tpc = ((t % 12) + 12) % 12; if (tpc != tones[0] && tpc != tones[1] && tpc != tones[2]) continue;
+                        // the bass: the root, in the octave nearest to where the bass was, under the tenor and not below a low C
+                        int b = -1; float bd = 1e9f;
+                        for (int c = 28; c <= 60; ++c) if (c % 12 == tones[0] && c < t - 2 && std::abs (c - pb) < bd) { bd = (float) std::abs (c - pb); b = c; }
+                        if (b < 0) continue;
+                        float cost = chordCost[r] + 0.45f * (float) (std::abs (a - pa) + std::abs (t - pt)) + 0.12f * bd;
+                        const int tunePc = ((tune % 12) + 12) % 12;
+                        const bool hasThird = tunePc == tones[1] || apc == tones[1] || tpc == tones[1]; if (! hasThird) cost += 6.0f;         // a chord without its third is hollow
+                        if (apc == tpc) cost += 1.5f;                                                                                         // two inner parts on one note wastes a part
+                        if (apc == tones[1] && tpc == tones[1]) cost += 2.0f;
+                        if (r == prev.root && prevTune >= 0 && tune != prevTune) cost += 0.6f;                                                // the tune moved: let the chord move too, a little
+                        if (prevTune >= 0 && prev.bass >= 0)
+                        {
+                            const int i0 = ((prevTune - prev.bass) % 12 + 12) % 12, i1 = ((tune - b) % 12 + 12) % 12;
+                            const bool together = (tune - prevTune) * (b - prev.bass) > 0;
+                            if (together && i0 == i1 && (i1 == 0 || i1 == 7)) cost += 4.0f;                                                   // fifths or octaves moving side by side
+                        }
+                        if (cost < best - 1.0e-4f) { best = cost; out.alto = a; out.tenor = t; out.bass = b; out.root = r; found = true; }
+                    }
+                }
+            }
+            return found;
+        }
+        Led led; int ledTune = -1; juce::int64 ledAt = -100000;
         void noteOn (int note, float vel) override
         {
             held.removeAllInstancesOf (note); held.add (note);
@@ -225,7 +280,18 @@ namespace SqSynth
                 }
             }
             sing (note, note, vel);
-            int extra[3]; const int ne = harmonyNotes ((int) std::lround (bank[harmony]), note, juce::jlimit (0, 11, (int) std::lround (bank[harmKey])), juce::jlimit (0, 4, (int) std::lround (bank[harmScale])), extra);
+            const int hm = (int) std::lround (bank[harmony]), hk = juce::jlimit (0, 11, (int) std::lround (bank[harmKey])), hs = juce::jlimit (0, 4, (int) std::lround (bank[harmScale]));
+            int extra[3]; int ne = 0;
+            if (hm == 10)
+            {
+                // voice led: after two seconds of silence the parts start afresh
+                if (clock - ledAt > (juce::int64) (2.0 * sr)) { led = Led(); ledTune = -1; }
+                Led now;
+                if (leadVoices (note, ledTune, hk, hs, led, now)) { extra[0] = now.alto; extra[1] = now.tenor; extra[2] = now.bass; ne = 3; led = now; ledTune = note; }
+                else ne = harmonyNotes (9, note, hk, hs, extra);          // a note outside the key: plain parts under it, and the led parts stay where they were
+                ledAt = clock;
+            }
+            else ne = harmonyNotes (hm, note, hk, hs, extra);
             for (int i = 0; i < ne; ++i) if (extra[i] != note) sing (extra[i], note, vel * 0.85f);       // the played line a little in front of its harmony
             lastNoteHz = (float) SqDsp::noteHz (note); lastNoteNumber = note;
         }
