@@ -952,7 +952,11 @@ namespace SqRef
                     const double tk = r.bars[b] + i * step;
                     const float st = struckDb (tk), lvl = dbRel (sf.k.peak, refK);
                     const float kn = f.eMidF.empty() ? 99.0f : juce::jmax (riseDbOf (f.eMidF, tk), riseDbOf (f.eMidF, tk - 0.012));
-                    if (kickHit && ((st > -98.0f && st < 2.5f && kn < 5.5f) || lvl < -18.0f)) kickHit = false;
+                    // 2.41: the strike line moved from 2.5 to 5 dB. On twenty-seven renders the false kicks left were mostly a
+                    // sustained 808 with a hat on it, or the step after a kick: loud down there (so the level test passes),
+                    // struck 1 to 9 dB, knocking 0 to 6. At 4 dB: 26 false gone for 3 true kicks of 1974; at 5: 39 for 4;
+                    // at 6 (and a knock under 6): 49 for 12. A trade, taken at 5.
+                    if (kickHit && ((st > -98.0f && st < 5.0f && kn < 5.5f) || lvl < -18.0f)) kickHit = false;
                     // Then ten renders the Listener had never been tuned on, from ten other records. Kick recall
                     // fell to 88 per cent and precision to 88, and the strike was the measurement that held: the
                     // kicks MISSED there are struck 16 to 21 dB (the low band does not "rise" over a bass that is
@@ -964,6 +968,13 @@ namespace SqRef
                     // tests said. Step by step on all fifteen: the five 455 found +33 false to 456 +29; the ten
                     // 703 +94 to 772 +54. Under a snare the question is asked below instead, with its guard.
                     if (kickHit && st > -98.0f && st < 6.0f && lvl < -5.0f) kickHit = false;
+                    // 2.41: a fat snare written as a kick as well. On a slow r&b render 19 of its 20 false kicks sat on a
+                    // snare: its body knocks 6 to 12 dB and strikes the low band 6 to 11, which is enough for the tests
+                    // above, but the low band there is 9.5 to 18 dB under the song's kicks. A real kick under a snare is
+                    // struck 12 dB or more and is within 8 dB of the song's kicks. So on a snare's step: struck under
+                    // 12 and more than 8.5 dB down is the snare. Anywhere from (11.5, -9) to (13, -8) is the same: 25
+                    // false kicks gone on twenty-seven renders for 1 true.
+                    if (kickHit && snareHit && st > -98.0f && st < 12.0f && lvl < -8.5f) kickHit = false;
                     const bool strike = ! snareHit && st >= 9.0f && lvl >= -8.0f;
                     if (strike) { kickHit = true; struckKick.insert (b * 16 + (size_t) i); }
                 }
