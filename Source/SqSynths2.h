@@ -409,7 +409,7 @@ namespace SqSynth
                     else
                     {
                         for (auto& v : voices) if (v.active && ! v.releasing) v.release();
-                        if (auto* v = allocateVoice()) { v->random = juce::Random::getSystemRandom().nextFloat() * 2.0f - 1.0f; v->bend = pitchBend; v->unisonGain = 1.0f; v->unisonDetune = 0; v->unisonPan = 0; v->start (note, vel, 0.0f, 0.0f); }
+                        if (auto* v = allocateVoice()) { v->random = this->voiceRandom.nextFloat() * 2.0f - 1.0f; v->bend = pitchBend; v->unisonGain = 1.0f; v->unisonDetune = 0; v->unisonPan = 0; v->start (note, vel, 0.0f, 0.0f); }
                     }
                     lastNoteNumber = note; gateOpen = true;
                 }
@@ -524,7 +524,7 @@ namespace SqSynth
             const float g = juce::Decibels::decibelsToGain (bank[level]);
             juce::FloatVectorOperations::multiply (l, g, n); juce::FloatVectorOperations::multiply (r, g, n);
         }
-        void prepared (double rate) override   { ensemble2.prepare (rate); }
+        void prepared (double rate) override   { ensemble2 = {}; ensemble2.prepare (rate); }      // (2.44: its sweep from the start)
     private:
         Chorus ensemble2;
     };

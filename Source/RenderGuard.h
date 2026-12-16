@@ -37,6 +37,7 @@ namespace SqRender
     {
         lastProblem() = p.edit != nullptr ? missingAudioFile (*p.edit, p.tracksToDo, p.time) : juce::String();
         if (lastProblem().isNotEmpty()) return {};
+        std::srand (1);      // 2.44: the dither's noise from the same place every time (see BounceExport.h)
         return eng::Renderer::renderToFile (description, p);
     }
 }

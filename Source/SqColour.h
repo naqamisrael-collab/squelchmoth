@@ -488,7 +488,8 @@ public:
         sr = info.sampleRate > 0 ? info.sampleRate : 48000.0;
         for (auto& d : line) { d.prepare ((int) (sr * 1.2) + 16); d.clear(); }
         for (auto& f : band) f.reset();
-        w = 0; ph = 0; rnd = 0; rndT = 0;
+        w = 0; ph = 0; rnd = 0; rndT = 0; rndTarget = 0;
+        random.setSeed ((juce::int64) (itemID.getRawID() * 0x9E3779B97F4A7C15ull + 0xC0ull));      // 2.44: the wobble repeats from bounce to bounce
     }
     void deinitialise() override {}
     void applyToBuffer (const te::PluginRenderContext& fc) override

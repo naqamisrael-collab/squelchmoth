@@ -22,6 +22,28 @@
 /** Set by Main for "--preset-audit [report.md]": the self-test sets up the engine, runs the audit and returns. */
 struct SelfTestMode { static inline bool presetAuditOnly = false, renderFaces = false, siteShots = false, cpuBench = false, voiceDemo = false; static inline juce::String reportPath, facesDir, facePreset; static inline juce::StringArray only; };
 
+/** (2.44) Two audio files compared sample for sample: the first one's level, the level of what differs, and how many samples do. */
+struct RepeatDiff { double mixDb = -200.0, diffDb = -200.0; juce::int64 differing = -1, length = 0; };
+inline RepeatDiff compareAudioFiles (const juce::File& fa, const juce::File& fb)
+{
+    RepeatDiff d; juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> ra (fm.createReaderFor (fa)), rb (fm.createReaderFor (fb));
+    if (ra == nullptr || rb == nullptr || ra->lengthInSamples != rb->lengthInSamples || ra->numChannels != rb->numChannels) return d;
+    const int n = (int) ra->lengthInSamples, ch = (int) ra->numChannels;
+    juce::AudioBuffer<float> a (ch, n), b (ch, n);
+    ra->read (&a, 0, n, 0, true, true); rb->read (&b, 0, n, 0, true, true);
+    double sm = 0, sd = 0; d.differing = 0; d.length = n;
+    for (int c = 0; c < ch; ++c)
+        for (int i = 0; i < n; ++i)
+        {
+            const double x = a.getSample (c, i), y = b.getSample (c, i);
+            sm += x * x; sd += (x - y) * (x - y); if (x != y) ++d.differing;
+        }
+    const double cnt = juce::jmax (1.0, (double) n * ch);
+    d.mixDb = 10.0 * std::log10 (sm / cnt + 1.0e-20); d.diffDb = 10.0 * std::log10 (sd / cnt + 1.0e-20);
+    return d;
+}
+
 inline int runSelfTest()
 {
     auto ui = std::make_unique<SquelchmothUIBehaviour>();
@@ -326,6 +348,44 @@ inline int runSelfTest()
         dir.createDirectory();
         Edition::owned() = Edition::Owned { true, true, true, true, true, true, true };
         call ("new_session", R"({"name":"Voice Demo"})");
+        // (dev, 2.44) SQUELCH_REPEAT_AUDIT=id,id: build each style's beat and bounce it twice; print how far the two files differ
+        if (const auto ids = juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_AUDIT", {}); ids.isNotEmpty())
+        {
+            for (auto& id : juce::StringArray::fromTokens (ids, ",", ""))
+            {
+                call ("new_session", R"({"name":"Repeat )" + id + R"("})");
+                if (! call ("build_beat", R"({"style":")" + id + R"(","seed":3})").contains ("Written: tracks")) { std::printf ("[repeat] %s: not built\n", id.toRawUTF8()); continue; }
+                std::printf ("[repeat-session] %s\n", call ("get_session", "{}").replace ("\n", " ").toRawUTF8());
+                juce::File w[2];
+                for (int k = 0; k < 2; ++k)
+                {
+                    w[k] = dir.getChildFile ("repeat " + id + " " + juce::String (k + 1) + ".wav"); w[k].deleteFile();
+                    call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":17})");
+                }
+                {
+                    juce::File nd[2];
+                    for (int k = 0; k < 2; ++k) { nd[k] = dir.getChildFile ("repeat " + id + " plain " + juce::String (k + 1) + ".wav"); nd[k].deleteFile(); call ("bounce", R"({"path":")" + nd[k].getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":17,"dither":false})"); }
+                    const auto e = compareAudioFiles (nd[0], nd[1]);
+                    std::printf ("[repeat] %-18s without dither: difference %6.1f dBFS   %lld samples differ\n", id.toRawUTF8(), e.diffDb, (long long) e.differing);
+                }
+                const auto d = compareAudioFiles (w[0], w[1]);
+                std::printf ("[repeat] %-18s mix %6.1f dBFS   difference %6.1f dBFS   %lld of %lld samples differ\n", id.toRawUTF8(), d.mixDb, d.diffDb, (long long) d.differing, (long long) d.length * 2);
+                // ...and stem by stem, without dither, to say which track it is
+                juce::File sd[2];
+                for (int k = 0; k < 2; ++k)
+                {
+                    sd[k] = dir.getChildFile ("repeat " + id + " stems " + juce::String (k + 1)); sd[k].deleteRecursively(); sd[k].createDirectory();
+                    call ("export_stems", R"({"folder":")" + sd[k].getFullPathName().replace ("\\", "/") + R"(","dither":false,"name_template":"{n} {track}","start_bar":1,"end_bar":17})");
+                }
+                for (auto& f : sd[0].findChildFiles (juce::File::findFiles, false, "*.wav"))
+                {
+                    const auto e = compareAudioFiles (f, sd[1].getChildFile (f.getFileName()));
+                    std::printf ("[repeat]    %-28s level %6.1f dBFS   difference %6.1f dBFS   %lld samples differ\n", f.getFileNameWithoutExtension().toRawUTF8(), e.mixDb, e.diffDb, (long long) e.differing);
+                }
+                std::fflush (stdout);
+            }
+            return 0;
+        }
         auto notes = [] (std::initializer_list<std::array<double, 3>> ns) { juce::String t; for (auto& n : ns) t << (t.isEmpty() ? "" : ",") << "{\"pitch\":" << (int) n[0] << ",\"start_beat\":" << n[1] << ",\"length_beats\":" << n[2] << "}"; return t; };
         auto bounceTo = [&] (const juce::String& track, const juce::String& file, int endBar, double tail = 2.0)
         {
@@ -2857,6 +2917,23 @@ inline int runSelfTest()
                                + ", " + juce::String (secs.isArray() ? secs.size() : 0) + " sections" + juce::String (sectionsOk ? "" : " SECTIONS")
                                + juce::String (heardHalf ? ", heard as written half-time" : ""));
                 wav.deleteFile();
+            }
+            // 2.44: the same session bounced twice is the same file. Two bounces of one built beat used to differ by 10 to
+            // 24 dB under the mix itself (every note's drift from the system's random generator, each chorus's sweep left
+            // where playback stopped, four seconds of owed tail, envelopes part-way up, the dither's noise carrying on).
+            {
+                call ("new_session", R"({"name":"Bounce twice"})");
+                call ("build_beat", R"({"style":"pluggnb","seed":3})");
+                juce::File w[3];
+                for (int k = 0; k < 3; ++k)
+                {
+                    w[k] = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_twice_" + juce::String (k) + ".wav"); w[k].deleteFile();
+                    call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":13)" + (k == 2 ? R"(,"dither":false})" : "}"));
+                }
+                const auto d = compareAudioFiles (w[0], w[1]), e = compareAudioFiles (w[0], w[2]);
+                check (d.length > 0 && d.mixDb > -60.0 && d.differing == 0, "bounce twice: the same session bounced twice is the same file, sample for sample (" + juce::String (d.differing) + " of " + juce::String (d.length * 2) + " samples differ, mix at " + juce::String (d.mixDb, 1) + " dBFS)");
+                check (e.differing > 0 && e.diffDb < -120.0, "bounce twice: and the dither is still there - against the same bounce without it, the difference is " + juce::String (e.diffDb, 1) + " dBFS");
+                for (auto& f : w) f.deleteFile();
             }
             // SQUELCH_TEST_EXTRA_RENDERS=id:seed,id:seed (with SQUELCH_TEST_KEEP_RENDERS): render records the gate
             // does NOT use, with their notes, and check nothing. Every Listener threshold since 2.8.0 was chosen on

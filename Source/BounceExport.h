@@ -40,6 +40,9 @@ namespace BounceExport
     inline juce::File render (const juce::String& desc, te::Renderer::Parameters p, const Options& o, juce::String& err)
     {
         if (p.edit != nullptr) { const auto missing = missingAudioFile (*p.edit, p.tracksToDo, p.time); if (missing.isNotEmpty()) { err = missing; return {}; } }
+        // 2.44: the engine's dither draws from the C library's generator, which carries on from wherever the last render
+        // left it - so the same session bounced twice differed in its last bit. Started from the same place each time.
+        std::srand (1);
         if (o.format != "mp3") return te::Renderer::renderToFile (desc, p);
         const auto finalDest = p.destFile;
         auto tmp = finalDest.getSiblingFile (finalDest.getFileNameWithoutExtension() + " (mp3 source).wav");

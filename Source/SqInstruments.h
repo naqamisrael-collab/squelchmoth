@@ -179,6 +179,7 @@ public:
         oversampler->initProcessing ((size_t) chunk);
         mono.setSize (1, chunk);
         for (auto& v : voices) v = {};
+        { juce::int64 k = (juce::int64) (itemID.getRawID() * 0x9E3779B97F4A7C15ull + 0x808ull); for (auto& v : voices) v.rnd.setSeed (k++); }      // 2.44: the click's noise repeats from bounce to bounce
         dcX = dcY = 0;
         toneL.reset();
     }
@@ -494,6 +495,7 @@ public:
         sr = info.sampleRate > 0 ? info.sampleRate : 44100.0;
         const int maxDelay = (int) (sr / 20.0) + 8;     // lowest note ~20 Hz
         for (auto& v : voices) { v.s1.prepare (maxDelay); v.s2.prepare (maxDelay); v.active = false; }
+        { juce::int64 k = (juce::int64) (itemID.getRawID() * 0x9E3779B97F4A7C15ull + 0x57Cull); for (auto& v : voices) v.rnd.setSeed (k++); }      // 2.44: the bow's and pick's noise repeats from bounce to bounce
         for (auto& s : symp) s.d.prepare ((int) (sr / 30.0) + 8);
         chorusL.prepare ((int) (sr * 0.05)); chorusR.prepare ((int) (sr * 0.05));
         delayL.prepare ((int) (sr * 1.6)); delayR.prepare ((int) (sr * 1.6));

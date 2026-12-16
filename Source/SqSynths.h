@@ -41,6 +41,15 @@ namespace SqSynth
         const SubSettings* set = nullptr;
         juce::uint32 seed = 1;
 
+        // 2.44: prepared means from the beginning - the drift's place, the noise's sequence, the filters' memory
+        void prepare (double rate)
+        {
+            VoiceBase::prepare (rate);
+            for (auto& o : osc) o = {};
+            sub = {}; noise = {}; f1 = {}; f2 = {}; ring = 0; driftPhase = 0.0f; seed = 1;
+            mPitch = mCut = mRes = mPw = mAmp = mPan = mFm = mMix = mMorph = 0;
+        }
+
         void start (int n, float vel, float glideSecs, float fromHz)
         {
             startBase (n, vel, glideSecs, fromHz);
@@ -239,6 +248,7 @@ namespace SqSynth
             const float g = juce::Decibels::decibelsToGain (bank[level]);
             juce::FloatVectorOperations::multiply (l, g, n); juce::FloatVectorOperations::multiply (r, g, n);
         }
+        void prepared (double) override   { gatePos = 0; gateEnv = 1.0f; }      // 2.44: the gate starts at its first step on every bounce
     private:
         double gatePos = 0; float gateEnv = 1.0f;
     };

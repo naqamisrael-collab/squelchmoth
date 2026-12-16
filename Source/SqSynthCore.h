@@ -379,7 +379,8 @@ namespace SqSynth
     struct Reverb
     {
         juce::Reverb rv; juce::Reverb::Parameters p;
-        void prepare (double sr) { rv.setSampleRate (sr); rv.reset(); }
+        // (2.44: back to a new reverb's settings first, so its smoothed size and damping start where a new one's do)
+        void prepare (double sr) { p = {}; rv.setParameters (p); rv.setSampleRate (sr); rv.reset(); }
         void set (float size, float damp, float width, float mix) { p.roomSize = size; p.damping = damp; p.width = width; p.wetLevel = mix; p.dryLevel = 1.0f - mix * 0.6f; p.freezeMode = 0; rv.setParameters (p); }
         void process (float* l, float* r, int n) { if (p.wetLevel <= 0.0005f) return; rv.processStereo (l, r, n); }
     };
@@ -470,12 +471,27 @@ namespace SqSynth
             sr = info.sampleRate;
             mono.setSize (2, chunk * 2); os2.setSize (2, chunk * 2); hdActive = false; decimL.reset(); decimR.reset();
             for (auto& v : voices) { v.prepare (sr); v.active = false; }
+            // 2.44: ...and everything that keeps moving between notes starts from the same place: the chorus's sweep, the
+            // delay's lines and filters, the LFOs' own generators. They were left where the last playback stopped, so a
+            // chorused pad came out of every bounce with its sweep somewhere else.
+            chorus = {}; delay = {}; lfo1 = {}; lfo2 = {};
+            // ...and nothing is owed from before: no four seconds of tail still to run (which kept the LFOs and the chorus
+            // turning from the first sample instead of from the first note), no note held over from the last block, and
+            // the glide starts from where a fresh instrument starts.
+            tailSamples = 0; carryEvents.clearQuick(); midiEvents.clearQuick(); lastNoteHz = 220.0f; displayEnv = 0; globalMods = {};
             chorus.prepare (sr); delay.prepare (sr); reverb.prepare (sr);
             lfo1.reset(); lfo2.reset();
             held.clearQuick();
+            // 2.44: the same session bounced twice is the same file. Each note's "random" (its drift, its place in the
+            // filter's spread) came from the system's generator, so no two bounces agreed: measured on five rendered beats,
+            // two bounces of one session differed by 10 to 24 dB under the mix itself. It is now this instrument's own
+            // sequence, started from the same place every time it is prepared - still different note to note and
+            // instrument to instrument, and the same on every bounce.
+            voiceRandom.setSeed ((juce::int64) (this->itemID.getRawID() * 0x9E3779B97F4A7C15ull + 0x5EEDull));
             prepared (sr);
         }
         void deinitialise() override {}
+        juce::Random voiceRandom { 0x5EED };      // 2.44: seeded in initialise - see there
         void restorePluginStateFromValueTree (const juce::ValueTree& v) override
         {
             for (auto& cv : bank.values) if (v.hasProperty (cv->getPropertyID())) cv->setValue (v.getProperty (cv->getPropertyID()), nullptr);
@@ -492,6 +508,11 @@ namespace SqSynth
         //==========================================================================
         // Hooks for the instrument
         virtual void prepared (double) {}
+        /** (2.44) Called once a block, after the transport's state is known and BEFORE the block's notes are delivered. An
+            instrument that starts something over when the song starts (the words, a performance's hit count) does it
+            here: done after the notes, a note on the very first sample was counted and then wiped, so the first syllable
+            was sung twice. That was hidden as long as an owed tail kept the instrument running before its first note. */
+        virtual void blockStarting() {}
         /** Per-chunk parameter refresh (read the bank once, compute coefficients). */
         virtual void updateChunk (const ModValues& global) = 0;
         /** Called for every sounding voice just before it renders a chunk: apply the mod matrix to voice fields. */
@@ -565,6 +586,8 @@ namespace SqSynth
                     if (at >= num) carryEvents.add ({ at - num, juce::MidiMessage (m) }); else midiEvents.add ({ at, juce::MidiMessage (m) });
                 }
             }
+            transportPlaying = fc.isPlaying;
+            blockStarting();      // 2.44: before this block's notes are handed out, and on silent blocks too - a stop has to be seen for the next start to be one
             bool anyActive = false;
             for (auto& v : voices) anyActive = anyActive || v.active;
             if (! anyActive && midiEvents.isEmpty() && tailSamples <= 0) { displayEnv = 0.0f; return; }
@@ -572,7 +595,6 @@ namespace SqSynth
             // tempo for synced LFOs / delays; beat position for the sequencer instruments (Toxin FM, Larva Bass)
             bpm = edit.tempoSequence.getBpmAt (fc.editTime.getStart());
             blockStartBeat = edit.tempoSequence.toBeats (fc.editTime.getStart()).inBeats();
-            transportPlaying = fc.isPlaying;
             if (const bool hd = quality.get() == 1; hd != hdActive)
             {
                 hdActive = hd;
@@ -651,7 +673,7 @@ namespace SqSynth
                 if (v == nullptr) break;
                 const float spread = uni > 1 ? ((float) u / (float) (uni - 1) * 2.0f - 1.0f) : 0.0f;
                 v->unisonDetune = spread; v->unisonPan = spread * unisonSpread; v->unisonIndex = u; v->unisonGain = 1.0f / std::sqrt ((float) uni);
-                v->random = juce::Random::getSystemRandom().nextFloat() * 2.0f - 1.0f;
+                v->random = voiceRandom.nextFloat() * 2.0f - 1.0f;
                 v->bend = pitchBend;
                 v->start (note, vel, glideMode.get() == 1 || (glideMode.get() == 2 && legatoPlaying) ? glideSeconds (true) : 0.0f, lastHz);
             }
@@ -835,7 +857,12 @@ namespace SqSynth
         ModValues mods;
         ADSR env[3];
 
-        void prepare (double rate)   { sr = rate; for (auto& e : env) e.prepare (rate); }
+        void prepare (double rate)
+        {
+            sr = rate;
+            for (auto& e : env) { e.prepare (rate); e.stage = ADSR::idle; e.level = 0.0f; e.fastOut = false; }      // 2.44: an envelope left part-way up started the next bounce's first note from there
+            active = releasing = false; hz = targetHz = 440.0; glideCoef = 0.0; random = 0.0f; mods = {};
+        }
 
         void startBase (int n, float vel, float glideSecs, float fromHz)
         {

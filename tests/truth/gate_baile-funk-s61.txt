@@ -1,0 +1,8 @@
+record baile-funk-s61
+bpm 130-160 built 140.00
+half_time no
+snare ....x.......x...
+hat_rate 8
+kick x..x..x.x..x..x.
+kick x..x..x.x..xx.x.
+kick x..x.xx.x..x..x.
