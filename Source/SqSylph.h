@@ -197,6 +197,7 @@ namespace SqSynth
             if (juce::MessageManager::getInstance()->isThisTheMessageThread()) refreshNoteMap();
             ringEq.reset(); brightEq.reset(); lastRing = lastBright = -999.0f; masterRate = rate; lyricPos = 0; wasPlaying = false;
         }
+        void blockStarting() override   { if (transportPlaying && ! wasPlaying) lyricPos = 0; wasPlaying = transportPlaying; }      // the song starts: so do the words
         void noteOn (int note, float vel) override
         {
             held.removeAllInstancesOf (note); held.add (note);
@@ -278,8 +279,7 @@ namespace SqSynth
         }
         void updateChunk (const ModValues& mv) override
         {
-            if (transportPlaying && ! wasPlaying) lyricPos = 0;          // the song starts: so do the words
-            wasPlaying = transportPlaying;
+            // (2.44: the song starting is seen in blockStarting(), before the block's notes)
             runFlow();
             auto& c = voices[0].singer.c; const float vel = voices[0].velocity, vs = bank[velSens] * 0.01f;
             c.air = juce::jlimit (0.0f, 1.0f, (bank[air] * 0.01f * (1.0f - vs + vs * (0.4f + 0.75f * vel)) + 0.5f * aftertouch) * flowAir);

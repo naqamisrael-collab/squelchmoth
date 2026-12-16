@@ -77,6 +77,7 @@ namespace SqVocalFx
             for (auto& d : dl) { d.prepare ((int) (sr * 2.1)); d.clear(); }
             dw = 0;
             juce::Reverb::Parameters p; verb.setParameters (p); verb.setSampleRate (sr); verb.reset();
+            random.setSeed (0x0CA1);      // 2.44: the breath and whisper noise repeats from bounce to bounce
             reset();
         }
         void reset()

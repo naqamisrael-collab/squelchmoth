@@ -995,6 +995,13 @@ namespace SqRef
                     // loses none; the first, at a rise under 1 dB instead of 0.5, takes 5 more false and 3 more true.
                     if (kickHit && st > -98.0f && st < 6.0f && sf.k.riseDb < 0.5f) kickHit = false;
                     if (kickHit && lvl < -9.0f && sf.k.riseDb < 2.0f) kickHit = false;
+                    // 2.44: a snare over a held bass note. Fourteen renders the Listener had never seen: 31 of their 69 false
+                    // kicks were one record's backbeat. The bass is sounding, so the kick band is LOUD there (3 to 7 dB under
+                    // the song's kicks - the rule above wants 8.5) and the snare's body strikes it 6 to 8 dB; but the band
+                    // does not rise: 0.2 to 0.5 dB. On a snare's step, risen under 1 dB and struck under 10 is the snare.
+                    // Fourteen unseen: 36 false gone, no true kick; fifty-one seen: 11 for 1. (At 12 dB of strike the seen
+                    // ones lose 7 true kicks to one phonk record; under 0.5 dB of rise, 31 and 7 false for none.)
+                    if (kickHit && snareHit && st > -98.0f && st < 10.0f && sf.k.riseDb < 1.0f) kickHit = false;
                     const bool strike = ! snareHit && st >= 9.0f && lvl >= -8.0f;
                     if (strike) { kickHit = true; struckKick.insert (b * 16 + (size_t) i); }
                 }

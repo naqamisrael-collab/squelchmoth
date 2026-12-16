@@ -94,6 +94,7 @@ namespace SqSynth
         }
 
         //==========================================================================
+        void blockStarting() override   { if (transportPlaying && ! wasPlaying) hitCount = 0; wasPlaying = transportPlaying; }      // the same song, the same performance
         void prepared (double rate) override
         {
             for (auto& e : shelf) e.reset(); for (auto& e : pres) e.reset();
@@ -257,8 +258,7 @@ namespace SqSynth
         }
         void updateChunk (const ModValues&) override
         {
-            if (transportPlaying && ! wasPlaying) hitCount = 0;                 // the same song, the same performance
-            wasPlaying = transportPlaying;
+            // (2.44: the song starting is seen in blockStarting(), before the block's notes)
             if (const int a = auditionPad.exchange (-1); a >= 0) { strike (a, noteForPad (a), 0.9f); auditionOff = (int) (0.4 * sr); auditionNote = noteForPad (a); }
             if (auditionOff > 0) { auditionOff -= chunk; if (auditionOff <= 0) for (auto& v : voices) if (v.active && v.note == auditionNote && ! v.releasing) v.release(); }
             const float sh = bank[proximity], pr = bank[presence];

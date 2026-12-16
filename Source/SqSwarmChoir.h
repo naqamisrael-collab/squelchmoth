@@ -246,6 +246,7 @@ namespace SqSynth
         }
 
         //==========================================================================
+        void blockStarting() override   { if (transportPlaying && ! wasPlaying) lyricPos = 0; wasPlaying = transportPlaying; }
         void prepared (double rate) override
         {
             if (juce::MessageManager::getInstance()->isThisTheMessageThread()) refreshNoteMap();
@@ -464,8 +465,7 @@ namespace SqSynth
         }
         void updateChunk (const ModValues& mv) override
         {
-            if (transportPlaying && ! wasPlaying) lyricPos = 0;
-            wasPlaying = transportPlaying; clock += chunk;
+            clock += chunk;      // (2.44: the song starting is seen in blockStarting(), before the block's notes)
             shared.breath = bank[breath] * 0.01f; shared.nasal = bank[nasal] * 0.01f; shared.consonants = bank[consonants] * 0.01f; shared.speed = bank[speed] * 0.01f;
             shared.vibRate = bank[vibRate]; shared.vibCents = bank[vibDepth] * (1.0f + 1.5f * mv.v[(int) ModSource::modWheel]); shared.vibDelay = bank[vibDelay] * 0.001f;
             shared.scoop = bank[scoop]; shared.drift = bank[drift]; shared.attack = bank[attack] * 0.001f; shared.release = bank[release] * 0.001f;
