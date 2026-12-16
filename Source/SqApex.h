@@ -688,7 +688,7 @@ public:
         for (auto* f : { &bp1, &bp2, &hp1, &hp2, &lp1, &lp2 }) f->reset();
         for (auto& f : outHp) f.reset();
         for (auto& f : outLp) f.reset();
-        env = 0; ph = 0; ph2 = 0; lastSign = 0; samplesSinceZc = 0; periodSm = 0; midiNote = -1; freq = 0;
+        env = 0; ph = 0; ph2 = 0; lastSign = 0; samplesSinceZc = 0; periodSm = 0; midiNote = -1; freq = 0; cycle = 0;      // (2.45: which of every two cycles the sub locks to was left from the last playback)
     }
     void deinitialise() override {}
 

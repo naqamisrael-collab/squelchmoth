@@ -412,6 +412,7 @@ namespace TalkWing
             core.reset(); for (auto& b : carIn) std::fill (b.begin(), b.end(), 0.0f); std::fill (modIn.begin(), modIn.end(), 0.0f);
             for (auto& b : outBuf) std::fill (b.begin(), b.end(), 0.0f); for (auto& b : dry) std::fill (b.begin(), b.end(), 0.0f);
             std::fill (envSm.begin(), envSm.end(), -12.0f); inW = 0; outR = 0; hopCount = 0; dw = 0; lvl = 0; buzzNote = 48; buzzCur = 48; haveNote = false; gateG = 0;
+            bo1 = {}; bo2 = {}; rng = {};      // 2.45: the buzz's two oscillators and its noise from the start - they were left wherever the last playback stopped
         }
         bool needsPrepare() const { return (p.engine == 0 ? 0 : 1) != eng; }
         int latencySamples() const { return N - 1; }

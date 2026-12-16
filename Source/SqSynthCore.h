@@ -470,6 +470,15 @@ namespace SqSynth
         {
             sr = info.sampleRate;
             mono.setSize (2, chunk * 2); os2.setSize (2, chunk * 2); hdActive = false; decimL.reset(); decimR.reset();
+            // 2.45: every voice starts as the voice the instrument was built with. Resetting field by field (2.44) covered
+            // the subtractive family; the audit of every instrument found ten more whose voices kept something of their
+            // own - a noise generator's place, a string's last pitch, a filter's memory. The voices are copied once, the
+            // first time the instrument is prepared (nothing has played yet), and put back each time after.
+            if constexpr (std::is_copy_assignable_v<VoiceT> && std::is_copy_constructible_v<VoiceT>)
+            {
+                if (pristineVoices == nullptr) pristineVoices = std::make_unique<std::array<VoiceT, (size_t) MaxVoices>> (voices);
+                else voices = *pristineVoices;
+            }
             for (auto& v : voices) { v.prepare (sr); v.active = false; }
             // 2.44: ...and everything that keeps moving between notes starts from the same place: the chorus's sweep, the
             // delay's lines and filters, the LFOs' own generators. They were left where the last playback stopped, so a
@@ -489,9 +498,21 @@ namespace SqSynth
             // instrument to instrument, and the same on every bounce.
             voiceRandom.setSeed ((juce::int64) (this->itemID.getRawID() * 0x9E3779B97F4A7C15ull + 0x5EEDull));
             prepared (sr);
+            // 2.45: ...and the instrument reads its settings once before the first note. Notes are handed out before the
+            // chunk's settings are read, so a note on the very first sample of a render was started with whatever the
+            // settings held: a new instrument's defaults the first time, the last playback's after that.
+            if (juce::MessageManager::getInstance()->isThisTheMessageThread())
+            {
+                if (modDestNames.isEmpty()) modDestNames = modDestinations();
+                refreshModRoutes();
+                bpm = edit.tempoSequence.getBpmAt (te::TimePosition());
+                for (int i = 0; i < 4; ++i) globalMods.v[(int) ModSource::macro1 + i] = macroValue (i);
+                updateChunk (globalMods);
+            }
         }
         void deinitialise() override {}
         juce::Random voiceRandom { 0x5EED };      // 2.44: seeded in initialise - see there
+        std::unique_ptr<std::array<VoiceT, (size_t) MaxVoices>> pristineVoices;      // 2.45: see initialise
         void restorePluginStateFromValueTree (const juce::ValueTree& v) override
         {
             for (auto& cv : bank.values) if (v.hasProperty (cv->getPropertyID())) cv->setValue (v.getProperty (cv->getPropertyID()), nullptr);

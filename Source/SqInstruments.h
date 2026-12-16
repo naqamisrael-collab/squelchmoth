@@ -494,7 +494,10 @@ public:
     {
         sr = info.sampleRate > 0 ? info.sampleRate : 44100.0;
         const int maxDelay = (int) (sr / 20.0) + 8;     // lowest note ~20 Hz
-        for (auto& v : voices) { v.s1.prepare (maxDelay); v.s2.prepare (maxDelay); v.active = false; }
+        for (auto& v : voices) { v = Voice(); v.s1.prepare (maxDelay); v.s2.prepare (maxDelay); }      // 2.45: a new voice each time - its filters, levels and control clock were left from the last note
+        for (auto& s : symp) { s.lp = 0; }
+        vibPhase = 0; chorusPhase = 0; bend = 0; sustain = false; sustained.clearQuick(); midiEvents.clearQuick();
+        reverb.setParameters ({});      // (its smoothed size and damping from a new reverb's, as in the other instruments)
         { juce::int64 k = (juce::int64) (itemID.getRawID() * 0x9E3779B97F4A7C15ull + 0x57Cull); for (auto& v : voices) v.rnd.setSeed (k++); }      // 2.44: the bow's and pick's noise repeats from bounce to bounce
         for (auto& s : symp) s.d.prepare ((int) (sr / 30.0) + 8);
         chorusL.prepare ((int) (sr * 0.05)); chorusR.prepare ((int) (sr * 0.05));
