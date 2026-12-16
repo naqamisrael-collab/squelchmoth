@@ -112,6 +112,7 @@ public:
         for (int ch = 0; ch < 2; ++ch)
         {
             for (int q = 0; q < 3; ++q) { chan[ch].os[q].prepare (SqVoltagePlugin::factorFor (q)); chan[ch].line[q].prepare (sampleRate * SqVoltagePlugin::factorFor (q), stagesAt (juce::roundToInt (stages->getCurrentValue())), 4500.0);
+                                          chan[ch].line[q].buckets = SqBbd::Buckets();      // 2.45: from the nominal part each time - the unit's tolerance was being multiplied in again on every prepare, so the line drifted a little further from itself each time the engine started
                                           chan[ch].line[q].buckets.a *= tolerance (unit.get(), 2, ch, 0.1); chan[ch].line[q].buckets.b *= tolerance (unit.get(), 3, ch, 0.1); chan[ch].last[q] = 0.0; }
             chan[ch].dry.assign ((size_t) delaySamples, 0.0f); chan[ch].dryPos = 0;
         }

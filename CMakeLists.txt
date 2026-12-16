@@ -6,7 +6,7 @@ set (TARGET_NAME Squelchmoth)
 # Runs on macOS Big Sur (11.0) and newer, Intel and Apple Silicon.
 set (CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project (${TARGET_NAME} VERSION 2.44.0 LANGUAGES C CXX)
+project (${TARGET_NAME} VERSION 2.45.0 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 20)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,7 +21,7 @@ juce_add_gui_app (${TARGET_NAME}
     COMPANY_NAME "Rich Noise Audio"
     COMPANY_COPYRIGHT "Copyright (c) 2026 Rich Noise Audio. All rights reserved."
     BUNDLE_ID "com.richnoiseaudio.squelchmoth"
-    VERSION 2.44.0
+    VERSION 2.45.0
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon_1024.png"
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Squelchmoth needs the microphone/audio input to record."
@@ -241,6 +241,20 @@ target_link_libraries (${TARGET_NAME} PRIVATE
     juce::juce_audio_utils
     juce::juce_cryptography
     ${TARGET_NAME}BinaryData)
+
+# 2.45: the Airwindows effects read local variables they never set (on some paths), so what they did depended on what
+# happened to be on the stack - one effect bounced 40 dB differently each time with everything else held equal. In these
+# three files every such variable starts at zero.
+if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    set (SQ_AW_ZERO "/clang:-ftrivial-auto-var-init=zero")
+else()
+    set (SQ_AW_ZERO "-ftrivial-auto-var-init=zero")
+endif()
+set_source_files_properties (
+    "${TE_DIR}/modules/tracktion_engine/tracktion_engine_airwindows_1.cpp"
+    "${TE_DIR}/modules/tracktion_engine/tracktion_engine_airwindows_2.cpp"
+    "${TE_DIR}/modules/tracktion_engine/tracktion_engine_airwindows_3.cpp"
+    PROPERTIES COMPILE_OPTIONS "${SQ_AW_ZERO}")
 
 set_target_properties (${TARGET_NAME} PROPERTIES
     C_VISIBILITY_PRESET hidden

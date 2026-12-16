@@ -349,7 +349,7 @@ inline int runSelfTest()
         Edition::owned() = Edition::Owned { true, true, true, true, true, true, true };
         call ("new_session", R"({"name":"Voice Demo"})");
         // (dev, 2.44) SQUELCH_REPEAT_AUDIT=id,id: build each style's beat and bounce it twice; print how far the two files differ
-        if (const auto ids = juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_AUDIT", {}); ids.isNotEmpty())
+        if (const auto ids = juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_AUDIT", {}); ids.isNotEmpty() && ids != "plugins")
         {
             for (auto& id : juce::StringArray::fromTokens (ids, ",", ""))
             {
@@ -387,6 +387,33 @@ inline int runSelfTest()
             return 0;
         }
         auto notes = [] (std::initializer_list<std::array<double, 3>> ns) { juce::String t; for (auto& n : ns) t << (t.isEmpty() ? "" : ",") << "{\"pitch\":" << (int) n[0] << ",\"start_beat\":" << n[1] << ",\"length_beats\":" << n[2] << "}"; return t; };
+        // (dev, 2.45) SQUELCH_REPEAT_AUDIT=plugins: every instrument plays the same two bars, every effect is put after one
+        // instrument playing them, and each is bounced three times; print how far the bounces differ
+        if (juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_AUDIT", {}) == "plugins")
+        {
+            const auto only = juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_ONLY", {});
+            for (auto& e : Signature::entries())
+            {
+                const juce::String nm (e.name); const bool inst = juce::String (e.category) == "Instruments";
+                if (only.isNotEmpty() && ! only.containsIgnoreCase (nm)) continue;
+                call ("new_session", R"({"name":"Repeat plug-in"})");
+                call ("set_tempo", R"({"bpm":120})");
+                if (! call ("add_track", "{\"kind\":\"instrument\",\"name\":\"T\",\"instrument\":\"" + (inst ? nm : juce::String ("Pollen")) + "\"}", false).contains ("T")) { std::printf ("[repeat-plugin] %-24s not added\n", e.name); continue; }
+                if (! inst && call ("insert_plugin", "{\"track\":\"T\",\"plugin\":\"" + nm + "\"}", false).containsIgnoreCase ("error")) { std::printf ("[repeat-plugin] %-24s not inserted\n", e.name); continue; }
+                call ("create_midi_clip", "{\"track\":\"T\",\"length_bars\":2,\"notes\":[" + notes ({ { 36, 0, 0.4 }, { 42, 0.5, 0.2 }, { 38, 1, 0.4 }, { 60, 0, 1.8 }, { 64, 0, 1.8 }, { 67, 0, 1.8 }, { 72, 2, 0.9 }, { 74, 3, 0.9 }, { 36, 4, 0.4 }, { 57, 4, 1.8 }, { 60, 4, 1.8 }, { 65, 4, 1.8 }, { 38, 5, 0.4 }, { 69, 6, 0.4 }, { 72, 6.5, 0.4 }, { 76, 7, 0.9 } }) + "]}");
+                juce::File w[3];
+                for (int k = 0; k < 3; ++k)
+                {
+                    w[k] = dir.getChildFile ("plugin " + juce::String (k + 1) + ".wav"); w[k].deleteFile();
+                    call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","tracks":["T"],"start_bar":1,"end_bar":4,"bit_depth":32})");
+                }
+                const auto d1 = compareAudioFiles (w[0], w[1]), d2 = compareAudioFiles (w[1], w[2]);
+                std::printf ("[repeat-plugin] %-24s %-12s level %6.1f dBFS   1st-2nd %6.1f dBFS (%lld)   2nd-3rd %6.1f dBFS (%lld)%s\n", e.name, e.category, d1.mixDb, d1.diffDb, (long long) d1.differing, d2.diffDb, (long long) d2.differing,
+                             d1.differing == 0 && d2.differing == 0 ? "" : "   <-- DIFFERS");
+                std::fflush (stdout);
+            }
+            return 0;
+        }
         auto bounceTo = [&] (const juce::String& track, const juce::String& file, int endBar, double tail = 2.0)
         {
             auto f = dir.getChildFile (file); f.deleteFile();
@@ -2934,6 +2961,33 @@ inline int runSelfTest()
                 check (d.length > 0 && d.mixDb > -60.0 && d.differing == 0, "bounce twice: the same session bounced twice is the same file, sample for sample (" + juce::String (d.differing) + " of " + juce::String (d.length * 2) + " samples differ, mix at " + juce::String (d.mixDb, 1) + " dBFS)");
                 check (e.differing > 0 && e.diffDb < -120.0, "bounce twice: and the dither is still there - against the same bounce without it, the difference is " + juce::String (e.diffDb, 1) + " dBFS");
                 for (auto& f : w) f.deleteFile();
+            }
+            // 2.45: ...and so is every plug-in on its own. All 155 were bounced three times each (SQUELCH_REPEAT_AUDIT=plugins
+            // with --voice-demo): 50 differed, from an engine synth whose oscillators were seeded from the clock (16 dB under
+            // its own level) to thirty Airwindows effects sharing one noise counter. Eight of the worst are kept here.
+            {
+                int same = 0, tried = 0; juce::String bad;
+                for (auto* nm : { "Mothsynth", "Sylph", "Larva Bass", "Blossom 2", "Talk Wing", "Deep Sub", "Swarm Ensemble", "Voltage Brigade", "Nebula Verb", "Apex Sub" })
+                {
+                    const juce::String name (nm); const auto* se = Signature::findByName (name);
+                    const bool inst = se != nullptr && juce::String (se->category) == "Instruments";
+                    call ("new_session", R"({"name":"Bounce a plug-in three times"})");
+                    call ("add_track", "{\"kind\":\"instrument\",\"name\":\"T\",\"instrument\":\"" + (inst ? name : juce::String ("Pollen")) + "\"}");
+                    if (! inst) call ("insert_plugin", "{\"track\":\"T\",\"plugin\":\"" + name + "\"}");
+                    call ("create_midi_clip", R"({"track":"T","length_bars":2,"notes":[{"pitch":36,"start_beat":0,"length_beats":0.4},{"pitch":60,"start_beat":0,"length_beats":1.8},{"pitch":64,"start_beat":0,"length_beats":1.8},{"pitch":67,"start_beat":0,"length_beats":1.8},{"pitch":72,"start_beat":2,"length_beats":0.9},{"pitch":74,"start_beat":3,"length_beats":0.9},{"pitch":57,"start_beat":4,"length_beats":1.8},{"pitch":65,"start_beat":4,"length_beats":1.8},{"pitch":76,"start_beat":7,"length_beats":0.9}]})");
+                    juce::File w[3];
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        w[k] = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_thrice_" + juce::String (k) + ".wav"); w[k].deleteFile();
+                        call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","tracks":["T"],"start_bar":1,"end_bar":4,"bit_depth":32})");
+                    }
+                    const auto d1 = compareAudioFiles (w[0], w[1]), d2 = compareAudioFiles (w[1], w[2]);
+                    ++tried;
+                    if (d1.length > 0 && d1.mixDb > -60.0 && d1.differing == 0 && d2.differing == 0) ++same;
+                    else bad << name << " (" << juce::String (d1.diffDb, 1) << " / " << juce::String (d2.diffDb, 1) << " dBFS) ";
+                    for (auto& f : w) f.deleteFile();
+                }
+                check (same == tried, "bounce three times: " + juce::String (same) + " of " + juce::String (tried) + " plug-ins that used to differ give the same file each time" + (bad.isEmpty() ? juce::String() : " - not " + bad));
             }
             // SQUELCH_TEST_EXTRA_RENDERS=id:seed,id:seed (with SQUELCH_TEST_KEEP_RENDERS): render records the gate
             // does NOT use, with their notes, and check nothing. Every Listener threshold since 2.8.0 was chosen on
