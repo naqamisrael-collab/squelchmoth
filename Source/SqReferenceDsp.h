@@ -28,6 +28,7 @@ namespace SqRef
 
     //==========================================================================
     struct DrumBar { std::array<float, 16> kick {}, snare {}, hat {}; int hatRolls = 0;      // 0..1 hit strength per step
+                     std::array<float, 16> kickLate {};               // 2.43: how far after its line a kick was played, in steps (0: on it)
                      std::vector<std::array<float, 2>> hatExtra;      // 2.39: hats BETWEEN the steps - a roll's thirty-seconds and triplets - as { place in the bar in steps (2.5, 6.667 ...), strength }
                      int rollBeats = 0; };                             // which of the bar's four beats held a roll (bit per beat)
     struct Chord   { double startSec = 0; int root = -1; juce::String quality, name, roman; float confidence = 0; };
@@ -755,6 +756,15 @@ namespace SqRef
         std::vector<float> rollVel;                             // per step, bar after bar: the velocity a roll hit would get, or 0
         struct KnockOnly { size_t bar; int step; float knock; };
         std::vector<float> knocks; std::vector<KnockOnly> knockOnly;
+        std::vector<float> lateOdd, lateEven, onLine;            // 2.43: where late kicks and kicks on the line peak, in steps after the line
+        // where the low band's strike peaks around t, in seconds after t
+        auto strikePeakAt = [&] (double t) -> double
+        {
+            if (f.loBreak.empty()) return 0.0;
+            const int n = (int) f.loBreak.size(), c = (int) std::lround (t * fr); int at = c; float pk = -1.0f;
+            for (int q = juce::jmax (0, c - 2); q <= juce::jmin (n - 1, c + 7); ++q) if (f.loBreak[(size_t) q] > pk) { pk = f.loBreak[(size_t) q]; at = q; }
+            return at / fr - t;
+        };
         std::vector<std::array<float, 16>> kickKnock;   // how hard each kick's knock was, for the echo pass below
         // swing: where does the off-16th land inside each 8th? (search 0.5..0.75 of the 8th)
         double swingSum = 0, swingW = 0; int offEvents = 0, offSlots = 0;
@@ -1005,10 +1015,45 @@ namespace SqRef
                         if (brk >= 9.0f && over >= 28.0f) kickHit = underSnare = true;
                     }
                 }
+                // ---- a kick played late (2.43) ------------------------------------------------------------------
+                // Every test above looks AT the step's line, give or take 20 ms. A swung sixteenth is played 30 to 60 ms
+                // after it, and where the hats are eighths nothing had said the song swings: on three slow soul renders
+                // the kick written on the "a" of the beat was missed every time (35 kicks), reading 1 to 4 dB of strike
+                // at the line and 17 to 25 dB a fifth to a third of a step later. So where nothing was heard at the
+                // line, the strike is looked for between an eighth and 0.36 of a step after it: 12 dB there, with the
+                // low band within 8 dB of the song's kicks, is a kick, and how late it peaked is kept with it. Against
+                // the notes of fifty-one renders: 33 kicks for 4 false on the off-sixteenths, anywhere from 12 to 18 dB;
+                // on the other steps 3 for none at 6 dB under. And a slow song read at twice its tempo has its swung
+                // sixteenth half a step after this grid's eighth, so there the search runs to 0.62 of a step and the
+                // level is read where the strike was: one such render went from 59 of its 70 kicks to 68, none false.
+                bool lateKick = false;
+                if (! kickHit && ! snareHit && step >= 0.05)
+                {
+                    const double t0 = r.bars[b] + i * step; float lst = -99.0f; double ld = 0;
+                    const double reach = i % 4 == 2 ? 0.62 : 0.36;      // (the "and" of a beat reaches further: see below)
+                    for (double d = juce::jmax (0.015, 0.12 * step); d <= reach * step; d += 0.005)
+                    { const float s2 = struckDb (t0 + d); if (s2 > lst) { lst = s2; ld = d; } }
+                    const float lvlLate = dbRel (juce::jmax (sf.k.peak, attack (f.eK, t0 + ld, 0.03, 0.035).peak), refK);
+                    if (lst >= 12.0f && lvlLate >= (i % 2 == 1 ? -8.0f : -6.0f))
+                    {
+                        kickHit = lateKick = true; struckKick.insert (b * 16 + (size_t) i);
+                        db.kickLate[(size_t) i] = (float) ((ld + strikePeakAt (t0 + ld)) / step);      // against the line for now; against the song's on-line kicks below
+                        (i % 2 == 1 ? lateOdd : lateEven).push_back (db.kickLate[(size_t) i]);
+                    }
+                }
+                else if (kickHit && ! snareHit && step >= 0.05 && struckDb (r.bars[b] + i * step) >= 9.0f)
+                    onLine.push_back ((float) (strikePeakAt (r.bars[b] + i * step) / step));
                 if (std::getenv ("SQ_KICK_DEBUG") != nullptr)       // every step: t, kick, snare, low rise, sharp, level, knock, struck
-                    std::printf ("[ka]\t%.4f\t%d\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%d\n", r.bars[b] + i * step, (int) kickHit, (int) snareHit, sf.k.riseDb, sf.k.sharpDb, dbRel (sf.k.peak, refK),
-                                 f.eMidF.empty() ? 0.0f : juce::jmax (riseDbOf (f.eMidF, r.bars[b] + i * step), riseDbOf (f.eMidF, r.bars[b] + i * step - 0.012)), struckDb (r.bars[b] + i * step), i);
-                if (underSnare && kickKnock.size() > b) kickKnock[b][(size_t) i] = -1000.0f;   // not for the echo pass: its knock is the snare's
+                {
+                    float lst = -99.0f, lkn = 0, lpres = 0; double ld = 0; const double t0 = r.bars[b] + i * step;
+                    for (double d = juce::jmax (0.015, 0.12 * step); d <= 0.36 * step; d += 0.005)
+                    { const float s2 = struckDb (t0 + d); if (s2 > lst) { lst = s2; ld = d; } }
+                    if (! f.eMidF.empty()) { lkn = juce::jmax (riseDbOf (f.eMidF, t0 + ld), riseDbOf (f.eMidF, t0 + ld - 0.012)); lpres = juce::jmax (riseDbOf (f.ePresF, t0 + ld), riseDbOf (f.ePresF, t0 + ld - 0.012)); }
+                    std::printf ("[ka]\t%.4f\t%d\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%.2f\t%.4f\t%.2f\t%.2f\t%.2f\n", r.bars[b] + i * step, (int) kickHit, (int) snareHit, sf.k.riseDb, sf.k.sharpDb, dbRel (sf.k.peak, refK),
+                                 f.eMidF.empty() ? 0.0f : juce::jmax (riseDbOf (f.eMidF, r.bars[b] + i * step), riseDbOf (f.eMidF, r.bars[b] + i * step - 0.012)), struckDb (r.bars[b] + i * step), i,
+                                 lst, ld / step, lkn, lpres, riseDbOf (f.eLo.empty() ? f.eK : f.eLo, t0 + ld));
+                }
+                if ((underSnare || lateKick) && kickKnock.size() > b) kickKnock[b][(size_t) i] = -1000.0f;   // not for the echo pass: its knock is the snare's (or was read at the line, where a late kick is not)
                 db.kick[(size_t) i] = kickHit ? vel (sf.k.peak, refK) : 0.0f;
                 db.snare[(size_t) i] = snareHit ? vel (sf.s.peak, refS) : 0.0f;
                 db.hat[(size_t) i] = hatHit ? vel (sf.h.peak, refH) : 0.0f;
@@ -1244,6 +1289,14 @@ namespace SqRef
             if (ratios8.size() >= 24) { std::nth_element (ratios8.begin(), ratios8.begin() + (long) ratios8.size() / 2, ratios8.end()); r.swingEighth = juce::jlimit (0.4, 0.8, (double) ratios8[ratios8.size() / 2]); }
             if (ratios.size() >= 24) { std::nth_element (ratios.begin(), ratios.begin() + (long) ratios.size() / 2, ratios.end()); r.swing = juce::jlimit (0.4, 0.8, (double) ratios[ratios.size() / 2]); }
             else r.swing = 0.5;      // too few pairs to say: straight. (The older reading is not kept as a fall-back: it was the one that read mixes wrong.)
+            // 2.43: ...unless the kicks say. A late kick's place is kept against where this song's kicks on the line
+            // peak, and where the hats could not be asked (eighths: no pair to measure) six late kicks on the
+            // off-sixteenths are the song's swing, for every part written on those steps.
+            float on = 0; if (onLine.size() >= 4) { std::nth_element (onLine.begin(), onLine.begin() + (long) onLine.size() / 2, onLine.end()); on = onLine[onLine.size() / 2]; }
+            for (auto& d : r.drums) for (auto& l : d.kickLate) if (l > 0) l = juce::jlimit (0.05f, 0.45f, l - on);
+            auto med = [&] (std::vector<float>& v) { std::nth_element (v.begin(), v.begin() + (long) v.size() / 2, v.end()); return juce::jlimit (0.05f, 0.45f, v[v.size() / 2] - on); };
+            if (ratios.size() < 24 && lateOdd.size() >= 6) r.swing = juce::jlimit (0.4, 0.8, 0.5 + 0.5 * (double) med (lateOdd));
+            if (ratios8.size() < 24 && r.swing < 0.535 && lateEven.size() >= 6) r.swingEighth = juce::jlimit (0.4, 0.8, 0.5 + 0.25 * (double) med (lateEven));
         }
         // ---- hats between the steps (2.39) -----------------------------------------------------------------------
         // The transcript was written on sixteenths, so a roll's in-between hits were never in it. A hit between two
@@ -1325,6 +1378,13 @@ namespace SqRef
         if (r.swing >= 0.535) { if (stepInBar % 2 == 1) late = (r.swing - 0.5) * 2.0 * stepSeconds; }
         else if (r.swingEighth >= 0.535 && stepInBar % 4 == 2) late = (r.swingEighth - 0.5) * 4.0 * stepSeconds;      // only where the sixteenths are straight
         return r.hitLead + late;
+    }
+    // 2.43: where a kick is written. A kick heard late keeps its own place when the song's swing does not already move its step.
+    inline double kickShift (const Result& r, size_t bar, int stepInBar, double stepSeconds)
+    {
+        const double s = swingShift (r, stepInBar, stepSeconds);
+        const float late = bar < r.drums.size() ? r.drums[bar].kickLate[(size_t) stepInBar] : 0.0f;
+        return late > 0 && s - r.hitLead < 1.0e-9 ? r.hitLead + (double) late * stepSeconds : s;
     }
 
     inline void trackSub (const std::vector<float>& mono, Result& r)
