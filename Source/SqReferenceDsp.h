@@ -975,6 +975,16 @@ namespace SqRef
                     // 12 and more than 8.5 dB down is the snare. Anywhere from (11.5, -9) to (13, -8) is the same: 25
                     // false kicks gone on twenty-seven renders for 1 true.
                     if (kickHit && snareHit && st > -98.0f && st < 12.0f && lvl < -8.5f) kickHit = false;
+                    // 2.42: a chord landing with a hat. Two records carried 63 of the 100 false kicks on twelve unseen renders, and
+                    // listed against the notes none had a kick near: a chord stab (knock 15 to 28 dB, so every knock test passes)
+                    // or a low chord note (struck 12 dB or more, so the strike test passes). What neither does is move the kick
+                    // band: its rise there reads 0 to 0.5 dB, where a kick's reads 1.3 dB at the least and 4 to 23 as a rule.
+                    //   - barely struck (under 6 dB) and no rise at all (under 0.5 dB): not a kick, whatever the knock;
+                    //   - the low band more than 9 dB under the song's kicks and risen under 2 dB: not a kick, whatever the strike.
+                    // On thirty-nine renders together: 202 false kicks to 118 for 2 true kicks of 2942. The second rule alone
+                    // loses none; the first, at a rise under 1 dB instead of 0.5, takes 5 more false and 3 more true.
+                    if (kickHit && st > -98.0f && st < 6.0f && sf.k.riseDb < 0.5f) kickHit = false;
+                    if (kickHit && lvl < -9.0f && sf.k.riseDb < 2.0f) kickHit = false;
                     const bool strike = ! snareHit && st >= 9.0f && lvl >= -8.0f;
                     if (strike) { kickHit = true; struckKick.insert (b * 16 + (size_t) i); }
                 }
