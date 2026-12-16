@@ -44,7 +44,7 @@ void registerNotesTools()
                      for (int i = 0; i < 16; ++i)
                      {
                          const double t = (r.bars[b] + i * step + SqRef::swingShift (r, i, step)) * bps; const auto& d = r.drums[b];      // (2.40: off-beat sixteenths are written as late as they were played)
-                         if (d.kick[(size_t) i] > 0)  { ns.add (note (36, t, 0.25, juce::roundToInt (60 + 67 * d.kick[(size_t) i]))); ++kicks; }
+                         if (d.kick[(size_t) i] > 0)  { ns.add (note (36, (r.bars[b] + i * step + SqRef::kickShift (r, b, i, step)) * bps, 0.25, juce::roundToInt (60 + 67 * d.kick[(size_t) i]))); ++kicks; }      // (2.43: a kick heard late keeps its own place)
                          if (d.snare[(size_t) i] > 0) { ns.add (note (38, t, 0.25, juce::roundToInt (60 + 67 * d.snare[(size_t) i]))); ++snares; }
                          if (d.hat[(size_t) i] > 0)   { ns.add (note (42, t, 0.2, juce::roundToInt (50 + 70 * d.hat[(size_t) i]))); ++hats; }
                      }

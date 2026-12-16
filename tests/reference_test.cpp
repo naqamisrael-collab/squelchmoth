@@ -13,7 +13,7 @@ static double mtof (double m) { return 440.0 * std::pow (2.0, (m - 69.0) / 12.0)
 /** A 32-bar beat: intro (pad + hats), hook (everything), verse (drums + 808 + quieter pad), hook again.
     i - VI - III - VII in A minor (Am F C G), kick x.....x...x....., snare on 2 and 4, 8th hats with a 1/32 roll every 4th bar,
     an 808 on the chord root with a glide in hook bar 3, a lead in the hooks. swing = position of the off-16th in its 8th. */
-static Song makeSong (double bpm, double swing, bool rolls, bool hats16 = false, bool pump = false)
+static Song makeSong (double bpm, double swing, bool rolls, bool hats16 = false, bool pump = false, double lateKick = 0.0)
 {
     Song s; const double sr = s.sr; const double beat = 60.0 / bpm, bar = 4 * beat, step = beat / 4;
     const int bars = 32; const int n = (int) (sr * (bars * bar + 1.0));
@@ -45,6 +45,7 @@ static Song makeSong (double bpm, double swing, bool rolls, bool hats16 = false,
         if (rolls && b % 4 == 3 && ! intro) for (int k = 0; k < 8; ++k) add (b * bar + 3 * beat + k * beat / 8, hat, 1.0f, 0.7f);
         if (intro) continue;
         for (int st : { 0, 6, 10 }) add (stepTime (b, st), kick);
+        if (lateKick > 0) add (b * bar + 2 * step + lateKick * 2 * step, kick);      // a kick on the "a" of one, played as late as a swung sixteenth, with nothing else swung
         for (int st : { 4, 12 }) add (stepTime (b, st), snare);
         // 808: root an octave below the pad's octave (A1 etc.), held for the bar; glide up 5 st in hook bar 3
         std::vector<float> sub ((size_t) (sr * bar * 0.95)); double ph = 0;
@@ -211,7 +212,7 @@ static int transcribeOnly (const char* path, const char* outp)
             for (int i = 0; i < 16; ++i)
             {
                 const double t = r.bars[b] + i * st + (std::getenv ("SQ_NO_SWING") != nullptr ? 0.0 : SqRef::swingShift (r, i, st));      // (SQ_NO_SWING: the transcript without the swing, to measure what writing it buys)
-                if (r.drums[b].kick[(size_t) i] > 0)  ev << "kick\t" << juce::String (t, 4) << "\t0\t0\n";
+                if (r.drums[b].kick[(size_t) i] > 0)  ev << "kick\t" << juce::String (std::getenv ("SQ_NO_SWING") != nullptr ? t : r.bars[b] + i * st + SqRef::kickShift (r, b, i, st), 4) << "\t0\t0\n";
                 if (r.drums[b].snare[(size_t) i] > 0) ev << "snare\t" << juce::String (t, 4) << "\t0\t0\n";
                 if (r.drums[b].hat[(size_t) i] > 0)   ev << "hat\t" << juce::String (t, 4) << "\t0\t0\n";
             }
@@ -302,6 +303,26 @@ int main()
         int falseRolls = 0; for (auto& d : r.drums) falseRolls += d.hatRolls;
         check (falseRolls == 0, "swung straight 16th hats are not read as rolls (" + juce::String (falseRolls) + ")");
         { int extras = 0; for (auto& d : r.drums) extras += (int) d.hatExtra.size(); check (extras == 0, "and no hat is written between their steps (" + juce::String (extras) + ")"); }
+    }
+    {
+        // 2.43: eighth-note hats, so no pair of hats can say the song swings - and one kick a bar on a swung sixteenth
+        auto s = makeSong (86.0, 0.5, false, false, false, 0.62);
+        auto r = SqRef::analyse (s.L.data(), s.R.data(), (int) s.L.size(), s.sr);
+        int late = 0, bars = 0, other = 0; double sum = 0;
+        const double st = r.bars.size() > 1 ? (r.bars[1] - r.bars[0]) / 16.0 : 0.0;
+        for (size_t b = 0; b < r.drums.size(); ++b)
+        {
+            bool any = false; for (int i = 0; i < 16; ++i) any = any || r.drums[b].kick[(size_t) i] > 0;
+            if (! any) continue;
+            ++bars;
+            if (r.drums[b].kick[3] > 0) { ++late; sum += SqRef::kickShift (r, b, 3, st) - SqRef::kickShift (r, b, 0, st); }
+            for (int i : { 1, 2, 4, 5, 7, 8, 9, 11, 12, 13, 14, 15 }) if (r.drums[b].kick[(size_t) i] > 0) ++other;
+        }
+        const double want = (0.62 - 0.5) * 2.0 * st, got = late > 0 ? sum / late : 0.0;
+        check (std::abs (r.bpm - 86.0) < 0.5 && bars >= 20 && late >= bars - 2, "a kick played late is heard: on the swung sixteenth in " + juce::String (late) + " of " + juce::String (bars) + " bars with kicks");
+        check (late > 0 && std::abs (got - want) < 0.010, "and written where it was played: " + juce::String (got * 1000.0, 1) + " ms after its line (played " + juce::String (want * 1000.0, 1) + ")");
+        check (std::abs (r.swing - 0.62) < 0.04, "with eighth-note hats the late kicks give the song's swing (" + juce::String (r.swing * 100, 1) + " %)");
+        check (other <= 2, "and no kick is written where none was played (" + juce::String (other) + ")");
     }
     {
         auto s = makeSong (124.0, 0.5, false);
@@ -528,7 +549,7 @@ int main()
                         for (int i = 0; i < 16; ++i)
                         {
                             const double t = r.bars[b] + i * st + (std::getenv ("SQ_NO_SWING") != nullptr ? 0.0 : SqRef::swingShift (r, i, st));      // (SQ_NO_SWING: the transcript without the swing, to measure what writing it buys)
-                            if (r.drums[b].kick[(size_t) i] > 0)  ev << "kick\t" << juce::String (t, 4) << "\t0\t0\n";
+                            if (r.drums[b].kick[(size_t) i] > 0)  ev << "kick\t" << juce::String (std::getenv ("SQ_NO_SWING") != nullptr ? t : r.bars[b] + i * st + SqRef::kickShift (r, b, i, st), 4) << "\t0\t0\n";
                             if (r.drums[b].snare[(size_t) i] > 0) ev << "snare\t" << juce::String (t, 4) << "\t0\t0\n";
                             if (r.drums[b].hat[(size_t) i] > 0)   ev << "hat\t" << juce::String (t, 4) << "\t0\t0\n";
                         }
