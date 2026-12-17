@@ -349,7 +349,7 @@ inline int runSelfTest()
         Edition::owned() = Edition::Owned { true, true, true, true, true, true, true };
         call ("new_session", R"({"name":"Voice Demo"})");
         // (dev, 2.44) SQUELCH_REPEAT_AUDIT=id,id: build each style's beat and bounce it twice; print how far the two files differ
-        if (const auto ids = juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_AUDIT", {}); ids.isNotEmpty() && ids != "plugins")
+        if (const auto ids = juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_AUDIT", {}); ids.isNotEmpty() && ids != "plugins" && ids != "mix")
         {
             for (auto& id : juce::StringArray::fromTokens (ids, ",", ""))
             {
@@ -387,6 +387,59 @@ inline int runSelfTest()
             return 0;
         }
         auto notes = [] (std::initializer_list<std::array<double, 3>> ns) { juce::String t; for (auto& n : ns) t << (t.isEmpty() ? "" : ",") << "{\"pitch\":" << (int) n[0] << ",\"start_beat\":" << n[1] << ",\"length_beats\":" << n[2] << "}"; return t; };
+        // (dev, 2.49) SQUELCH_REPEAT_AUDIT=mix: what 2.45 left out. Every effect on an AUDIO track (a printed stem), then a
+        // beat with two send buses and a master chain, each asked the null test's own question: does it null with itself?
+        if (juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_AUDIT", {}) == "mix")
+        {
+            const auto only = juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_ONLY", {});
+            auto q = [] (const juce::File& f) { return f.getFullPathName().replace ("\\", "/"); };
+            call ("new_session", R"({"name":"Repeat mix"})");
+            call ("build_beat", R"({"style":"pluggnb","seed":3})");
+            const auto stem = dir.getChildFile ("mix stem.wav"); stem.deleteFile();
+            call ("bounce", R"({"path":")" + q (stem) + R"(","tracks":["Chords"],"start_bar":9,"end_bar":13,"bit_depth":24})");
+            call ("add_track", R"({"kind":"audio","name":"Print"})");
+            call ("import_audio", R"({"track":"Print","path":")" + q (stem) + R"(","start_bar":1})");
+            int same = 0, tried = 0;
+            for (auto& e : Signature::entries())
+            {
+                const juce::String nm (e.name);
+                if (juce::String (e.category) == "Instruments" || (only.isNotEmpty() && ! only.containsIgnoreCase (nm))) continue;
+                if (call ("insert_plugin", "{\"track\":\"Print\",\"plugin\":\"" + nm + "\"}", false).containsIgnoreCase ("error")) { std::printf ("[repeat-audio] %-24s not inserted\n", e.name); continue; }
+                const auto r = juce::JSON::parse (call ("null_test", R"({"action":"session","tracks":["Print"],"start_bar":1,"end_bar":6})", false));
+                ++tried; if ((bool) r["identical"]) ++same;
+                std::printf ("[repeat-audio] %-24s level %6.1f dBFS   %s\n", e.name, (double) r["level_dbfs"], (bool) r["identical"] ? "nulls" : ("DIFFERS " + r["difference_dbfs"].toString() + " dBFS, from " + r["starts_at_seconds"].toString() + " s").toRawUTF8());
+                std::fflush (stdout);
+                call ("remove_plugin", R"({"track":"Print","slot":1})", false);
+            }
+            std::printf ("[repeat-audio] %d of %d effects null on an audio track\n", same, tried);
+            // sends and the master
+            call ("add_send", R"({"track":"Melody","bus":"new","bus_name":"Verb","level_db":-8})");
+            call ("insert_plugin", R"({"track":"Verb","plugin":"Atrium Verb"})");
+            call ("add_send", R"({"track":"Pad","bus":"Verb","level_db":-10})");
+            call ("add_send", R"({"track":"Drums","bus":"new","bus_name":"Echo","level_db":-12})");
+            call ("insert_plugin", R"({"track":"Echo","plugin":"Spindle Delay"})");
+            call ("add_send", R"({"track":"Print","bus":"Echo","level_db":-9})");
+            auto sends = juce::JSON::parse (call ("null_test", R"({"action":"session","start_bar":1,"end_bar":13})", false));
+            std::printf ("[repeat-mix] with two send buses (a reverb, a delay): %s\n", sends["summary"].toString().toRawUTF8());
+            // each master insert on its own first, to say which one it is when the chain does not null
+            for (auto* m : { "Spectra EQ", "Torque Comp", "Kiln", "Apex Multiband", "Summit Limiter", "Apex Dynamics", "Atrium Verb", "Voltage Tape" })
+            {
+                if (call ("insert_plugin", "{\"track\":\"master\",\"plugin\":\"" + juce::String (m) + "\"}", false).containsIgnoreCase ("error")) { std::printf ("[repeat-master] %-18s not inserted\n", m); continue; }
+                const auto r = juce::JSON::parse (call ("null_test", R"({"action":"session","start_bar":1,"end_bar":9})", false));
+                const auto r2 = juce::JSON::parse (call ("null_test", R"({"action":"session","start_bar":1,"end_bar":9})", false));
+                std::printf ("[repeat-master] %-18s first pair: %s   second pair: %s\n", m, (bool) r["identical"] ? "nulls" : ("DIFFERS " + r["difference_dbfs"].toString() + " dBFS (peak " + r["difference_peak_dbfs"].toString() + ") from " + r["starts_at_seconds"].toString() + " s").toRawUTF8(),
+                             (bool) r2["identical"] ? "nulls" : ("DIFFERS " + r2["difference_dbfs"].toString() + " dBFS").toRawUTF8());
+                std::fflush (stdout);
+                call ("remove_plugin", R"({"track":"master","slot":1})", false);
+            }
+            for (auto* m : { "Spectra EQ", "Torque Comp", "Kiln", "Apex Multiband", "Summit Limiter" }) std::printf ("[repeat-mix] insert %s: %s\n", m, call ("insert_plugin", "{\"track\":\"master\",\"plugin\":\"" + juce::String (m) + "\"}", false).substring (0, 200).toRawUTF8());
+            auto master = juce::JSON::parse (call ("null_test", R"({"action":"session","start_bar":1,"end_bar":13})", false));
+            std::printf ("[repeat-mix] and five master inserts: %s\n", master["summary"].toString().toRawUTF8());
+            if (! (bool) master["identical"]) std::printf ("[repeat-mix] tracks that differ: %s | that null: %s | %s\n", juce::JSON::toString (master["tracks_that_differ"], true).toRawUTF8(), master["tracks_that_null"].toString().toRawUTF8(), master["note"].toString().toRawUTF8());
+            auto dith = juce::JSON::parse (call ("get_session", "{}"));
+            std::printf ("[repeat-mix] master inserts: %s\n", juce::JSON::toString (dith["master_inserts"], true).toRawUTF8());
+            return 0;
+        }
         // (dev, 2.45) SQUELCH_REPEAT_AUDIT=plugins: every instrument plays the same two bars, every effect is put after one
         // instrument playing them, and each is bounced three times; print how far the bounces differ
         if (juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_AUDIT", {}) == "plugins")
@@ -3001,6 +3054,37 @@ inline int runSelfTest()
                              + two["difference_against_audio_db"].toString() + " dB ABOVE the audio)");
                     call ("null_test", R"({"a":"/no/such/file.wav","b":"/no/such/other.wav"})", false);
                     for (auto& f : { before, diff, fa, fb }) f.deleteFile();
+                }
+                // 2.49: and the mix around the tracks repeats too. The audit (SQUELCH_REPEAT_AUDIT=mix with --voice-demo) put
+                // every effect on an audio track, two send buses and eight master inserts: the multiband on the master gave a
+                // first bounce 104 dB under full scale away from every later one, because its gain smoothing started where
+                // the last render had left it. Kept here: a reverb on a send bus and that multiband on the master, FIRST pair.
+                {
+                    call ("add_send", R"({"track":"Melody","bus":"new","bus_name":"Null Verb","level_db":-8})");
+                    call ("insert_plugin", R"({"track":"Null Verb","plugin":"Atrium Verb"})");
+                    call ("insert_plugin", R"({"track":"master","plugin":"Apex Multiband"})");
+                    auto first = juce::JSON::parse (call ("null_test", R"({"action":"session","start_bar":1,"end_bar":9})"));
+                    auto again = juce::JSON::parse (call ("null_test", R"({"action":"session","start_bar":1,"end_bar":9})"));
+                    check ((bool) first["identical"] && (bool) again["identical"] && (juce::int64) first["samples_compared"] > 100000,
+                           "null test: with a reverb on a send bus and a multiband on the master, the first two bounces after they go in null, and so do the next two ("
+                             + first["summary"].toString() + ")");
+                    call ("remove_plugin", R"({"track":"master","slot":"Apex Multiband"})");
+                    call ("delete_track", R"({"track":"Null Verb"})");
+                    // the same audit found the engine dropping a fifth master insert without a word, and the tool reporting it in
+                    // "slot 0". The master now takes as many as a track; a refused insert is an error.
+                    const int had = juce::JSON::parse (call ("get_session", "{}"))["master_inserts"].size();
+                    juce::String lastIns;
+                    for (auto* m : { "Spectra EQ", "Torque Comp", "Kiln", "Apex Multiband", "Apex Dynamics", "Summit Limiter" }) lastIns = call ("insert_plugin", "{\"track\":\"master\",\"plugin\":\"" + juce::String (m) + "\"}");
+                    const auto mi = juce::JSON::parse (call ("get_session", "{}"))["master_inserts"];
+                    check (mi.size() == had + 6 && mi[mi.size() - 1].toString() == "Summit Limiter" && ! lastIns.contains ("slot 0"),
+                           "master inserts: six go on the master and the limiter is the last of them (" + juce::String (mi.size()) + " listed, " + juce::String (had) + " before)");
+                    int went = 0; juce::String refusal;
+                    for (int k = had + 6; k < 16; ++k) { call ("insert_plugin", R"({"track":"master","plugin":"Spectra EQ"})"); ++went; }
+                    refusal = call ("insert_plugin", R"({"track":"master","plugin":"Spectra EQ"})", false);
+                    check (refusal.contains ("already holds") && went > 0 && juce::JSON::parse (call ("get_session", "{}"))["master_inserts"].size() == had + 6 + went,
+                           "master inserts: when the master is full the tool says so and names how many it holds (after " + juce::String (went) + " more)");
+                    for (int k = 0; k < 6 + went; ++k) call ("remove_plugin", "{\"track\":\"master\",\"slot\":" + juce::String (had + 1) + "}");
+                    check (juce::JSON::parse (call ("get_session", "{}"))["master_inserts"].size() == had, "master inserts: and the master is back to what it held");
                 }
             }
             // 2.45: ...and so is every plug-in on its own. All 155 were bounced three times each (SQUELCH_REPEAT_AUDIT=plugins
