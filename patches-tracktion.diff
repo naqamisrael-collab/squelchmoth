@@ -5790,6 +5790,33 @@ index 6e05c7a0663..6c557888063 100644
  
      void process (int numSamples)
      {
+diff --git a/modules/tracktion_engine/plugins/effects/tracktion_PitchShift.cpp b/modules/tracktion_engine/plugins/effects/tracktion_PitchShift.cpp
+index 38a7b7e5bb1..e222385fdde 100644
+--- a/modules/tracktion_engine/plugins/effects/tracktion_PitchShift.cpp
++++ b/modules/tracktion_engine/plugins/effects/tracktion_PitchShift.cpp
+@@ -18,9 +18,11 @@ struct PitchShiftPlugin::Pimpl
+     {
+     }
+ 
+-    void initialise (double sr, float semitonesUp, TimeStretcher::Mode newMode, TimeStretcher::ElastiqueProOptions newOptions)
++    void initialise (double sr, float semitonesUp, TimeStretcher::Mode newMode, TimeStretcher::ElastiqueProOptions newOptions, bool fresh = false)
+     {
+-        if (timestretcher == nullptr || mode != newMode || elastiqueOptions != newOptions)
++        // Squelchmoth 2.50: a plug-in being prepared gets a new stretcher. reset() on a used one left a trace of what it
++        // had played, so the first bounce after inserting it differed from every later one (-170 dBFS).
++        if (fresh || timestretcher == nullptr || mode != newMode || elastiqueOptions != newOptions)
+         {
+             mode = newMode;
+             elastiqueOptions = newOptions;
+@@ -164,7 +166,7 @@ const char* PitchShiftPlugin::xmlTypeName = "pitchShifter";
+ void PitchShiftPlugin::initialise (const PluginInitialisationInfo& info)
+ {
+     pimpl->initialise (info.sampleRate, semitones->getCurrentValue(),
+-                       (TimeStretcher::Mode) mode.get(), elastiqueOptions.get());
++                       (TimeStretcher::Mode) mode.get(), elastiqueOptions.get(), true);
+ }
+ 
+ void PitchShiftPlugin::deinitialise()
 diff --git a/modules/tracktion_engine/plugins/effects/tracktion_Reverb.cpp b/modules/tracktion_engine/plugins/effects/tracktion_Reverb.cpp
 index 75134e23170..dce2a79ab38 100644
 --- a/modules/tracktion_engine/plugins/effects/tracktion_Reverb.cpp

@@ -1726,6 +1726,7 @@ private:
                  if (act != "session") return ToolResult::error ("action is files, session or against.");
                  const auto f1 = tmp.getChildFile ("one.wav"), f2 = tmp.getChildFile ("two.wav");
                  if (auto b1 = bounceTo (f1); b1.isError) return b1;
+                 if (NullTest::betweenBouncesForTests) NullTest::betweenBouncesForTests();
                  if (auto b2 = bounceTo (f2); b2.isError) return b2;
                  const auto r = NullTest::compareFiles (f1, f2, has (a, "difference_path") ? juce::File (str (a, "difference_path")) : juce::File());
                  if (! r.ok) return ToolResult::error (r.error);
@@ -1741,6 +1742,7 @@ private:
                          auto so = obj(); set (so, "folder", d.getFullPathName()); set (so, "dither", false); set (so, "bit_depth", 32); set (so, "name_template", "{n} {track}");
                          for (auto* k : { "start_bar", "end_bar", "start_seconds", "end_seconds", "tracks", "tail_seconds" }) if (has (a, k)) set (so, k, a[k]);
                          if (call ("export_stems", so).isError) stemsOk = false;
+                         if (d == d1 && NullTest::betweenBouncesForTests) NullTest::betweenBouncesForTests();
                      }
                      if (stemsOk)
                          for (auto& sf : d1.findChildFiles (juce::File::findFiles, false, "*.wav"))

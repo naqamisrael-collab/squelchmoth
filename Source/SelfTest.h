@@ -389,6 +389,29 @@ inline int runSelfTest()
         auto notes = [] (std::initializer_list<std::array<double, 3>> ns) { juce::String t; for (auto& n : ns) t << (t.isEmpty() ? "" : ",") << "{\"pitch\":" << (int) n[0] << ",\"start_beat\":" << n[1] << ",\"length_beats\":" << n[2] << "}"; return t; };
         // (dev, 2.49) SQUELCH_REPEAT_AUDIT=mix: what 2.45 left out. Every effect on an AUDIO track (a printed stem), then a
         // beat with two send buses and a master chain, each asked the null test's own question: does it null with itself?
+        // (dev, 2.50) SQUELCH_SCRIPT=<file>: a JSON list of steps run in order, so a question about the engine can be asked
+        // without a rebuild. A step is {"tool":"name","args":{...}} (the answer is printed) or {"compare":["a.wav","b.wav"]}.
+        // "$DIR" in any string is the output folder.
+        if (const auto sf = juce::SystemStats::getEnvironmentVariable ("SQUELCH_SCRIPT", {}); sf.isNotEmpty())
+        {
+            const auto steps = juce::JSON::parse (juce::File (sf).loadFileAsString().replace ("$DIR", dir.getFullPathName().replace ("\\", "/")));
+            for (int i = 0; i < steps.size(); ++i)
+            {
+                const auto& st = steps[i];
+                // {"free_context":true}: no playback graph, so a plug-in inserted next has never processed a block when it is first bounced
+                if (st.hasProperty ("free_context")) { session->edit->getTransport().freePlaybackContext(); continue; }
+                if (st.hasProperty ("compare"))
+                {
+                    const auto d = compareAudioFiles (juce::File (st["compare"][0].toString()), juce::File (st["compare"][1].toString()));
+                    std::printf ("[script] compare %s | %s: level %.1f dBFS, difference %.1f dBFS, %lld of %lld samples differ\n", juce::File (st["compare"][0].toString()).getFileName().toRawUTF8(),
+                                 juce::File (st["compare"][1].toString()).getFileName().toRawUTF8(), d.mixDb, d.diffDb, (long long) d.differing, (long long) d.length * 2);
+                }
+                else
+                    std::printf ("[script] %s -> %s\n", st["tool"].toString().toRawUTF8(), call (st["tool"].toString(), juce::JSON::toString (st["args"], true), false).substring (0, (int) st.getProperty ("show", 300)).replace ("\n", " ").toRawUTF8());
+                std::fflush (stdout);
+            }
+            return 0;
+        }
         if (juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_AUDIT", {}) == "mix")
         {
             const auto only = juce::SystemStats::getEnvironmentVariable ("SQUELCH_REPEAT_ONLY", {});
@@ -406,7 +429,9 @@ inline int runSelfTest()
                 if (juce::String (e.category) == "Instruments" || (only.isNotEmpty() && ! only.containsIgnoreCase (nm))) continue;
                 if (call ("insert_plugin", "{\"track\":\"Print\",\"plugin\":\"" + nm + "\"}", false).containsIgnoreCase ("error")) { std::printf ("[repeat-audio] %-24s not inserted\n", e.name); continue; }
                 const auto r = juce::JSON::parse (call ("null_test", R"({"action":"session","tracks":["Print"],"start_bar":1,"end_bar":6})", false));
-                ++tried; if ((bool) r["identical"]) ++same;
+                const auto rr = juce::JSON::parse (call ("null_test", R"({"action":"session","tracks":["Print"],"start_bar":1,"end_bar":6})", false));
+                if (! (bool) rr["identical"]) std::printf ("[repeat-audio] %-24s second pair DIFFERS %s dBFS\n", e.name, rr["difference_dbfs"].toString().toRawUTF8());
+                ++tried; if ((bool) r["identical"] && (bool) rr["identical"]) ++same;
                 std::printf ("[repeat-audio] %-24s level %6.1f dBFS   %s\n", e.name, (double) r["level_dbfs"], (bool) r["identical"] ? "nulls" : ("DIFFERS " + r["difference_dbfs"].toString() + " dBFS, from " + r["starts_at_seconds"].toString() + " s").toRawUTF8());
                 std::fflush (stdout);
                 call ("remove_plugin", R"({"track":"Print","slot":1})", false);
@@ -3079,12 +3104,31 @@ inline int runSelfTest()
                     check (mi.size() == had + 6 && mi[mi.size() - 1].toString() == "Summit Limiter" && ! lastIns.contains ("slot 0"),
                            "master inserts: six go on the master and the limiter is the last of them (" + juce::String (mi.size()) + " listed, " + juce::String (had) + " before)");
                     int went = 0; juce::String refusal;
-                    for (int k = had + 6; k < 16; ++k) { call ("insert_plugin", R"({"track":"master","plugin":"Spectra EQ"})"); ++went; }
-                    refusal = call ("insert_plugin", R"({"track":"master","plugin":"Spectra EQ"})", false);
+                    while (session->edit->getMasterPluginList().canInsertPlugin() && went < 100) { call ("insert_plugin", R"({"track":"master","plugin":"Portcullis Gate"})"); ++went; }
+                    refusal = call ("insert_plugin", R"({"track":"master","plugin":"Portcullis Gate"})", false);
                     check (refusal.contains ("already holds") && went > 0 && juce::JSON::parse (call ("get_session", "{}"))["master_inserts"].size() == had + 6 + went,
                            "master inserts: when the master is full the tool says so and names how many it holds (after " + juce::String (went) + " more)");
                     for (int k = 0; k < 6 + went; ++k) call ("remove_plugin", "{\"track\":\"master\",\"slot\":" + juce::String (had + 1) + "}");
                     check (juce::JSON::parse (call ("get_session", "{}"))["master_inserts"].size() == had, "master inserts: and the master is back to what it held");
+                    // 2.50: the branch of the null test that names the tracks. Nothing in a test session differs between two
+                    // bounces any more, so the test turns one track down 1 dB between them (and back between the stem passes).
+                    {
+                        te::AudioTrack* firstTrack = nullptr;      // a track that is playing in the first four bars: the drums if there are any
+                        for (auto* t : te::getAudioTracks (*session->edit)) if (firstTrack == nullptr || t->getName().containsIgnoreCase ("drum")) { firstTrack = t; if (t->getName().containsIgnoreCase ("drum")) break; }
+                        auto* fader = firstTrack != nullptr ? firstTrack->getVolumePlugin() : nullptr;
+                        const float was = fader != nullptr ? fader->getVolumeDb() : 0.0f;
+                        const auto firstName = firstTrack != nullptr ? firstTrack->getName() : juce::String();
+                        int n = 0;
+                        NullTest::betweenBouncesForTests = [&] { if (fader != nullptr) fader->setVolumeDb ((n++ % 2) == 0 ? was - 1.0f : was); };
+                        auto named = juce::JSON::parse (call ("null_test", R"({"action":"session","start_bar":9,"end_bar":13})"));
+                        NullTest::betweenBouncesForTests = nullptr;
+                        if (fader != nullptr && (n % 2) == 1) fader->setVolumeDb (was);      // (the bounces nulled, so the second call never came)
+                        const auto td = named["tracks_that_differ"];
+                        check (! (bool) named["identical"] && td.size() == 1 && td[0]["track"].toString() == firstName && named["tracks_that_null"].toString().isNotEmpty() && ! named.hasProperty ("note")
+                                 && std::abs ((double) named["b_is_a_louder_db"]) < 1.01 && n == 2,
+                               "null test: when one track is 1 dB down in the second bounce, that track and no other is named (" + juce::JSON::toString (td, true) + "; nulling: " + named["tracks_that_null"].toString() + ")");
+                        check (fader != nullptr && fader->getVolumeDb() == was, "null test: and the track is back at its level");
+                    }
                 }
             }
             // 2.45: ...and so is every plug-in on its own. All 155 were bounced three times each (SQUELCH_REPEAT_AUDIT=plugins
@@ -3113,6 +3157,47 @@ inline int runSelfTest()
                     for (auto& f : w) f.deleteFile();
                 }
                 check (same == tried, "bounce three times: " + juce::String (same) + " of " + juce::String (tried) + " plug-ins that used to differ give the same file each time" + (bad.isEmpty() ? juce::String() : " - not " + bad));
+            }
+            // 2.50: what bouncing each plug-in alone could not show. A de-esser whose filters kept ringing at 1e-15 from the
+            // last render bounced the same every time by itself and differently with a reverb after it (the reverb heard the
+            // ringing in the pre-roll); a tape delay began each render gliding from the last tempo's delay time; the rack's
+            // default chain holds that de-esser and a plate. Each chain here at 144 bpm, three bounces, sample for sample.
+            {
+                int same = 0, tried = 0; juce::String bad;
+                const std::vector<juce::StringArray> chains { { "Hush De-Ess 2", "Foil Plate Lite" }, { "Hive Rack" }, { "Spindle Delay" }, { "Helix Pitch", "Foil Plate Lite" }, { "Voltage Mu", "Foil Plate Lite" } };
+                for (auto& chainNames : chains)
+                {
+                    call ("new_session", R"({"name":"Bounce a chain three times"})");
+                    call ("set_tempo", R"({"bpm":144})");
+                    call ("add_track", R"({"kind":"instrument","name":"T","instrument":"Pollen"})");
+                    for (auto& nm : chainNames) call ("insert_plugin", "{\"track\":\"T\",\"plugin\":\"" + nm + "\"}");
+                    call ("create_midi_clip", R"({"track":"T","length_bars":2,"notes":[{"pitch":36,"start_beat":0,"length_beats":0.4},{"pitch":60,"start_beat":0,"length_beats":1.8},{"pitch":64,"start_beat":0,"length_beats":1.8},{"pitch":67,"start_beat":0,"length_beats":1.8},{"pitch":72,"start_beat":2,"length_beats":0.9},{"pitch":57,"start_beat":4,"length_beats":1.8},{"pitch":65,"start_beat":4,"length_beats":1.8}]})");
+                    juce::File w[3];
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        w[k] = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_chain_" + juce::String (k) + ".wav"); w[k].deleteFile();
+                        call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","tracks":["T"],"start_bar":1,"end_bar":4,"bit_depth":32})");
+                    }
+                    const auto d1 = compareAudioFiles (w[0], w[1]), d2 = compareAudioFiles (w[1], w[2]);
+                    ++tried;
+                    if (d1.length > 0 && d1.mixDb > -60.0 && d1.differing == 0 && d2.differing == 0) ++same;
+                    else bad << chainNames.joinIntoString (" + ") << " (" << juce::String (d1.diffDb, 1) << " / " << juce::String (d2.diffDb, 1) << " dBFS) ";
+                    for (auto& f : w) f.deleteFile();
+                }
+                check (same == tried, "bounce a chain three times: " + juce::String (same) + " of " + juce::String (tried) + " chains (a de-esser into a plate, the rack's default chain, a tape delay at 144, a pitch shifter and a vari-mu into a plate) give the same file each time"
+                                        + (bad.isEmpty() ? juce::String() : " - not " + bad));
+                // the vari-mu's tube pair, set up, played and set up again, rests at the same voltage to the last bit - for every
+                // one of 400 units (each instance draws its own tubes; about one unit in three used to land 1e-11 V away)
+                int offUnits = 0;
+                for (int unit = 1; unit <= 400; ++unit)
+                {
+                    SqMu::Stage st; st.prepare (SqVoltageMuPlugin::tubeFor (unit, 0), SqVoltageMuPlugin::tubeFor (unit, 1), {});
+                    const double rest1 = st.process (0.0, 0.0);
+                    for (int i = 0; i < 2000; ++i) st.process (0.4 * std::sin (i * 0.05), -2.0 * (i % 500) / 500.0);
+                    st.prepare (SqVoltageMuPlugin::tubeFor (unit, 0), SqVoltageMuPlugin::tubeFor (unit, 1), {});
+                    if (st.process (0.0, 0.0) != rest1) ++offUnits;
+                }
+                check (offUnits == 0, "vari-mu: set up again after playing, the tube pair rests exactly where it did the first time in all 400 units (" + juce::String (offUnits) + " differ)");
             }
             // SQUELCH_TEST_EXTRA_RENDERS=id:seed,id:seed (with SQUELCH_TEST_KEEP_RENDERS): render records the gate
             // does NOT use, with their notes, and check nothing. Every Listener threshold since 2.8.0 was chosen on

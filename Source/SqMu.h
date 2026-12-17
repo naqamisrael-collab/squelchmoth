@@ -28,7 +28,15 @@ namespace SqMu
     /** The push-pull pair. No capacitors in the signal path: each plate settles at once for its grid voltage. */
     struct Stage
     {
-        void prepare (const Remote& first, const Remote& second, const Circuit& circuit) { t[0] = first; t[1] = second; c = circuit; vp[0] = vp[1] = c.bplus * 0.5; solve (0, c.rest); solve (1, c.rest); }
+        void prepare (const Remote& first, const Remote& second, const Circuit& circuit)
+        {
+            // 2.50: the solver starts from nothing each time the pair is set up. It used to start from where the last render
+            // had left its slope, and for some units (each instance draws its own tubes) arrived at a resting point 1e-11 V
+            // away: a standing 4.6e-20 in the output with the other sign, 60 to 90 differing samples between the first
+            // bounce and the second. About one unit in three did it.
+            t[0] = first; t[1] = second; c = circuit; vp[0] = vp[1] = c.bplus * 0.5; vgLast[0] = vgLast[1] = 1.0e9; slope[0] = slope[1] = 0.0;
+            solve (0, c.rest); solve (1, c.rest);
+        }
         /** One plate's voltage for its grid voltage: Vp = B - Ra Ip(Vp, Vg), by Newton's method from where it was. */
         double solve (int i, double vg)
         {

@@ -296,8 +296,11 @@ public:
    #endif
     bool autoInitialiseDeviceManager() override                      { return true; }
     /** 2.49: the engine allows four master inserts and drops a fifth without a word (a mastering chain of EQ, compressor,
-        saturator, multiband and limiter lost its limiter). The master takes as many as a track does. */
-    te::EditLimits getEditLimits() override                              { auto l = te::EngineBehaviour::getEditLimits(); l.maxNumMasterPlugins = l.maxPluginsOnTrack; return l; }
+        saturator, multiband and limiter lost its limiter).
+        2.50: its limits also count what the user never sees as an insert - the fader, the meter, every send, the pan and
+        mono-sum units - so a track with many sends ran out sooner than one without. Both limits are now far above anything
+        a mix uses, so the engine never refuses a plug-in a session needs. */
+    te::EditLimits getEditLimits() override                          { auto l = te::EngineBehaviour::getEditLimits(); l.maxPluginsOnTrack = 64; l.maxNumMasterPlugins = 64; return l; }
     juce::String getDefaultAudioRecordingFilePattern() override      { return "%projectdir%/Audio Files/%edit%_%track%_Take_%take%"; }
     bool autoAddClipEdgeFades() override                             { return true; }
 
