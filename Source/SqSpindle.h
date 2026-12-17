@@ -66,10 +66,12 @@ public:
     void initialise (const te::PluginInitialisationInfo& info) override
     {
         sr = info.sampleRate > 0 ? info.sampleRate : 48000.0;
-        fill (engine.p); engine.prepare (sr, juce::jmax (64, info.blockSizeSamples));
+        bpm = edit.tempoSequence.getBpmAt (te::TimePosition());   // 2.50: not the tempo the last render ended on (or 120 the first time)
+        fill (engine.p); engine.prepare (sr, juce::jmax (64, info.blockSizeSamples)); fresh = true;
     }
     void deinitialise() override {}
-    void reset() override { engine.reset(); }
+    void reset() override { engine.reset(); fresh = true; }
+    bool fresh = true;
 
     void applyToBuffer (const te::PluginRenderContext& fc) override
     {
@@ -77,6 +79,10 @@ public:
         SCOPED_REALTIME_CHECK juce::ScopedNoDenormals nd;
         bpm = edit.tempoSequence.getBpmAt (fc.editTime.getStart());
         fill (engine.p);
+        // 2.50: the first block after a reset starts AT its delay times. The tape and analog characters glide to a new time
+        // and never quite arrive, so a render that began from another tempo's time stayed a hair off for its whole length
+        // (-200 dBFS against the next bounce of the same session).
+        if (fresh) { engine.snapTimes(); fresh = false; }
         auto& b = *fc.destBuffer; const int nch = juce::jmin (2, b.getNumChannels()), n = fc.bufferNumSamples, s0 = fc.bufferStartSample;
         if (nch <= 0) return;
         float* ch[2] = { b.getWritePointer (0, s0), b.getWritePointer (nch > 1 ? 1 : 0, s0) };

@@ -675,6 +675,11 @@ namespace Voice
                 setSplit (p.splitHz);
                 for (auto& e : eHigh) e = 0; for (auto& e : eAll) e = 0; pending = false; kind = none; eventLen = 0; grDb = 0; histW = 0; for (auto& h : history) h = {}; acc = 0; accHi = 0; accCount = 0;
                 learnReset();
+                // 2.50: and the filters and the gain start from rest. They kept ringing from the last render at 1e-15 or so -
+                // nothing a file holds, but a reverb after the de-esser took it in during the pre-roll and its whole tail
+                // came out one rounding step different (-171 dBFS between the first bounce and the next).
+                for (int c = 0; c < 2; ++c) for (auto* f : { &lo1[c], &lo2[c], &hi1[c], &hi2[c] }) f->z1 = f->z2 = 0;
+                targetGr = grSm = 0; hiDbNow = startDb = peakDb = -100; tNow = 0; histTick = 0;
             }
             Params p;
             void setSplit (float hz)

@@ -7,6 +7,10 @@
 
 namespace NullTest
 {
+    /** Self-test only: called between the two bounces (and the two stem passes) of a session null test, so the test can
+        make the session differ on purpose and see the tracks named. Empty in the app. */
+    inline std::function<void()> betweenBouncesForTests;
+
     struct Result
     {
         bool ok = false; juce::String error;

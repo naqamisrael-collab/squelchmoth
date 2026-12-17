@@ -115,6 +115,8 @@ namespace SqSpindle
             wowPh = 0; flutPh = 0.37; duckEnv = 0; frz = p.freeze ? 1 : 0;
         }
 
+        /** Delay times jump to where the settings put them (no glide, no cross-fade). */
+        void snapTimes() { for (int c = 0; c < 2; ++c) { cur[c] = target (c); old[c] = cur[c]; fade[c] = 1; } }
         void process (float* const* ch, int nch, int n)
         {
             const auto cd = defaultsFor (p.character);
