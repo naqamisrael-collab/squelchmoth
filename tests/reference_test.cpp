@@ -305,6 +305,21 @@ int main()
         { int extras = 0; for (auto& d : r.drums) extras += (int) d.hatExtra.size(); check (extras == 0, "and no hat is written between their steps (" + juce::String (extras) + ")"); }
     }
     {
+        // 2.46: the rule that takes hats out of a drumless passage must leave a REAL hat-only intro alone. This song's
+        // first eight bars are a pad and eighth-note hats, with no kick and no snare.
+        auto s = makeSong (124.0, 0.5, false);
+        auto r = SqRef::analyse (s.L.data(), s.R.data(), (int) s.L.size(), s.sr);
+        int introHats = 0, introBars = 0;
+        for (size_t b = 0; b < r.drums.size(); ++b)
+        {
+            if (r.bars[b] > 6.5 * 4.0 * 60.0 / 124.0) break;
+            bool drums = false; int n = 0;
+            for (int i = 0; i < 16; ++i) { n += r.drums[b].hat[(size_t) i] > 0; drums = drums || r.drums[b].kick[(size_t) i] > 0 || r.drums[b].snare[(size_t) i] > 0; }
+            if (! drums) { introHats += n; ++introBars; }
+        }
+        check (introBars >= 5 && introHats >= introBars * 7 && introHats <= introBars * 9, "an intro of hats alone keeps its hats: " + juce::String (introHats) + " in " + juce::String (introBars) + " bars with no kick or snare (8 a bar played)");
+    }
+    {
         // 2.43: eighth-note hats, so no pair of hats can say the song swings - and one kick a bar on a swung sixteenth
         auto s = makeSong (86.0, 0.5, false, false, false, 0.62);
         auto r = SqRef::analyse (s.L.data(), s.R.data(), (int) s.L.size(), s.sr);
