@@ -295,6 +295,9 @@ public:
     bool canScanPluginsOutOfProcess() override                       { return true; }
    #endif
     bool autoInitialiseDeviceManager() override                      { return true; }
+    /** 2.49: the engine allows four master inserts and drops a fifth without a word (a mastering chain of EQ, compressor,
+        saturator, multiband and limiter lost its limiter). The master takes as many as a track does. */
+    te::EditLimits getEditLimits() override                              { auto l = te::EngineBehaviour::getEditLimits(); l.maxNumMasterPlugins = l.maxPluginsOnTrack; return l; }
     juce::String getDefaultAudioRecordingFilePattern() override      { return "%projectdir%/Audio Files/%edit%_%track%_Take_%take%"; }
     bool autoAddClipEdgeFades() override                             { return true; }
 

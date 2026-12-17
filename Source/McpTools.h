@@ -1231,6 +1231,9 @@ private:
 
                  if (p->isSynth() && t != nullptr) index = 0;   // instruments go first
                  list->insertPlugin (p, index, nullptr);
+                 if (! list->contains (p.get()))                 // 2.49: the engine refused it (the list is full) - say so, not "inserted in slot 0"
+                     return ToolResult::error ("'" + Signature::displayName (*p) + "' was not inserted: " + (t != nullptr ? "that track" : "the master") + " already holds "
+                                               + juce::String (Session::getInserts (*list, t).size()) + " inserts, which is as many as it takes. Remove one first (remove_plugin).");
 
                  if (auto ext = dynamic_cast<te::ExternalPlugin*> (p.get()))          // 1.84: a third-party plug-in that did not load is not left on the track as an empty shell
                      if (ext->getAudioPluginInstance() == nullptr)

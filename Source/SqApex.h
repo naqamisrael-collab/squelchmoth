@@ -472,6 +472,7 @@ public:
         for (auto& ch : xo) for (auto& f : ch) f.reset();
         for (auto& ch : aps) for (auto& row : ch) for (auto& f : row) f.reset();
         for (auto& d : det) d.prepare (sr);
+        for (auto& bl : bal) bl = {};   // gain smoothing starts from rest, so a bounce repeats
         lastX.fill (-1.0f);
         linActive = linearPhase.get();
         if (linActive) buildFir();
