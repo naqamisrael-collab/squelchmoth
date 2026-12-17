@@ -750,7 +750,7 @@ namespace SqRef
             std::printf ("   threshold %.1f  floor %.1f\n", backT, backFloor);
         }
         auto vel = [&] (float pk, float ref) { return juce::jlimit (0.1f, 1.0f, 1.0f + dbRel (pk, ref) / 24.0f); };
-        struct HatCand { float level, vel; bool could, soft; float tail; };
+        struct HatCand { float level, vel; bool could, soft; float tail; float rise = 0, sharp = 0, flat = 1; };
         std::vector<HatCand> hatCand;                           // per step, bar after bar: for "a hat between two hats" below
         std::set<size_t> struckKick;                           // steps the strike alone makes a kick: not for the knock pass to undo
         std::vector<float> rollVel;                             // per step, bar after bar: the velocity a roll hit would get, or 0
@@ -854,7 +854,8 @@ namespace SqRef
                 // anything lower adds only false ones.)
                 const bool hatHit = sf.h.riseDb >= 6.0f && dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling;
                 hatCand.push_back ({ dbRel (sf.h.peak, refH), vel (sf.h.peak, refH), sf.h.riseDb >= 2.0f && dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling,
-                                     dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling, dbRel (sf.h.peak, refH) + sf.h.shoulderDb });
+                                     dbRel (sf.h.peak, refH) > -22.0f && hatNoise && ! hatFalling, dbRel (sf.h.peak, refH) + sf.h.shoulderDb,
+                                     sf.h.riseDb, sf.h.sharpDb, f.flatPres.empty() ? 1.0f : f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)] });
                 if (std::getenv ("SQ_HAT_DEBUG") != nullptr)       // t, hit, rise over floor, level, sharp, shoulder, flatness, falling, kick
                     std::printf ("[hh]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.3f\t%d\t%d\t%d\n", r.bars[b] + i * step, (int) hatHit, sf.h.riseDb, dbRel (sf.h.peak, refH), sf.h.sharpDb, sf.h.shoulderDb,
                                  f.flatPres.empty() ? 0.0f : f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)], (int) hatFalling, (int) kickHit, i);
@@ -1210,6 +1211,29 @@ namespace SqRef
                     drop[(size_t) weak] = 1;
                 }
             for (size_t q = 0; q < hit.size(); ++q) if (drop[q]) r.drums[q / 16].kick[q % 16] = 0.0f;
+        }
+        // ---- hats where there are no drums (2.46) --------------------------------------------------------------
+        // The largest class of false hat left, on sixty-five renders: an intro with no drums in it, written as a hat on
+        // every sixteenth - 260 of one record's 281 false hats, in its first eight bars. What plays there is a keyboard
+        // with a tremolo: bright enough to rise 6 dB in the hat band sixteen times a bar. A real hat-only intro exists,
+        // so the passage alone decides nothing. But with no drums to mask it a real hat is noise and it jumps: where no
+        // kick and no snare is written within a bar either side, a "hat" that is mostly tone (flatness under 0.08;
+        // hats alone read 0.2 to 0.6) and either creeps up (under 10 dB inside 8 ms) or barely rises (under 10 dB) is
+        // not one. Sixty-five renders: 463 false hats gone for 49 true (two garage intros whose hats sit under a
+        // chord). Without the second half: 511 for 86. With drums near, the same test would cost 906 true hats.
+        {
+            const size_t nSteps = juce::jmin (hatCand.size(), r.drums.size() * 16);
+            std::vector<char> drum (nSteps, 0);
+            for (size_t k = 0; k < nSteps; ++k) drum[k] = r.drums[k / 16].kick[k % 16] > 0 || r.drums[k / 16].snare[k % 16] > 0;
+            std::vector<int> pre (nSteps + 1, 0); for (size_t k = 0; k < nSteps; ++k) pre[k + 1] = pre[k] + drum[k];
+            for (size_t k = 0; k < nSteps; ++k)
+            {
+                if (r.drums[k / 16].hat[k % 16] <= 0) continue;
+                const size_t lo = k >= 16 ? k - 16 : 0, hi = juce::jmin (nSteps, k + 17);
+                if (pre[hi] - pre[lo] > 0) continue;
+                const auto& c = hatCand[k];
+                if (c.flat < 0.08f && (c.sharp < 10.0f || c.rise < 10.0f)) r.drums[k / 16].hat[k % 16] = 0.0f;
+            }
         }
         // ---- a kick's click is not a hat -----------------------------------------------------------------------
         // The largest class of false hat on twenty-seven renders: a kick whose click reaches the hat band, with no
