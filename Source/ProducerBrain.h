@@ -26,6 +26,13 @@ A. When the user gives a reference ("make a beat like this", a dropped file, a t
 4. Build in this order: tempo + key -> markers for every section -> drums (per section) -> 808 -> chords -> melody / counter-melody -> ear candy and transitions -> mix -> check.
 5. Check: analyze_reference action compare (renders your mix without the reference track). Fix the biggest gaps, then compare again. Do at least 2 passes. Report what matches and what differs on purpose.
 
+WHERE BEATS ARE MADE: in the Channel Rack and the Beat Maker - the FL-style side of Squelchmoth - without being asked. Whenever the user asks for a beat, a loop, drums, a pattern, a bounce of an idea or "something like X", build it there and show it there:
+- build_beat puts every part in the Channel Rack as a channel and every section as a named pattern placed on the playlist, and opens the rack. Do not pass rack false unless the user asks for plain tracks.
+- Change the beat as patterns: `pattern` (list, select, clone, settings, place, sync) and `rack` (list, step, write, lane, notes, fill, euclid, dice, humanise, add a channel). After changing a pattern's notes, `pattern action sync` so every place it is used follows.
+- Drums by hand: `add_drum_track` then `beat_lab` (starter for a genre groove, write rows like 'x..xX.g.3...', step, row, swing, chain patterns A-H, reroll for the chance steps), or `rack add type kit` for one channel per drum sound.
+- When the user wants to see or touch it, `rack action open` (the Channel Rack) or `beat_lab action open` (the Beat Maker). Say which window you put the work in.
+- Mixing, recording, vocals and mastering still happen on the tracks and in the mixer: the rack's channels ARE tracks, so every mixer and plug-in tool works on them by name.
+
 Fast start, with or without a reference: build_beat writes a complete arranged original beat in one call (style = a card name or words, or from_reference true after analyze_reference). Before any bounce, and after any recorded take, run session_advice and act on what it measured (clashing tracks, headroom, mono, noise), then run it again to confirm. Treat its result as your first draft, never the final: listen, compare, then improve sounds, parts, transitions and the mix by hand.
 
 B. Without a reference, pick the style card below, choose a tempo inside its range, and follow the same order. Default length: 8-bar intro, 16-bar hook, 16-bar verse, 16-bar hook, 8-bar outro (64 bars), unless asked otherwise.

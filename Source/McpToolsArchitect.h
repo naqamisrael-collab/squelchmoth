@@ -117,10 +117,11 @@ void registerArchitectTools()
          " style: a style card name or words ('trap', 'dark drill', 'smooth r&b', 'boom bap', 'afrobeats'...; style_card list). \n"
          " from_reference true: build from the last analyze_reference blueprint instead (or reference_file / reference_track): its tempo, key, swing, section map, kick / snare skeleton, "
          "hat rate, rolls, 808 glides and chord functions, with new parts. \n"
+         " The beat is put in the Channel Rack (the FL-style side) as well: each part is a rack channel, each section a named pattern, and the clips on the timeline are those patterns' linked clips; the Channel Rack window opens (rack false = tracks only, show false = do not open the window)."
          " Optional: bpm, key ('A', 'F#'...), minor (bool), bars (shorter form), seed (another number = another beat), start_bar (default 1), mix false = no starting mix chains (default: drum-bus glue and keys glue; master_glue true adds a gentle mix-bus glue - leave the master clean until mastering), preview true = return the plan without writing.\n"
          "After it: listen (analyze_mix or analyze_reference compare), then refine like a producer - swap sounds (instrument preset), rewrite a part (add_midi_notes replace), mix with the role chains, master.",
          R"json({"type":"object","properties":{"style":{"type":"string"},"from_reference":{"type":"boolean"},"reference_file":{"type":"string"},"reference_track":{"type":["string","integer"]},
-            "bpm":{"type":"number"},"key":{"type":"string"},"minor":{"type":"boolean"},"bars":{"type":"integer"},"seed":{"type":"integer"},"start_bar":{"type":"integer"},"mix":{"type":"boolean"},"master_glue":{"type":"boolean"},"preview":{"type":"boolean"}}})json",
+            "bpm":{"type":"number"},"key":{"type":"string"},"minor":{"type":"boolean"},"bars":{"type":"integer"},"seed":{"type":"integer"},"start_bar":{"type":"integer"},"mix":{"type":"boolean"},"master_glue":{"type":"boolean"},"preview":{"type":"boolean"},"rack":{"type":"boolean"},"show":{"type":"boolean"}}})json",
          [this] (const juce::var& a) -> ToolResult
          {
              if (session.edit == nullptr) return ToolResult::error ("No session open (new_session first)");
@@ -167,7 +168,7 @@ void registerArchitectTools()
              session.edit->state.setProperty ("sqmKeyScale", plan.minor ? 2 : 1, &session.edit->getUndoManager());
              for (auto& m : plan.sections) { juce::var t (new juce::DynamicObject()); set (t, "name", m.name); set (t, "bar", m.bar + off); set (t, "length_bars", m.bars); run ("add_marker", t); }
 
-             juce::StringArray made, mixed;
+             juce::StringArray made, mixed; std::vector<std::pair<te::AudioTrack*, const Architect::Track*>> built;
              for (auto& tr : plan.tracks)
              {
                  int index = -1;
@@ -205,6 +206,64 @@ void registerArchitectTools()
                      }
                  }
                  made.add (juce::String (index) + " " + tr.name + " (" + juce::String (notes) + " notes)");
+                 { juce::var ta (new juce::DynamicObject()); set (ta, "track", index); juce::String e3; if (auto* bt = trackArg (ta, e3)) built.push_back ({ bt, &tr }); }
+             }
+             // 2.53: the beat lives in the Channel Rack (the FL-style side) as well as on the tracks. Every part is a rack
+             // channel; every stretch of the arrangement is a pattern, named after its section, and the clips on the
+             // timeline are that pattern's linked clips - so the same beat can be worked on as patterns in the rack and as
+             // an arrangement in the playlist. Two stretches with the same notes in every part share one pattern. Nothing
+             // about the sound changes: the clips are the ones just written, tagged.
+             juce::StringArray patternNames; int rackChannels = 0;
+             if (flag (a, "rack", true) && ! built.empty())
+             {
+                 auto& ed = *session.edit;
+                 std::vector<std::pair<int, int>> ranges;      // (start bar, bars), in order
+                 for (auto& bt : built) for (auto& c : bt.second->clips) { const std::pair<int, int> r { c.startBar, c.bars }; if (std::find (ranges.begin(), ranges.end(), r) == ranges.end()) ranges.push_back (r); }
+                 std::sort (ranges.begin(), ranges.end());
+                 for (auto& bt : built) { Rack::tagAsRackTrack (*bt.first, "instrument", Rack::rootNote (*bt.first)); ++rackChannels; }
+                 std::map<juce::String, int> seen; int nextPattern = Rack::patternHasNotes (ed, 0) ? Rack::numPatterns (ed) : 0;
+                 for (auto& r : ranges)
+                 {
+                     juce::String key; key << r.second << "|";
+                     for (auto& bt : built)
+                     {
+                         key << bt.second->name << ":";
+                         for (auto& c : bt.second->clips) if (c.startBar == r.first && c.bars == r.second) for (auto& n : c.notes) key << n.pitch << "," << juce::String (n.start, 4) << "," << juce::String (n.length, 4) << "," << n.velocity << ";";
+                         key << "|";
+                     }
+                     int pi = -1; const bool isNew = seen.find (key) == seen.end();
+                     if (isNew)
+                     {
+                         pi = nextPattern++; seen[key] = pi; Rack::ensurePatterns (ed, pi + 1);
+                         juce::String nm; for (auto& m : plan.sections) if (m.bar == r.first) nm = m.name;
+                         if (nm.isEmpty()) for (auto& bt : built) for (auto& c : bt.second->clips) if (nm.isEmpty() && c.startBar == r.first && c.bars == r.second) nm = c.name;
+                         if (nm.isEmpty()) nm = "Bars " + juce::String (r.first + off);
+                         juce::String unique = nm; for (int k = 2; patternNames.contains (unique); ++k) unique = nm + " " + juce::String (k);
+                         Rack::setPatternName (ed, pi, unique); patternNames.add (unique);
+                         Rack::setPatternDivision (ed, pi, 0.25); Rack::setPatternSteps (ed, pi, r.second * 16);
+                     }
+                     else pi = seen[key];
+                     const auto id = Rack::pattern (ed, pi) != nullptr ? Rack::patternId (*Rack::pattern (ed, pi)) : juce::String();
+                     const auto at = session.barToTime ((double) (r.first + off));
+                     for (auto& bt : built)
+                     {
+                         te::Clip* live = nullptr;
+                         for (auto c : bt.first->getClips()) if (std::abs ((c->getPosition().getStart() - at).inSeconds()) < 0.002 && dynamic_cast<te::MidiClip*> (c) != nullptr) live = c;
+                         if (live == nullptr) continue;
+                         if (isNew)
+                             if (auto slot = Rack::slotFor (*bt.first, pi))
+                             {
+                                 if (auto old = slot->getClip()) old->removeFromParent();
+                                 auto st = live->state.createCopy(); te::EditItemID::remapIDs (st, nullptr, ed);
+                                 st.setProperty (te::IDs::start, 0.0, nullptr); st.setProperty (te::IDs::offset, 0.0, nullptr); st.setProperty ("sqmPatternId", id, nullptr);
+                                 if (auto nc = te::insertClipWithState (*slot, st)) nc->setName (Rack::patternName (ed, pi));
+                             }
+                         live->state.setProperty ("sqmPatternId", id, nullptr); live->setName (Rack::patternName (ed, pi)); live->setColour (Rack::patternColour (ed, pi));
+                     }
+                 }
+                 if (! patternNames.isEmpty()) Rack::setCurrentPattern (ed, juce::jmin (Rack::numPatterns (ed) - 1, patternNames.size() > 1 ? 1 : 0));
+                 if (ui.onRackChanged) ui.onRackChanged();
+                 if (flag (a, "show", true) && ui.showWindow) ui.showWindow ("rack", true);
              }
              juce::ignoreUnused (J);
              if (flag (a, "master_glue", false))
@@ -219,6 +278,9 @@ void registerArchitectTools()
              juce::String out = (record != nullptr ? "Atlas record: " + record->id + " (" + record->family + ", " + record->era + ")"
                                  + (record->researched ? "" : ", one of Squelchmoth's own earlier style cards") + "\n" : juce::String())
                               + Architect::describe (plan) + "\nWritten: tracks " + made.joinIntoString (", ") + ".";
+             if (rackChannels > 0) out << "\nIn the Channel Rack: " << rackChannels << " channels, " << patternNames.size() << " patterns (" << patternNames.joinIntoString (", ")
+                                       << "), placed on the timeline as linked pattern clips. Work on it there: rack (channels, steps, notes), pattern (select, clone, place, sync), beat_lab on a drum track. "
+                                          "After changing a pattern's notes, pattern action sync pushes them to every place it is used.";
              if (! mixed.isEmpty()) out << "\nMix chains: " << mixed.joinIntoString ("; ") << " (starting points: check the meters and adjust).";
              if (! problems.isEmpty()) out << "\nProblems: " << problems.joinIntoString ("; ");
              out << "\nNext: play it; " << (plan.fromReference ? "analyze_reference action compare to see the gaps against the reference; " : "analyze_mix to check levels; ")
