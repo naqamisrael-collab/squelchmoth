@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.47 - Voltage Spring: a spring reverb from the spring's own vibration (see SqSpring.h), as a plug-in.
 // Each spring is a real tank's spring by its measured dimensions - turns, coil and wire - and what comes out is the sum
 // of that spring's own modes, driven at one end and heard at the other. Because short waves travel more slowly along
@@ -20,7 +21,7 @@ public:
         auto um = getUndoManager();
         tankV.referTo (state, "tank", um, 2.0f); lengthV.referTo (state, "length", um, 100.0f); decayV.referTo (state, "decay", um, 2.5f); dampingV.referTo (state, "damping", um, 4.0f);
         lowCutV.referTo (state, "lowcut", um, 60.0f); widthV.referTo (state, "width", um, 70.0f); mixV.referTo (state, "mix", um, 25.0f); outputV.referTo (state, "output", um, 0.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };
         auto num = [] (const juce::String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };

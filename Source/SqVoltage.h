@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.37 - Voltage: a triode gain stage solved as a circuit (see SqTube.h), as a plug-in.
 // Drive sets how hard the stage is hit, Bias its cathode resistor (warm to cold), Cathode Cap the bypass capacitor
 // (more gain and an earlier, rounder overload with it; cleaner and tighter without), Tube the triode type.
@@ -21,7 +22,7 @@ public:
         driveV.referTo (state, "drive", um, 0.0f); biasV.referTo (state, "bias", um, 45.0f); capV.referTo (state, "cathodeCap", um, 1.0f);
         tubeV.referTo (state, "tube", um, 0.0f); outputV.referTo (state, "output", um, 0.0f); mixV.referTo (state, "mix", um, 100.0f);
         qualityV.referTo (state, "quality", um, 0.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);      // this unit's own parts, kept with the session
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));      // this unit's own parts, kept with the session
 
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };
@@ -186,7 +187,7 @@ public:
         driveV.referTo (state, "drive", um, 0.0f); biasV.referTo (state, "bias", um, 45.0f); tubeV.referTo (state, "tube", um, 0.0f);
         loadV.referTo (state, "load", um, 40.0f); ironV.referTo (state, "iron", um, 70.0f); outputV.referTo (state, "output", um, 0.0f); mixV.referTo (state, "mix", um, 100.0f);
         qualityV.referTo (state, "quality", um, 0.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
 
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };

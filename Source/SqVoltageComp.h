@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.43 - Voltage Comp: a FET compressor from its circuit (see SqFet.h), as a plug-in.
 // There is no threshold control: Input pushes the signal up into a fixed threshold (12 dB under full scale at Input 0),
 // as on the classic fast FET compressors, and Output makes up the level. Ratio is the sidechain's depth, in four steps
@@ -22,7 +23,7 @@ public:
         auto um = getUndoManager();
         inputV.referTo (state, "input", um, 0.0f); ratioV.referTo (state, "ratio", um, 0.0f); attackV.referTo (state, "attack", um, 50.0f); releaseV.referTo (state, "release", um, 50.0f);
         outputV.referTo (state, "output", um, 0.0f); mixV.referTo (state, "mix", um, 100.0f); qualityV.referTo (state, "quality", um, 1.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
 
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };

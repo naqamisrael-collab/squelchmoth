@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.45 - Voltage Mu: a variable-mu tube compressor from its circuit (see SqMu.h), as a plug-in.
 // A push-pull pair of remote-cutoff triodes carries the signal; the sidechain pulls their grids negative and their
 // gain falls. Slow and smooth: attack 25 to 70 ms, recovery in five steps from 0.2 to 8 seconds (the figures
@@ -21,7 +22,7 @@ public:
         auto um = getUndoManager();
         inputV.referTo (state, "input", um, 0.0f); thresholdV.referTo (state, "threshold", um, -14.0f); attackV.referTo (state, "attack", um, 50.0f); recoveryV.referTo (state, "recovery", um, 2.0f);
         modeV.referTo (state, "mode", um, 0.0f); outputV.referTo (state, "output", um, 0.0f); mixV.referTo (state, "mix", um, 100.0f); qualityV.referTo (state, "quality", um, 0.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };
         auto num = [] (const juce::String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };

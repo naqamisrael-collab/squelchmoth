@@ -3198,6 +3198,29 @@ inline int runSelfTest()
                     if (st.process (0.0, 0.0) != rest1) ++offUnits;
                 }
                 check (offUnits == 0, "vari-mu: set up again after playing, the tube pair rests exactly where it did the first time in all 400 units (" + juce::String (offUnits) + " differ)");
+                // 2.51: the same beat asked for twice is the same beat. Each Voltage unit draws its own parts when it is made, so
+                // two builds of one request used to differ in their drums (-32 dBFS between two runs of the app). A built beat
+                // now draws its units from its seed; a unit inserted by hand still draws its own.
+                {
+                    juce::File w[3]; const char* seeds[3] = { "3", "3", "4" };
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        call ("new_session", R"({"name":"The same beat twice"})");
+                        call ("build_beat", R"({"style":"trap","seed":)" + juce::String (seeds[k]) + "}");
+                        w[k] = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_beat_" + juce::String (k) + ".wav"); w[k].deleteFile();
+                        call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","start_bar":5,"end_bar":13,"bit_depth":32,"dither":false})");
+                    }
+                    const auto same = compareAudioFiles (w[0], w[1]), other = compareAudioFiles (w[0], w[2]);
+                    check (same.length > 100000 && same.mixDb > -60.0 && same.differing == 0, "the same beat twice: built in two new sessions from one request, the two bounces are the same file ("
+                             + juce::String (same.differing) + " of " + juce::String (same.length * 2) + " samples differ, mix at " + juce::String (same.mixDb, 1) + " dBFS)");
+                    check (other.length <= 0 || other.differing > 1000, "the same beat twice: and another seed is another beat");
+                    for (auto& f : w) f.deleteFile();
+                    int a1, a2, b1;
+                    { const SqUnit::Scope sc (3); a1 = SqUnit::draw (-1); a2 = SqUnit::draw (-1); }
+                    { const SqUnit::Scope sc (3); b1 = SqUnit::draw (-1); }
+                    check (a1 == b1 && a1 != a2 && a1 >= 1 && a1 <= 1000000 && a2 >= 1 && SqUnit::draw (777) == 777,
+                           "units: a seeded run hands out the same unit numbers each time (" + juce::String (a1) + ", " + juce::String (a2) + "), and outside one a new unit keeps its own draw");
+                }
             }
             // SQUELCH_TEST_EXTRA_RENDERS=id:seed,id:seed (with SQUELCH_TEST_KEEP_RENDERS): render records the gate
             // does NOT use, with their notes, and check nothing. Every Listener threshold since 2.8.0 was chosen on

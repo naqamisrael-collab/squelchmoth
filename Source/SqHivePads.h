@@ -57,7 +57,7 @@ public:
     double getTailLength() const override               { return 4.0; }
     bool canBeAddedToClip() override                    { return false; }
     bool canBeAddedToRack() override                    { return true; }
-    void initialise (const te::PluginInitialisationInfo& info) override   { sr = info.sampleRate; for (auto& v : voices) v.active = false; }
+    void initialise (const te::PluginInitialisationInfo& info) override   { sr = info.sampleRate; for (auto& v : voices) v.active = false; layerRnd.setSeed (7); rrCounter.fill (0); }
     void deinitialise() override {}
     void restorePluginStateFromValueTree (const juce::ValueTree& v) override
     {
@@ -284,6 +284,7 @@ private:
     std::atomic<int> pendingTrigger { 0 };
     int lastCutGen = 0;
     std::array<int, numPads> rrCounter {};
+    juce::Random layerRnd { 7 };       // 2.51: Random layers come from a generator restarted with each render, so a bounce repeats
 
     void trigger (int note, float vel, int offset)
     {
@@ -297,7 +298,7 @@ private:
         juce::Array<std::pair<int, float>> play;   // layer, gain mult
         if (mode == 0) { for (int l = 0; l < nl; ++l) { auto L = p.getChild (l); if (v127 >= (int) L.getProperty ("velLo", 1) && v127 <= (int) L.getProperty ("velHi", 127)) play.add ({ l, 1.0f }); } if (play.isEmpty()) play.add ({ nl - 1, 1.0f }); }
         else if (mode == 1) { play.add ({ rrCounter[(size_t) pad] % nl, 1.0f }); rrCounter[(size_t) pad]++; }
-        else if (mode == 2) { play.add ({ juce::Random::getSystemRandom().nextInt (nl), 1.0f }); }
+        else if (mode == 2) { play.add ({ layerRnd.nextInt (nl), 1.0f }); }
         else { const float pos = vel * (float) (nl - 1); const int a = (int) pos; const float f = pos - a; play.add ({ a, 1.0f - f }); if (a + 1 < nl && f > 0.01f) play.add ({ a + 1, f }); }
 
         const int choke = (int) p.getProperty ("choke", 0);

@@ -88,7 +88,7 @@ public:
         sr = info.sampleRate;
         juce::MessageManager::callAsync ([wr = juce::WeakReference<te::Selectable> (this)] { if (auto rc = dynamic_cast<SqRackChannelPlugin*> (wr.get())) if (rc->state.getParent().isValid()) rc->syncCutToInstrument(); });   // a weak reference: never keeps the plug-in (or a closed edit) alive
         held.fill (0.0f); heldOrder.clear(); pending.clear(); sounding.clear(); arpStepIndex = 0; lastArpBeat = -1; clock = 0; lastCutGen = cutGeneration ((int) std::lround (bank[cutGroup])).load();
-        injected.reset();
+        injected.reset(); layerRnd.setSeed (7); layerSeq = 0;
     }
     void deinitialise() override {}
     void restorePluginStateFromValueTree (const juce::ValueTree& v) override
@@ -202,7 +202,7 @@ public:
                     if (m.isNoteOn())
                     {
                         int pick = -1;
-                        if (mode == 1) pick = juce::Random::getSystemRandom().nextInt (kids.size());
+                        if (mode == 1) pick = layerRnd.nextInt (kids.size());
                         else if (mode == 2) pick = juce::jlimit (0, kids.size() - 1, (int) (m.getFloatVelocity() * (float) kids.size()));
                         else if (mode == 3) { pick = layerSeq % kids.size(); ++layerSeq; }
                         noteOwner[(size_t) m.getNoteNumber()] = pick;
@@ -411,6 +411,7 @@ private:
     std::vector<Pending> pending;
     te::MidiMessageArray out;
     int arpStepIndex = 0, lastCutGen = 0, lastNote = -1, layerSeq = 0;
+    juce::Random layerRnd { 7 };       // 2.51: Random layers restart with each render, so a bounce repeats
     double lastArpBeat = -1;
     float sentModX = -1, sentModY = -1, sentFine = 0;
     std::array<int, 128> noteOwner {};
