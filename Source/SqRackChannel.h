@@ -88,7 +88,7 @@ public:
         sr = info.sampleRate;
         juce::MessageManager::callAsync ([wr = juce::WeakReference<te::Selectable> (this)] { if (auto rc = dynamic_cast<SqRackChannelPlugin*> (wr.get())) if (rc->state.getParent().isValid()) rc->syncCutToInstrument(); });   // a weak reference: never keeps the plug-in (or a closed edit) alive
         held.fill (0.0f); heldOrder.clear(); pending.clear(); sounding.clear(); arpStepIndex = 0; lastArpBeat = -1; clock = 0; lastCutGen = cutGeneration ((int) std::lround (bank[cutGroup])).load();
-        injected.reset(); layerRnd.setSeed (7); layerSeq = 0;
+        injected.reset(); layerRnd.setSeed (7); layerSeq = 0; working = false; sentModX = sentModY = -1; sentFine = 0;
     }
     void deinitialise() override {}
     void restorePluginStateFromValueTree (const juce::ValueTree& v) override
@@ -155,6 +155,12 @@ public:
     void applyToBuffer (const te::PluginRenderContext& fc) override
     {
         if (fc.bufferForMidiMessages == nullptr) return;
+        // 2.53: a channel whose settings are all at rest leaves its notes alone. It used to re-send every note and, at the
+        // first block, Mod X and Mod Y at their middle (controllers 74 and 71 at 64) - so putting a track in the rack moved
+        // its instrument's tone off the preset (-50 dBFS against the same track outside the rack). Once any setting is
+        // touched the channel takes over for the rest of the run, so a knob brought back to the middle is sent as such.
+        if (! working && atRest()) { clock += fc.bufferNumSamples / sr; return; }
+        working = true;
         auto& midi = *fc.bufferForMidiMessages;
         const int n = fc.bufferNumSamples;
         const double blockSecs = n / sr;
@@ -414,5 +420,17 @@ private:
     juce::Random layerRnd { 7 };       // 2.51: Random layers restart with each render, so a bounce repeats
     double lastArpBeat = -1;
     float sentModX = -1, sentModY = -1, sentFine = 0;
+    bool working = false;
+    /** Every Channel Settings control where it starts, not a layer, nothing waiting from a layer parent. */
+    bool atRest()
+    {
+        static const float rest[numParams] = { 0.5f, 0.5f, 0, 1,   0, 0.1f,   0, 0,   0, 0, 0, 0, 0, 0, 0, 0, 0,   0, 0,   0, 0.25f, 0.8f, 1, 0, 0,   0, 0.5f, 0.5f, 0, 0, 0 };
+        for (int i : { (int) modX, (int) modY, (int) pitch, (int) velScale, (int) maxPoly, (int) gate, (int) shift, (int) velToPan, (int) velToCut, (int) velToModX, (int) velToModY,
+                       (int) keyToPan, (int) keyToCut, (int) keyToModX, (int) keyToModY, (int) cutGroup, (int) cutBy, (int) arpMode, (int) echoCount })
+            if (std::abs (bank[(size_t) i] - rest[i]) > 0.004f) return false;
+        if (mono.get() || cutSelf.get() || injected.fifo.getNumReady() > 0 || ! pending.empty() || ! sounding.empty()) return false;
+        if (auto* t = getOwnerTrack()) if (t->state.getProperty ("sqmRackType").toString() == "layer") return false;
+        return true;
+    }
     std::array<int, 128> noteOwner {};
 };

@@ -286,6 +286,10 @@ namespace SqSynth
     protected:
         SqMirror::Settings settings;
         std::array<double, numLfo> freePh {};
+        // 2.53: the free-running LFOs start from zero each time the instrument is prepared. They ran on from wherever the
+        // last render stopped, so a preset that leans on one (a slow drift) bounced 31 dB under its own level away from
+        // the bounce before.
+        void prepared (double) override { freePh.fill (0.0); }
     };
 }
 using SqMirrorwingPlugin = SqSynth::SqMirrorwingPlugin;

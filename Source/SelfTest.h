@@ -3221,6 +3221,54 @@ inline int runSelfTest()
                     check (a1 == b1 && a1 != a2 && a1 >= 1 && a1 <= 1000000 && a2 >= 1 && SqUnit::draw (777) == 777,
                            "units: a seeded run hands out the same unit numbers each time (" + juce::String (a1) + ", " + juce::String (a2) + "), and outside one a new unit keeps its own draw");
                 }
+                // 2.53: every plug-in was bounced twice on three of its presets (465 pairs; the earlier audits used each one's
+                // first sound only). One differed: an instrument whose free-running LFOs carried on from the last render.
+                {
+                    call ("new_session", R"({"name":"A drifting preset twice"})");
+                    call ("add_track", R"({"kind":"instrument","name":"T","instrument":"Mirrorwing"})");
+                    const auto loaded = call ("plugin_presets", R"({"track":"T","slot":"Mirrorwing","action":"load","name":"Pad | Slow Prism Drift"})");
+                    call ("create_midi_clip", R"({"track":"T","length_bars":2,"notes":[{"pitch":60,"start_beat":0,"length_beats":3.8},{"pitch":64,"start_beat":0,"length_beats":3.8},{"pitch":67,"start_beat":0,"length_beats":3.8},{"pitch":57,"start_beat":4,"length_beats":3.8},{"pitch":65,"start_beat":4,"length_beats":3.8}]})");
+                    juce::File w[3];
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        w[k] = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_drift_" + juce::String (k) + ".wav"); w[k].deleteFile();
+                        call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","tracks":["T"],"start_bar":1,"end_bar":4,"bit_depth":32})");
+                    }
+                    const auto d1 = compareAudioFiles (w[0], w[1]), d2 = compareAudioFiles (w[1], w[2]);
+                    check (loaded.contains ("Slow Prism Drift") && d1.length > 0 && d1.mixDb > -60.0 && d1.differing == 0 && d2.differing == 0,
+                           "a drifting preset: an instrument on a preset that leans on a free-running LFO bounces the same three times (" + juce::String (d1.diffDb, 1) + " / " + juce::String (d2.diffDb, 1) + " dBFS)");
+                    for (auto& f : w) f.deleteFile();
+                }
+                // 2.53: a built beat lives in the Channel Rack. Every part is a rack channel, every section a pattern, the clips
+                // on the timeline are those patterns' clips - and none of that changes a sample of the bounce.
+                {
+                    juce::File w[2];
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        call ("new_session", R"({"name":"A beat in the rack"})");
+                        call ("build_beat", k == 0 ? R"({"style":"trap","seed":3,"rack":false})" : R"({"style":"trap","seed":3})");
+                        w[k] = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_rackbeat_" + juce::String (k) + ".wav"); w[k].deleteFile();
+                        call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":17,"bit_depth":32,"dither":false})");
+                    }
+                    const auto same = compareAudioFiles (w[0], w[1]);
+                    check (same.length > 100000 && same.mixDb > -60.0 && same.differing == 0, "beat in the rack: the same beat with and without the rack is the same bounce (" + juce::String (same.differing) + " samples differ)");
+                    for (auto& f : w) f.deleteFile();
+                    auto& ed = *session->edit; const auto chans = Rack::channels (ed);
+                    int tagged = 0, untagged = 0, slotNotes = 0; juce::StringArray names;
+                    for (int i = 0; i < Rack::numPatterns (ed); ++i) names.add (Rack::patternName (ed, i));
+                    for (auto* t : te::getAudioTracks (ed)) for (auto* c : t->getClips()) if (dynamic_cast<te::MidiClip*> (c) != nullptr) { if (Rack::clipPatternId (*c).isNotEmpty() && Rack::patternIndexForId (ed, Rack::clipPatternId (*c)) >= 0) ++tagged; else ++untagged; }
+                    for (auto* t : chans) for (int i = 0; i < Rack::numPatterns (ed); ++i) if (auto mc = Rack::midiClip (*t, i)) slotNotes += mc->getSequence().getNumNotes();
+                    int clipNotes = 0; std::set<juce::String> counted;
+                    for (auto* t : chans) for (auto* c : t->getClips()) if (auto mc = dynamic_cast<te::MidiClip*> (c)) { const auto k2 = t->itemID.toString() + Rack::clipPatternId (*c); if (counted.insert (k2).second) clipNotes += mc->getSequence().getNumNotes(); }
+                    check (chans.size() >= 5 && names.size() >= 3 && tagged > 10 && untagged == 0 && slotNotes > 200 && slotNotes == clipNotes,
+                           "beat in the rack: " + juce::String (chans.size()) + " channels, " + juce::String (names.size()) + " patterns (" + names.joinIntoString (", ") + "), " + juce::String (tagged)
+                             + " timeline clips all belong to a pattern, and the patterns hold the same " + juce::String (slotNotes) + " notes as the first clip of each (" + juce::String (clipNotes) + ")");
+                    // the pattern is the beat: change a pattern, sync, and the timeline follows
+                    const auto list = call ("pattern", R"({"action":"list"})");
+                    const auto rl = call ("rack", R"({"action":"list"})");
+                    check (list.contains (names[0]) && rl.contains ("Drums") && ProducerBrain::guide().contains ("WHERE BEATS ARE MADE") && ProducerBrain::guide().contains ("Channel Rack"),
+                           "beat in the rack: the pattern and rack tools list the beat's own patterns and channels, and the guide the chat reads says beats are made there");
+                }
                 // 2.52: chance steps. A step at 50% was decided by the system's random generator each time the pattern was
                 // prepared, so a pattern with chance steps never bounced the same twice (-35 dBFS between two bounces). It is
                 // now decided by where the step is and the session's roll number: bars still differ, bounces do not.
