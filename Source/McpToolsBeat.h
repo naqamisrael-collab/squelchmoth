@@ -12,8 +12,9 @@ void registerBeatLabTools()
          " row - op on one row: fill (every, offset), euclid (hits, of, rotate), rotate (by), dice (density 0-1), humanise (amount 0-1), clear, mute/solo/lock (value true/false), length (steps, polyrhythm), copy, paste.\n"
          " write - rows: {name: 'x..xX.g.3...'} written into the edited pattern (x hit, X accent, g ghost, ? 50% chance, 2-8 roll); replace (default true) clears other rows.\n"
          " step - one step on a row (step is 1-based): on, velocity 1-127, gate 0-2 (1 = full step), chance 0-100, shift -50..50 (% of a step, + = late), repeat 1-16.\n"
+         " reroll - roll the chance steps again (they stay as they fell, bar by bar, until this is called - so the session bounces the same each time; seed picks a roll by number).\n"
          " to_piano_roll - turn the beat into a MIDI clip; open - show the Beat Maker window.",
-         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["get","starter","pattern","chain","steps","swing","row","write","step","to_piano_roll","open"]},
+         R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["get","starter","pattern","chain","steps","swing","row","write","step","reroll","to_piano_roll","open"]},
             "genre":{"type":"string"},"set_tempo":{"type":"boolean"},"row":{"type":["string","integer"]},"pattern":{"type":"string"},"chain":{"type":"string"},"loop_pattern":{"type":"boolean"},
             "steps":{"type":"integer"},"resolution":{"type":"string"},"double":{"type":"boolean"},"amount":{"type":"number"},"op":{"type":"string"},"every":{"type":"integer"},"offset":{"type":"integer"},
             "hits":{"type":"integer"},"of":{"type":"integer"},"rotate":{"type":"integer"},"by":{"type":"integer"},"density":{"type":"number"},"value":{"type":"boolean"},
@@ -66,6 +67,7 @@ void registerBeatLabTools()
                  set (o, "steps", p.getNumNotes());
                  set (o, "step_beats", p.getNoteLength().inBeats());
                  set (o, "swing_percent", juce::roundToInt (BeatLab::swing (c) * 100.0f));
+                 set (o, "chance_roll", BeatLab::chanceRoll (c.edit));
                  set (o, "genre", c.state.getProperty ("sqmGenre").toString());
                  auto rows = obj();
                  for (int ch = 0; ch < c.getChannels().size(); ++ch)
@@ -114,6 +116,12 @@ void registerBeatLabTools()
                  if (flag (a, "double")) BeatLab::doublePattern (c);
                  auto p = BeatLab::pattern (c);
                  return ToolResult::ok ("Pattern " + BeatLab::patternName (BeatLab::editPattern (c)) + ": " + juce::String (p.getNumNotes()) + " steps of " + juce::String (p.getNoteLength().inBeats(), 3) + " beats");
+             }
+             if (action == "reroll")
+             {
+                 BeatLab::setChanceRoll (c.edit, has (a, "seed") ? (int) num (a, "seed", 0) : BeatLab::chanceRoll (c.edit) + 1);
+                 if (ui.refresh) ui.refresh();
+                 return ToolResult::ok ("Chance steps rolled again, in every pattern of the session (roll " + juce::String (BeatLab::chanceRoll (c.edit)) + "). They stay as they fall until the next reroll, so a bounce is what you heard; seed picks a roll by number.");
              }
              if (action == "swing")
              {

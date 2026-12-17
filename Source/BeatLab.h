@@ -217,6 +217,9 @@ namespace BeatLab
 
     inline float swing (te::StepClip& clip)                { return (float) (double) clip.state.getProperty ("sqmSwing", 0.0); }
     inline void setSwing (te::StepClip& clip, float s)     { clip.state.setProperty ("sqmSwing", juce::jlimit (0.0f, 1.0f, s), um (clip)); }
+    /** 2.52: which roll of the dice the session's chance steps use. The same number always falls the same way. */
+    inline int chanceRoll (te::Edit& e)             { return (int) e.state.getProperty ("sqmChanceRoll", 0); }
+    inline void setChanceRoll (te::Edit& e, int r)  { e.state.setProperty ("sqmChanceRoll", r, &e.getUndoManager()); e.restartPlayback(); }
     inline float swingMix (te::StepClip& clip, int ch)     { auto c = channel (clip, ch); return c ? (float) (double) c->state.getProperty ("sqmSwingMix", 1.0) : 1.0f; }
     inline void setSwingMix (te::StepClip& clip, int ch, float v)
     {

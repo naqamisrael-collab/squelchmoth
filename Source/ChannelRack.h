@@ -947,12 +947,13 @@ private:
         auto& t = *chans[row]; const int p = pat();
         juce::PopupMenu m;
         juce::PopupMenu roll; for (int r : { 1, 2, 3, 4, 6, 8 }) roll.addItem (100 + r, r == 1 ? "No roll" : "x" + juce::String (r)); m.addSubMenu ("Roll (repeat)", roll);
-        juce::PopupMenu ch; for (int c : { 100, 75, 50, 25 }) ch.addItem (200 + c, juce::String (c) + "%"); m.addSubMenu ("Chance", ch);
+        juce::PopupMenu ch; for (int c : { 100, 75, 50, 25 }) ch.addItem (200 + c, juce::String (c) + "%"); ch.addSeparator(); ch.addItem (402, "Roll all chance steps again"); m.addSubMenu ("Chance", ch);
         juce::PopupMenu vel; for (int v : { 127, 110, 100, 80, 60, 40 }) vel.addItem (300 + v, juce::String (v)); m.addSubMenu ("Velocity", vel);
         m.addItem (400, "Accent (127)"); m.addItem (401, "Ghost (50)");
         m.showMenuAsync (juce::PopupMenu::Options(), [this, &t, p, s] (int r)
         {
             if (r <= 0) return;
+            if (r == 402) { BeatLab::setChanceRoll (edit(), BeatLab::chanceRoll (edit()) + 1); repaint(); return; }     // 2.52: chance steps stay as they fell until asked
             if (! Rack::step (t, p, s)) Rack::setStep (t, p, s, true);
             if (r > 100 && r < 200) Rack::setLane (t, p, BeatLab::Lane::repeat, s, (float) (r - 100));
             else if (r > 200 && r < 300) Rack::setLane (t, p, BeatLab::Lane::chance, s, (float) (r - 200) / 100.0f);

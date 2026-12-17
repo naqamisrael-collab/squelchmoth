@@ -3221,6 +3221,42 @@ inline int runSelfTest()
                     check (a1 == b1 && a1 != a2 && a1 >= 1 && a1 <= 1000000 && a2 >= 1 && SqUnit::draw (777) == 777,
                            "units: a seeded run hands out the same unit numbers each time (" + juce::String (a1) + ", " + juce::String (a2) + "), and outside one a new unit keeps its own draw");
                 }
+                // 2.52: chance steps. A step at 50% was decided by the system's random generator each time the pattern was
+                // prepared, so a pattern with chance steps never bounced the same twice (-35 dBFS between two bounces). It is
+                // now decided by where the step is and the session's roll number: bars still differ, bounces do not.
+                {
+                    call ("new_session", R"({"name":"Chance steps"})");
+                    call ("add_drum_track", R"({"name":"Kit"})");
+                    call ("beat_lab", R"({"track":"Kit","action":"write","rows":{"Kick":"x...x...x...x...","Closed Hat":"????????????????","Snare":"....x..?....x.?."}})");
+                    juce::File w[4];
+                    auto bounceIt = [&] (int k)
+                    {
+                        w[k] = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_chance_" + juce::String (k) + ".wav"); w[k].deleteFile();
+                        call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":9,"bit_depth":32,"dither":false})");
+                    };
+                    bounceIt (0); bounceIt (1);
+                    const auto rolled = call ("beat_lab", R"({"track":"Kit","action":"reroll"})");
+                    bounceIt (2);
+                    call ("beat_lab", R"({"track":"Kit","action":"reroll","seed":0})");
+                    bounceIt (3);
+                    const auto twice = compareAudioFiles (w[0], w[1]), after = compareAudioFiles (w[0], w[2]), back = compareAudioFiles (w[0], w[3]);
+                    check (twice.length > 100000 && twice.mixDb > -60.0 && twice.differing == 0, "chance steps: a pattern with chance steps bounces the same twice (" + juce::String (twice.differing) + " samples differ, mix at " + juce::String (twice.mixDb, 1) + " dBFS)");
+                    check (after.differing > 1000 && rolled.contains ("roll 1"), "chance steps: reroll makes them fall another way (" + juce::String (after.diffDb, 1) + " dBFS from the first bounce)");
+                    check (back.differing == 0, "chance steps: and the first roll, asked for by number, is the first bounce again");
+                    // the dice are fair enough, and the bars are not copies of each other: 16 steps at 50% over 8 bars
+                    int fell = 0; std::set<int> shapes;
+                    if (auto* kit = te::getAudioTracks (*session->edit).getLast())
+                        if (auto sc = DrumKit::findStepClip (*kit))
+                        {
+                            const auto seq = sc->generateMidiSequence (te::MidiList::TimeBase::beats);
+                            const int hat = sc->getChannels()[DrumKit::channelIndexFor (*sc, "Closed Hat")]->noteNumber.get();
+                            std::map<int, int> perBar;
+                            for (int i = 0; i < seq.getNumEvents(); ++i) { const auto& m = seq.getEventPointer (i)->message; if (m.isNoteOn() && m.getNoteNumber() == hat) { ++fell; perBar[(int) (m.getTimeStamp() / 4.0)] |= 1 << ((int) std::lround (m.getTimeStamp() * 4.0) % 16); } }
+                            for (auto& b2 : perBar) shapes.insert (b2.second);
+                        }
+                    check (fell > 0 && shapes.size() >= 2, "chance steps: the hat row at 50% plays " + juce::String (fell) + " of its steps in the clip, in " + juce::String ((int) shapes.size()) + " different bar shapes");
+                    for (auto& f : w) f.deleteFile();
+                }
             }
             // SQUELCH_TEST_EXTRA_RENDERS=id:seed,id:seed (with SQUELCH_TEST_KEEP_RENDERS): render records the gate
             // does NOT use, with their notes, and check nothing. Every Listener threshold since 2.8.0 was chosen on
