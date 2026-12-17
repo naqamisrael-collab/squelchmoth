@@ -935,6 +935,17 @@ namespace SqRef
                 // under 9 dB - 1 true snare of 1698 written, 37 false. Sharp 12 to 14 and struck 7 to 12 are the same;
                 // the median is the live number (10: 8 true for 51).
                 if (snareHit && ! f.eC.empty() && sf.s.sharpDb > 12.0f && backMedB[b][(size_t) i] < 9.0f && struckDb (r.bars[b] + i * step) >= 9.0f) snareHit = false;
+                // 2.47: a kick's click written as a snare. Of 193 false snares on sixty-five renders, 127 sat on a kick's
+                // step and 86 on the downbeat, where no backbeat is. A snare is noise (flatness 0.37 to 0.55 for nine in
+                // ten true ones on a kick's step); a kick's click in the snare band is mostly tone, or it is noise that
+                // arrives all at once. On a step where a kick was heard: flatness under 0.28, or under 0.40 with a jump
+                // of 10 dB inside 10 ms, is the kick. 66 false snares gone for no true one of 500; at a jump of 8 dB,
+                // 67 for 3, and with the second flatness line at 0.45, 71 for 20 (one phonk record's snares).
+                if (snareHit && kickHit && ! f.flatPres.empty())
+                {
+                    const float fl = f.flatPres[(size_t) frameOf (r.bars[b] + i * step + 0.035)];
+                    if (fl < 0.28f || (fl < 0.40f && sf.s.sharpDb >= 10.0f)) snareHit = false;
+                }
                 if (std::getenv ("SQ_SNARE_DEBUG") != nullptr)      // every step: t, snare, rise, sharp, level, shoulder, clap measure, its local median and floor, clap shoulder, flatness, struck, kick, step
                     std::printf ("[sn]\t%.4f\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.3f\t%.2f\t%d\t%d\n", r.bars[b] + i * step, (int) snareHit, sf.s.riseDb, sf.s.sharpDb, dbRel (sf.s.peak, refS), sf.s.shoulderDb,
                                  sf.backDb, f.eC.empty() ? 0.0f : backMedB[b][(size_t) i], f.eC.empty() ? 0.0f : backFloorB[b], sf.c.shoulderDb,
@@ -1021,6 +1032,15 @@ namespace SqRef
                         const float over = 10.0f * std::log10 ((pk * pk / 3.0f + 1e-20f) / (f.ePresF[(size_t) juce::jlimit (0, n - 1, c + 3)] + 1e-20f));
                         if (std::getenv ("SQ_KICK_DEBUG") != nullptr) std::printf ("[ks]\t%.4f\t%.2f\t%.2f\n", r.bars[b] + i * step, brk, over);
                         if (brk >= 9.0f && over >= 28.0f) kickHit = underSnare = true;
+                        // 2.47: ...or the strike is simply too hard to be a snare's. One afrobeats render lost the same
+                        // kick in eleven bars: under its snare the low band is struck 18 to 24 dB and sits 4 to 6 dB under
+                        // the song's kicks, but the snare is bright, so the ratio above reads 22 to 27. No snare without a
+                        // kick strikes the low band 14 dB with the band that loud: 16 kicks on sixty-five renders for
+                        // none false, anywhere from 14 to 18 dB (at 12: 20 for 2). And the kick band has to RISE 3 dB as
+                        // well: a snare with a 200 Hz body of its own strikes that hard too, and a test beat built with
+                        // one got a kick under every backbeat until this was asked (its band rises 0 to 2.9 dB there, a
+                        // kick's 3.7 at the middle). With it: 12 kicks for none false, eleven of them that one record.
+                        else if (brk >= 14.0f && dbRel (sf.k.peak, refK) >= -8.0f && sf.k.riseDb >= 3.0f) kickHit = underSnare = true;
                     }
                 }
                 // ---- a kick played late (2.43) ------------------------------------------------------------------
