@@ -5202,7 +5202,7 @@ index aa443692a42..b9ff6c1f87d 100644
      while (nudgeBeats.compare_exchange_weak (expected, expected + duration.inBeats()))
          ;
 diff --git a/modules/tracktion_engine/model/clips/tracktion_StepClip.cpp b/modules/tracktion_engine/model/clips/tracktion_StepClip.cpp
-index 241c5e8eff2..32ad9b5ef54 100644
+index 241c5e8eff2..3cee076c1d9 100644
 --- a/modules/tracktion_engine/model/clips/tracktion_StepClip.cpp
 +++ b/modules/tracktion_engine/model/clips/tracktion_StepClip.cpp
 @@ -326,14 +326,158 @@ void StepClip::generateMidiSequenceForChannels (juce::MidiMessageSequence& resul
@@ -5366,7 +5366,7 @@ index 241c5e8eff2..32ad9b5ef54 100644
          {
              for (int f = 0; f < numChannels; ++f)
              {
-@@ -345,58 +489,45 @@ void StepClip::generateMidiSequenceForChannels (juce::MidiMessageSequence& resul
+@@ -345,58 +489,56 @@ void StepClip::generateMidiSequenceForChannels (juce::MidiMessageSequence& resul
                      continue;
                  }
  
@@ -5384,11 +5384,23 @@ index 241c5e8eff2..32ad9b5ef54 100644
 +                    auto prob = cache->getProbability (idx);
  
 -                    if (juce::Random::getSystemRandom().nextFloat() >= prob)
-+                    if (prob < 1.0f && juce::Random::getSystemRandom().nextFloat() >= prob)
-                         continue;
+-                        continue;
++                    // Squelchmoth 2.52: a chance step is decided by where it is (its beat, its row, the session's roll number),
++                    // not by the system's random generator. Each bar still falls differently, but the same session bounces
++                    // the same twice and a bounce is what was heard. beat_lab action "reroll" changes the roll number.
++                    if (prob < 1.0f)
++                    {
++                        std::uint64_t h = (std::uint64_t) (std::int64_t) std::llround (startBeat.inBeats() * 960.0) * 0xff51afd7ed558ccdULL
++                                            ^ (std::uint64_t) (f + 1) * 0xc4ceb9fe1a85ec53ULL
++                                            ^ (std::uint64_t) (std::int64_t) (int) edit.state.getProperty ("sqmChanceRoll", 0) * 0x9e3779b97f4a7c15ULL;
++                        h ^= h >> 33; h *= 0xff51afd7ed558ccdULL; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53ULL; h ^= h >> 33;
  
 -                    auto gate = cache->getGate (i);
 -                    auto beatEnd = startBeat + (noteLength * gate * ratio);
++                        if ((float) (h >> 40) / 16777216.0f >= prob)
++                            continue;
++                    }
++
 +                    auto gate = cache->getGate (idx);
                      jassert (gate > 0.0);
 +                    const float vel = static_cast<float> (cache->getVelocity (idx)) / 127.0f;
@@ -5416,8 +5428,7 @@ index 241c5e8eff2..32ad9b5ef54 100644
 +                        const auto sub = stepLen * (1.0 / reps);
  
 -                        if (convertToSeconds)
-+                        for (int r = 0; r < reps; ++r)
-                         {
+-                        {
 -                            const auto startTime = tempoSequence.toTime (start) - toDuration (pos.getStart());
 -                            const auto endTime = tempoSequence.toTime (end) - toDuration (pos.getStart());
 -
@@ -5431,17 +5442,18 @@ index 241c5e8eff2..32ad9b5ef54 100644
 -                                eventStart = startTime.inSeconds();
 -                                eventEnd = endTime.inSeconds();
 -                            }
-+                            auto s0 = noteStart + sub * (double) r;
-+                            addStep (c, e, idx, s0, s0 + sub * juce::jmin (gate, 0.95), vel);
-                         }
+-                        }
 -                        else
--                        {
++                        for (int r = 0; r < reps; ++r)
+                         {
 -                            if (auto gt = gtm.getTemplateByName (c.grooveTemplate))
 -                            {
 -                                eventStart = gt->beatsTimeToGroovyTime (start, c.grooveStrength).inBeats();
 -                                eventEnd = gt->beatsTimeToGroovyTime (end, c.grooveStrength).inBeats();
 -                            }
--                        }
++                            auto s0 = noteStart + sub * (double) r;
++                            addStep (c, e, idx, s0, s0 + sub * juce::jmin (gate, 0.95), vel);
+                         }
 -
 -                        const float channelVelScale = static_cast<float> (c.noteValue) / 127.0f;
 -                        const float vel = static_cast<float> (cache->getVelocity (i)) / 127.0f;
@@ -5452,7 +5464,7 @@ index 241c5e8eff2..32ad9b5ef54 100644
                      }
                  }
              }
-@@ -644,6 +775,11 @@ juce::Array<StepClip::Pattern> StepClip::getPatterns()
+@@ -644,6 +786,11 @@ juce::Array<StepClip::Pattern> StepClip::getPatterns()
      return p;
  }
  
