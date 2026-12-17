@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.41 - Voltage Console: a console's transformer and bus crosstalk, as a plug-in (see SqConsole.h).
 // On a track it is the channel's input transformer; on a bus or the master it is the summing stage's output transformer
 // with the two rails leaking a little into each other. Drive is level-matched. Iron is the transformer's size: a small
@@ -19,7 +20,7 @@ public:
         auto um = getUndoManager();
         driveV.referTo (state, "drive", um, 0.0f); ironV.referTo (state, "iron", um, 50.0f); crosstalkV.referTo (state, "crosstalk", um, -120.0f);
         outputV.referTo (state, "output", um, 0.0f); mixV.referTo (state, "mix", um, 100.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
 
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };

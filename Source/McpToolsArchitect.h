@@ -125,6 +125,7 @@ void registerArchitectTools()
          {
              if (session.edit == nullptr) return ToolResult::error ("No session open (new_session first)");
              Architect::Request rq; rq.style = str (a, "style"); rq.bpm = num (a, "bpm", 0.0); rq.seed = (juce::uint32) juce::jmax (1, (int) num (a, "seed", 1)); rq.bars = (int) num (a, "bars", 0);
+             const SqUnit::Scope unitsFromTheSeed (rq.seed);     // 2.51: the beat's Voltage units come from its seed, so the same request is the same beat
              if (has (a, "minor")) rq.minor = flag (a, "minor") ? 1 : 0;
              if (has (a, "key"))
              {

@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.44 - Voltage Opto: an optical levelling compressor (see SqOpto.h), as a plug-in.
 // A lamp panel shines on a light-dependent resistor that turns the signal down. There are no attack or release
 // controls, because the cell sets them itself: it answers in about 10 ms, lets go of half its reduction in about
@@ -22,7 +23,7 @@ public:
         auto um = getUndoManager();
         reduceV.referTo (state, "reduce", um, 40.0f); gainV.referTo (state, "gain", um, 0.0f); modeV.referTo (state, "mode", um, 0.0f);
         mixV.referTo (state, "mix", um, 100.0f); qualityV.referTo (state, "quality", um, 0.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };
         auto num = [] (const juce::String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };

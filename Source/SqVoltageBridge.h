@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.49 - Voltage Bridge: a diode-bridge compressor from its circuit (see SqBridge.h), as a plug-in.
 // Four diodes in a ring shunt the signal away as a control current flows through them; the sidechain listens to the
 // output. Fast and firm, the console compressor for drums and the mix bus: ratios 1.5, 2, 3, 4 and 6 to 1, attack
@@ -21,7 +22,7 @@ public:
         auto um = getUndoManager();
         thresholdV.referTo (state, "threshold", um, -16.0f); ratioV.referTo (state, "ratio", um, 3.0f); attackV.referTo (state, "attack", um, 1.0f); recoveryV.referTo (state, "recovery", um, 0.0f);
         gainV.referTo (state, "gain", um, 0.0f); mixV.referTo (state, "mix", um, 100.0f); qualityV.referTo (state, "quality", um, 0.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };
         auto num = [] (const juce::String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };

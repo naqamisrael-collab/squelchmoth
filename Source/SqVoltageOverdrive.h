@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.50 - Voltage Overdrive: an overdrive's clipping stage solved as a circuit (see SqDrive.h), as a plug-in.
 // An amplifier with a pair of diodes in its feedback: quiet signals are simply made louder (about 12 times with Drive at
 // its least, up to 118 at its most, above 720 Hz - bass passes with less gain, so it stays clean), and once the feedback
@@ -22,7 +23,7 @@ public:
         auto um = getUndoManager();
         driveV.referTo (state, "drive", um, 20.0f); toneV.referTo (state, "tone", um, 60.0f); diodesV.referTo (state, "diodes", um, 0.0f); symmetryV.referTo (state, "symmetry", um, 0.0f);
         outputV.referTo (state, "output", um, -10.0f); mixV.referTo (state, "mix", um, 100.0f); qualityV.referTo (state, "quality", um, 1.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
 
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };

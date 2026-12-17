@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.42 - Voltage Clip: a diode clipper solved as a circuit (see SqClip.h), as a plug-in.
 // Drive pushes the signal into a pair of diodes; at 0 dB a full-scale peak sits at the clipper's ceiling, and however hard
 // it is driven the circuit's output stays under full scale - the ceiling is where the diodes hold a 40 volt input.
@@ -23,7 +24,7 @@ public:
         auto um = getUndoManager();
         driveV.referTo (state, "drive", um, 0.0f); diodesV.referTo (state, "diodes", um, 0.0f); symmetryV.referTo (state, "symmetry", um, 0.0f); toneV.referTo (state, "tone", um, 90.0f);
         outputV.referTo (state, "output", um, 0.0f); mixV.referTo (state, "mix", um, 100.0f); qualityV.referTo (state, "quality", um, 1.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
 
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };

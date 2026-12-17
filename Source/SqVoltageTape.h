@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.40 - Voltage Tape: a tape machine from its parts (see SqTape.h), as a plug-in.
 // Drive sets how hard the tape is hit (level-matched: it changes colour, not loudness, until the tape saturates).
 // Bias runs from none (the tape ignores quiet sound and distorts) through the working range to overbias (cleaner).
@@ -24,7 +25,7 @@ public:
         driveV.referTo (state, "drive", um, 0.0f); biasV.referTo (state, "bias", um, 50.0f); speedV.referTo (state, "speed", um, 1.0f); eqV.referTo (state, "eq", um, 0.0f);
         wowV.referTo (state, "wow", um, 0.05f); flutterV.referTo (state, "flutter", um, 0.03f); bumpV.referTo (state, "bump", um, 50.0f);
         outputV.referTo (state, "output", um, 0.0f); mixV.referTo (state, "mix", um, 100.0f); qualityV.referTo (state, "quality", um, 0.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
 
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };

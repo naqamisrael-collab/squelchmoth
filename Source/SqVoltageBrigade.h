@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.46 - Voltage Brigade: a bucket-brigade delay and chorus (see SqBbd.h), as a plug-in.
 // The delay comes from a chip that passes each sample along a row of buckets, one step per clock edge:
 // delay = stages / (2 x clock). Time moves the clock (between 5 and 100 kHz), so a longer delay is a slower clock:
@@ -25,7 +26,7 @@ public:
         timeV.referTo (state, "time", um, 180.0f); stagesV.referTo (state, "stages", um, 2.0f); feedbackV.referTo (state, "feedback", um, 35.0f); toneV.referTo (state, "tone", um, 4.5f);
         syncV.referTo (state, "sync", um, 0.0f); rateV.referTo (state, "rate", um, 0.5f); depthV.referTo (state, "depth", um, 0.0f); widthV.referTo (state, "width", um, 0.0f);
         mixV.referTo (state, "mix", um, 30.0f); outputV.referTo (state, "output", um, 0.0f); qualityV.referTo (state, "quality", um, 0.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };
         auto num = [] (const juce::String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };

@@ -1,4 +1,5 @@
 #pragma once
+#include "SqUnit.h"
 // Squelchmoth 1.48 - Voltage Plate: a plate reverb from the plate's own vibration (see SqPlate.h), as a plug-in.
 // The plate is a thin sheet of steel, 2 m by 1 m and half a millimetre thick (or a small one, 1 m by 0.5 m), pushed
 // at one point and heard at two. Its sound is the sum of its own modes - about 26,000 of them for the big plate,
@@ -22,7 +23,7 @@ public:
         auto um = getUndoManager();
         plateV.referTo (state, "plate", um, 1.0f); decayV.referTo (state, "decay", um, 2.5f); dampingV.referTo (state, "damping", um, 5.0f);
         lowCutV.referTo (state, "lowcut", um, 80.0f); widthV.referTo (state, "width", um, 100.0f); mixV.referTo (state, "mix", um, 25.0f); outputV.referTo (state, "output", um, 0.0f); unit.referTo (state, "unit", nullptr, 0);
-        if (unit.get() == 0) unit = 1 + juce::Random::getSystemRandom().nextInt (1000000);
+        if (unit.get() == 0) unit = SqUnit::draw (1 + juce::Random::getSystemRandom().nextInt (1000000));
         auto db = [] (float v) { return juce::String (v, 1) + " dB"; };
         auto pct = [] (float v) { return juce::String (juce::roundToInt (v)) + " %"; };
         auto num = [] (const juce::String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); };
