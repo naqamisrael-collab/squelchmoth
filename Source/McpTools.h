@@ -24,6 +24,7 @@
 #include "MixSnapshots.h"
 #include "InsertChains.h"
 #include "BounceExport.h"
+#include "NullTest.h"
 #include "Rack.h"
 #include "KeyLabels.h"
 #include "AudioEditor.h"
@@ -1652,6 +1653,105 @@ private:
                  return ToolResult::ok ("Bounced to " + f.getFullPathName() + " (" + juce::String (f.getSize() / 1024) + " KB, "
                                         + juce::String (sr / 1000.0, 1) + " kHz " + (o.bitDepth == 32 ? juce::String ("32-bit float") : juce::String (o.bitDepth) + "-bit")
                                         + (o.dither && o.bitDepth < 32 ? " dithered" : "") + ")");
+             });
+
+        add ("null_test",
+             "The null test, measured: take one version of some audio from another and report what is left. action 'files' compares two audio files (a, b): whether they are identical sample for sample, and if not how loud the "
+             "difference is (dBFS and against the audio itself), where it starts and where it is loudest, which part of the spectrum it is in, and whether b is simply a moved in time, turned up or down, or polarity-flipped "
+             "(with what is left once that is undone). difference_path also writes a minus b as a 32-bit float WAV to listen to. action 'session' bounces the open session twice (same optional range / tracks as bounce) and "
+             "compares the two: a session should null with itself, and when it does not the stems are bounced twice too and the tracks that differ are named - that is how to find a plug-in that never plays the same thing "
+             "twice (a random LFO, an analogue-drift model, a third-party synth). action 'against' bounces the session once and compares it with a file you already have (a): has anything changed since that bounce? "
+             "Use it to prove an edit changed nothing, to check a 'transparent' plug-in really is, or to see exactly what a setting does.",
+             R"({"type":"object","properties":{"action":{"type":"string","enum":["files","session","against"]},"a":{"type":"string"},"b":{"type":"string"},"difference_path":{"type":"string"},"start_bar":{"type":"number"},"end_bar":{"type":"number"},"start_seconds":{"type":"number"},"end_seconds":{"type":"number"},"tracks":{"type":"array","items":{"type":["string","integer"]}},"master_inserts":{"type":"boolean"},"tail_seconds":{"type":"number"}}})",
+             [this] (const juce::var& a)
+             {
+                 const auto act = str (a, "action", has (a, "b") ? "files" : has (a, "a") ? "against" : "session");
+                 auto report = [] (const NullTest::Result& r, juce::var o)
+                 {
+                     set (o, "identical", r.differing == 0); set (o, "samples_compared", (juce::int64) (r.compared * r.channels)); set (o, "samples_differing", r.differing);
+                     set (o, "level_dbfs", juce::roundToInt (r.levelDb * 10.0) / 10.0);
+                     if (r.differing > 0)
+                     {
+                         set (o, "difference_dbfs", juce::roundToInt (r.diffDb * 10.0) / 10.0); set (o, "difference_against_audio_db", juce::roundToInt ((r.diffDb - r.levelDb) * 10.0) / 10.0);
+                         set (o, "difference_peak_dbfs", juce::roundToInt (r.diffPeakDb * 10.0) / 10.0); set (o, "starts_at_seconds", juce::roundToInt (r.firstSeconds * 1000.0) / 1000.0);
+                         set (o, "loudest_at_seconds", juce::roundToInt (r.worstSeconds * 1000.0) / 1000.0);
+                         set (o, "difference_under_200hz_dbfs", juce::roundToInt (r.bandDb[0] * 10.0) / 10.0); set (o, "difference_200hz_to_4khz_dbfs", juce::roundToInt (r.bandDb[1] * 10.0) / 10.0); set (o, "difference_above_4khz_dbfs", juce::roundToInt (r.bandDb[2] * 10.0) / 10.0);
+                         if (r.afterDb < r.diffDb - 12.0)
+                         {
+                             set (o, "b_is_a_moved_samples", r.offsetSamples); set (o, "b_is_a_louder_db", juce::roundToInt (r.gainDb * 100.0) / 100.0); set (o, "b_is_a_polarity_flipped", r.flipped);
+                             set (o, "difference_once_undone_dbfs", juce::roundToInt (r.afterDb * 10.0) / 10.0);
+                         }
+                     }
+                     set (o, "summary", NullTest::describe (r));
+                     return o;
+                 };
+                 if (act == "files")
+                 {
+                     if (! has (a, "a") || ! has (a, "b")) return ToolResult::error ("Give both files: a and b.");
+                     const juce::File fa (str (a, "a")), fb (str (a, "b"));
+                     if (! fa.existsAsFile()) return ToolResult::error ("No such file: " + fa.getFullPathName());
+                     if (! fb.existsAsFile()) return ToolResult::error ("No such file: " + fb.getFullPathName());
+                     const auto r = NullTest::compareFiles (fa, fb, has (a, "difference_path") ? juce::File (str (a, "difference_path")) : juce::File());
+                     if (! r.ok) return ToolResult::error (r.error);
+                     auto o = report (r, obj());
+                     if (has (a, "difference_path")) set (o, "difference_written_to", str (a, "difference_path"));
+                     return ToolResult::ok (o);
+                 }
+                 // a bounce of the session as it is, at 32-bit float so that nothing but the session is being compared
+                 auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_null_" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt()));
+                 tmp.createDirectory();
+                 struct Cleanup { juce::File d; ~Cleanup() { d.deleteRecursively(); } } cleanup { tmp };
+                 auto bounceTo = [&] (const juce::File& f) -> ToolResult
+                 {
+                     auto o = obj(); set (o, "path", f.getFullPathName()); set (o, "bit_depth", 32); set (o, "dither", false);
+                     for (auto* k : { "start_bar", "end_bar", "start_seconds", "end_seconds", "tracks", "master_inserts", "tail_seconds" }) if (has (a, k)) set (o, k, a[k]);
+                     return call ("bounce", o);
+                 };
+                 if (act == "against")
+                 {
+                     if (! has (a, "a")) return ToolResult::error ("Give the file to compare the session with: a.");
+                     const juce::File fa (str (a, "a"));
+                     if (! fa.existsAsFile()) return ToolResult::error ("No such file: " + fa.getFullPathName());
+                     const auto now = tmp.getChildFile ("now.wav");
+                     if (auto b1 = bounceTo (now); b1.isError) return b1;
+                     const auto r = NullTest::compareFiles (fa, now, has (a, "difference_path") ? juce::File (str (a, "difference_path")) : juce::File());
+                     if (! r.ok) return ToolResult::error (r.error);
+                     auto o = report (r, obj()); set (o, "compared", "the file given (a) with the session bounced now (b)");
+                     if (has (a, "difference_path")) set (o, "difference_written_to", str (a, "difference_path"));
+                     return ToolResult::ok (o);
+                 }
+                 if (act != "session") return ToolResult::error ("action is files, session or against.");
+                 const auto f1 = tmp.getChildFile ("one.wav"), f2 = tmp.getChildFile ("two.wav");
+                 if (auto b1 = bounceTo (f1); b1.isError) return b1;
+                 if (auto b2 = bounceTo (f2); b2.isError) return b2;
+                 const auto r = NullTest::compareFiles (f1, f2, has (a, "difference_path") ? juce::File (str (a, "difference_path")) : juce::File());
+                 if (! r.ok) return ToolResult::error (r.error);
+                 auto o = report (r, obj()); set (o, "compared", "the session bounced twice");
+                 if (r.differing > 0)
+                 {
+                     // which tracks? every stem twice, without dither
+                     juce::Array<juce::var> differ; juce::StringArray same;
+                     const juce::File d1 = tmp.getChildFile ("s1"), d2 = tmp.getChildFile ("s2"); bool stemsOk = true;
+                     for (auto& d : { d1, d2 })
+                     {
+                         d.createDirectory();
+                         auto so = obj(); set (so, "folder", d.getFullPathName()); set (so, "dither", false); set (so, "bit_depth", 32); set (so, "name_template", "{n} {track}");
+                         for (auto* k : { "start_bar", "end_bar", "start_seconds", "end_seconds", "tracks", "tail_seconds" }) if (has (a, k)) set (so, k, a[k]);
+                         if (call ("export_stems", so).isError) stemsOk = false;
+                     }
+                     if (stemsOk)
+                         for (auto& sf : d1.findChildFiles (juce::File::findFiles, false, "*.wav"))
+                         {
+                             const auto sr = NullTest::compareFiles (sf, d2.getChildFile (sf.getFileName()));
+                             if (! sr.ok) continue;
+                             const auto nm = sf.getFileNameWithoutExtension().fromFirstOccurrenceOf (" ", false, false);
+                             if (sr.differing == 0) same.add (nm);
+                             else { auto t = obj(); set (t, "track", nm); set (t, "difference_dbfs", juce::roundToInt (sr.diffDb * 10.0) / 10.0); set (t, "difference_against_its_own_level_db", juce::roundToInt ((sr.diffDb - sr.levelDb) * 10.0) / 10.0); set (t, "starts_at_seconds", juce::roundToInt (sr.firstSeconds * 1000.0) / 1000.0); differ.add (t); }
+                         }
+                     set (o, "tracks_that_differ", differ); set (o, "tracks_that_null", same.joinIntoString (", "));
+                     if (stemsOk && differ.isEmpty()) set (o, "note", "Every track nulls on its own, so the difference comes from what the tracks share: a send effect, a bus or the master inserts.");
+                 }
+                 return ToolResult::ok (o);
              });
 
         add ("analyze_mix", "Offline-render a range and report peak and average level (dBFS) of the whole mix or chosen tracks - use it to check gain staging before a bounce.",
