@@ -2961,6 +2961,47 @@ inline int runSelfTest()
                 check (d.length > 0 && d.mixDb > -60.0 && d.differing == 0, "bounce twice: the same session bounced twice is the same file, sample for sample (" + juce::String (d.differing) + " of " + juce::String (d.length * 2) + " samples differ, mix at " + juce::String (d.mixDb, 1) + " dBFS)");
                 check (e.differing > 0 && e.diffDb < -120.0, "bounce twice: and the dither is still there - against the same bounce without it, the difference is " + juce::String (e.diffDb, 1) + " dBFS");
                 for (auto& f : w) f.deleteFile();
+                // 2.48: the null test as a tool. The session against itself, against an earlier bounce after a change, and
+                // two files of which one is the other moved, turned down and flipped.
+                {
+                    auto nt = juce::JSON::parse (call ("null_test", R"({"action":"session","start_bar":1,"end_bar":9})"));
+                    check ((bool) nt["identical"] && (juce::int64) nt["samples_compared"] > 100000 && nt["summary"].toString().startsWith ("They null"),
+                           "null test: the session nulls with itself over eight bars (" + nt["samples_compared"].toString() + " samples the same)");
+                    const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory);
+                    const auto before = tmp.getChildFile ("sqm_null_before.wav"), diff = tmp.getChildFile ("sqm_null_diff.wav"); before.deleteFile(); diff.deleteFile();
+                    call ("bounce", R"({"path":")" + before.getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":9,"bit_depth":32,"dither":false})");
+                    auto same = juce::JSON::parse (call ("null_test", R"({"action":"against","a":")" + before.getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":9})"));
+                    const double masterWas = (double) juce::JSON::parse (call ("get_session", "{}"))["master_volume_db"];      // (a built beat sets its own master level)
+                    call ("master_fader", "{\"volume_db\":" + juce::String (masterWas - 2.5, 2) + "}");
+                    auto moved = juce::JSON::parse (call ("null_test", R"({"action":"against","a":")" + before.getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":9,"difference_path":")" + diff.getFullPathName().replace ("\\", "/") + R"("})"));
+                    call ("master_fader", "{\"volume_db\":" + juce::String (masterWas, 2) + "}");
+                    check ((bool) same["identical"] && ! (bool) moved["identical"] && std::abs ((double) moved["b_is_a_louder_db"] + 2.5) < 0.05 && (int) moved["b_is_a_moved_samples"] == 0 && ! (bool) moved["b_is_a_polarity_flipped"]
+                             && (double) moved["difference_once_undone_dbfs"] < -100.0 && diff.existsAsFile() && diff.getSize() > 100000,
+                           "null test: an earlier bounce nulls with the unchanged session, and after the master fader is pulled down 2.5 dB the test says so - the second is "
+                             + moved["b_is_a_louder_db"].toString() + " dB louder, " + moved["difference_once_undone_dbfs"].toString() + " dBFS left once undone (difference written, " + juce::String (diff.getSize() / 1024) + " KB)");
+                    // two files made here: b is a, 37 samples later, 3 dB down, polarity flipped
+                    const auto fa = tmp.getChildFile ("sqm_null_a.wav"), fb = tmp.getChildFile ("sqm_null_b.wav");
+                    {
+                        const int n = 44100 * 3; juce::AudioBuffer<float> A (2, n), B (2, n); juce::Random rnd (99); B.clear();
+                        for (int i = 0; i < n; ++i) { const float v = 0.3f * std::sin (i * 0.031f) * std::exp (-(float) (i % 11025) / 4000.0f) + 0.05f * (rnd.nextFloat() - 0.5f); A.setSample (0, i, v); A.setSample (1, i, 0.8f * v); }
+                        const float g = -std::pow (10.0f, -3.0f / 20.0f);
+                        for (int c = 0; c < 2; ++c) for (int i = 37; i < n; ++i) B.setSample (c, i, g * A.getSample (c, i - 37));
+                        for (auto* pair : { &fa, &fb })
+                        {
+                            pair->deleteFile(); juce::WavAudioFormat wav;
+                            if (auto out = pair->createOutputStream()) if (auto* wr = wav.createWriterFor (out.get(), 44100.0, 2, 32, {}, 0)) { out.release(); std::unique_ptr<juce::AudioFormatWriter> w2 (wr); w2->writeFromAudioSampleBuffer (pair == &fa ? A : B, 0, n); }
+                        }
+                    }
+                    auto two = juce::JSON::parse (call ("null_test", R"({"a":")" + fa.getFullPathName().replace ("\\", "/") + R"(","b":")" + fb.getFullPathName().replace ("\\", "/") + R"("})"));
+                    auto self = juce::JSON::parse (call ("null_test", R"({"a":")" + fa.getFullPathName().replace ("\\", "/") + R"(","b":")" + fa.getFullPathName().replace ("\\", "/") + R"("})"));
+                    check ((bool) self["identical"] && ! (bool) two["identical"] && (int) two["b_is_a_moved_samples"] == 37 && std::abs ((double) two["b_is_a_louder_db"] + 3.0) < 0.05 && (bool) two["b_is_a_polarity_flipped"]
+                             && (double) two["difference_once_undone_dbfs"] < -90.0 && (double) two["difference_against_audio_db"] > 0.0,
+                           "null test: a file made 37 samples late, 3 dB down and flipped is read as exactly that (" + two["b_is_a_moved_samples"].toString() + " samples, " + two["b_is_a_louder_db"].toString()
+                             + " dB, flipped " + ((bool) two["b_is_a_polarity_flipped"] ? "yes" : "no") + "; " + two["difference_once_undone_dbfs"].toString() + " dBFS left once undone, where the plain difference is "
+                             + two["difference_against_audio_db"].toString() + " dB ABOVE the audio)");
+                    call ("null_test", R"({"a":"/no/such/file.wav","b":"/no/such/other.wav"})", false);
+                    for (auto& f : { before, diff, fa, fb }) f.deleteFile();
+                }
             }
             // 2.45: ...and so is every plug-in on its own. All 155 were bounced three times each (SQUELCH_REPEAT_AUDIT=plugins
             // with --voice-demo): 50 differed, from an engine synth whose oscillators were seeded from the clock (16 dB under
