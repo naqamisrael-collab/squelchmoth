@@ -1860,6 +1860,7 @@ private:
     {
         c.onOpenInstrument = [] (te::Plugin& p) { p.showWindowExplicitly(); };
         c.onOpenPianoRoll = [this] (te::MidiClip& mc) { openPianoRoll (mc); };
+        c.onOpenBeatMaker = [this] (te::StepClip& sc) { openStepGrid (sc); };
         c.onOpenChannelSettings = [] (te::AudioTrack& t) { if (auto p = Rack::instrumentOf (t)) p->showWindowExplicitly(); };
         c.onClaude = [this] { showView ("claude"); };
         c.onSelectTrack = [this] (te::AudioTrack& t) { timeline.state.selectTrack (&t, false); timeline.repaint(); mixer.repaint(); };
@@ -1876,6 +1877,8 @@ private:
         w->onOpenPianoRoll = [this] (te::MidiClip& mc) { openPianoRoll (mc); };
         w->onClose = [this, raw]
         {
+            // 2.54: a pattern's clip was edited here - the pattern and every other place it is used follow
+            if (raw->clipRef != nullptr) { Rack::clipEdited (*raw->clipRef); refreshRack(); }
             juce::MessageManager::callAsync ([this, raw]
             {
                 stepGrids.erase (std::remove_if (stepGrids.begin(), stepGrids.end(), [raw] (auto& p) { return p.get() == raw; }), stepGrids.end());

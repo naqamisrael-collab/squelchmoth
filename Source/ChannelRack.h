@@ -175,6 +175,7 @@ public:
     //==========================================================================
     std::function<void (te::Plugin&)> onOpenInstrument;
     std::function<void (te::MidiClip&)> onOpenPianoRoll;
+    std::function<void (te::StepClip&)> onOpenBeatMaker;      // 2.54: a drum channel's Beat Maker clip
     std::function<void (te::AudioTrack&)> onOpenChannelSettings;
     std::function<void()> onClaude;
     std::function<void (te::AudioTrack&)> onSelectTrack;
@@ -427,7 +428,19 @@ private:
                 // selector LED
                 RackLook::lamp (g, ledR (r).toFloat(), Theme::acid(), sel);
                 // steps or piano-roll preview
-                if (auto mc = Rack::midiClip (t, p))
+                if (auto bm = Rack::beatMakerClip (t, p))
+                {
+                    // 2.54: a Beat Maker clip - every drum sound's row of the first pattern, small; click opens the Beat Maker
+                    auto area = juce::Rectangle<int> (stepsX (0), r.getY() + 3, stepsX (steps) - stepsX (0) - 3, r.getHeight() - 6);
+                    g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (area.toFloat(), 4.0f);
+                    auto pa = bm->getPattern (0); const int n = juce::jmax (1, pa.getNumNotes()), rowsN = juce::jmax (1, bm->getChannels().size());
+                    const float cw = (float) area.getWidth() / (float) n, rh = (float) (area.getHeight() - 2) / (float) rowsN;
+                    for (int ch = 0; ch < rowsN; ++ch)
+                        for (int i = 0; i < n; ++i)
+                            if (pa.getNote (ch, i)) { g.setColour (t.getColour().withAlpha (0.45f + 0.55f * (float) pa.getVelocity (ch, i) / 127.0f)); g.fillRect ((float) area.getX() + cw * (float) i, (float) area.getY() + 1.0f + rh * (float) ch, juce::jmax (1.5f, cw - 1.0f), juce::jmax (1.0f, rh - 0.5f)); }
+                    g.setColour (Theme::dim()); g.setFont (Theme::font (8.0f, true)); g.drawText ("BEAT MAKER  " + BeatLab::chainText (*bm) + "  -  click to edit", area.reduced (6, 0), juce::Justification::centredRight);
+                }
+                else if (auto mc = Rack::midiClip (t, p))
                 {
                     auto area = juce::Rectangle<int> (stepsX (0), r.getY() + 3, stepsX (steps) - stepsX (0) - 3, r.getHeight() - 6);
                     g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (area.toFloat(), 4.0f);
@@ -526,6 +539,11 @@ private:
             if (targetR (rb).contains (e.getPosition())) { if (owner->onSelectTrack) owner->onSelectTrack (t); return; }
             const int s = stepAt (e.x);
             if (s < 0) return;
+            if (Rack::beatMakerClip (t, owner->pat()) != nullptr)
+            {
+                if (auto live = Rack::beatMakerTimelineClip (t, owner->pat())) if (owner->onOpenBeatMaker) owner->onOpenBeatMaker (*live);
+                return;
+            }
             if (Rack::midiClip (t, owner->pat()) != nullptr)
             {
                 if (auto mc = Rack::midiClip (t, owner->pat())) if (owner->onOpenPianoRoll) owner->onOpenPianoRoll (*mc);

@@ -12,6 +12,7 @@ void registerBeatLabTools()
          " row - op on one row: fill (every, offset), euclid (hits, of, rotate), rotate (by), dice (density 0-1), humanise (amount 0-1), clear, mute/solo/lock (value true/false), length (steps, polyrhythm), copy, paste.\n"
          " write - rows: {name: 'x..xX.g.3...'} written into the edited pattern (x hit, X accent, g ghost, ? 50% chance, 2-8 roll); replace (default true) clears other rows.\n"
          " step - one step on a row (step is 1-based): on, velocity 1-127, gate 0-2 (1 = full step), chance 0-100, shift -50..50 (% of a step, + = late), repeat 1-16.\n"
+         " clip - which Beat Maker clip on the track, by name or number (a built beat has one per section: 'Intro', 'Hook'...; default the first). A clip that belongs to a rack pattern takes the pattern and its other places with it.\n"
          " reroll - roll the chance steps again (they stay as they fell, bar by bar, until this is called - so the session bounces the same each time; seed picks a roll by number).\n"
          " to_piano_roll - turn the beat into a MIDI clip; open - show the Beat Maker window.",
          R"json({"type":"object","properties":{"track":{"type":["string","integer"]},"action":{"type":"string","enum":["get","starter","pattern","chain","steps","swing","row","write","step","reroll","to_piano_roll","open"]},
@@ -19,17 +20,28 @@ void registerBeatLabTools()
             "steps":{"type":"integer"},"resolution":{"type":"string"},"double":{"type":"boolean"},"amount":{"type":"number"},"op":{"type":"string"},"every":{"type":"integer"},"offset":{"type":"integer"},
             "hits":{"type":"integer"},"of":{"type":"integer"},"rotate":{"type":"integer"},"by":{"type":"integer"},"density":{"type":"number"},"value":{"type":"boolean"},
             "rows":{"type":"object"},"replace":{"type":"boolean"},"step":{"type":"integer"},"on":{"type":"boolean"},"velocity":{"type":"integer"},"gate":{"type":"number"},
-            "chance":{"type":"number"},"shift":{"type":"number"},"repeat":{"type":"integer"},"seed":{"type":"integer"}},"required":["track","action"]})json",
+            "chance":{"type":"number"},"shift":{"type":"number"},"repeat":{"type":"integer"},"seed":{"type":"integer"},"clip":{"type":["string","integer"]}},"required":["track","action"]})json",
          [this] (const juce::var& a)
          {
              juce::String err;
              auto t = trackArg (a, err);
              if (t == nullptr) return ToolResult::error (err);
-             auto clip = DrumKit::findStepClip (*t);
+             te::StepClip* clip = DrumKit::findStepClip (*t);
+             if (has (a, "clip"))      // 2.54: a built beat's drum track holds one Beat Maker clip per section - by name ("Hook") or number
+             {
+                 juce::Array<te::StepClip*> all; for (auto cl : t->getClips()) if (auto st = dynamic_cast<te::StepClip*> (cl)) all.add (st);
+                 std::sort (all.begin(), all.end(), [] (te::StepClip* x, te::StepClip* y) { return x->getPosition().getStart() < y->getPosition().getStart(); });
+                 const auto want = a["clip"].toString(); clip = nullptr;
+                 for (auto st : all) if (clip == nullptr && st->getName().equalsIgnoreCase (want)) clip = st;
+                 if (clip == nullptr && want.containsOnly ("0123456789") && juce::isPositiveAndBelow (want.getIntValue() - 1, all.size())) clip = all[want.getIntValue() - 1];
+                 if (clip == nullptr) { juce::StringArray names; for (auto st : all) names.add (st->getName()); return ToolResult::error ("No Beat Maker clip '" + want + "' on " + t->getName() + ". It has: " + names.joinIntoString (", ")); }
+             }
              if (clip == nullptr) return ToolResult::error ("Track '" + t->getName() + "' has no Beat Maker clip. Use add_drum_track first.");
              auto& c = *clip;
              BeatLab::ensurePatterns (c, 1);
              auto action = str (a, "action").toLowerCase();
+             // a clip that belongs to a rack pattern: after the change, the pattern and every other place it is used follow
+             struct Follow { te::StepClip& clip; bool on; ~Follow() { if (on) Rack::clipEdited (clip); } } follow { c, action != "get" && action != "open" && action != "reroll" && action != "to_piano_roll" };
              juce::Random rnd (has (a, "seed") ? (juce::int64) num (a, "seed", 0) : juce::Random::getSystemRandom().nextInt64());
 
              auto rowIndex = [&] () -> int

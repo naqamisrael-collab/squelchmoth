@@ -6,6 +6,110 @@ static int firstNumber (const juce::String& s)
     return -1;
 }
 
+/** 2.54: one stretch of a built beat's drums as a Beat Maker clip - a row per drum sound, steps on a sixteenth (or a
+    thirty-second) grid with each step's velocity and how far off the grid it falls, cut into patterns A to H of 1, 2, 4 or 8
+    bars and chained ("A A B A") where bars repeat. The clip is kept only if it plays back exactly the notes it was given
+    (same sound, same velocity, the same moment); otherwise nothing is written and the caller writes a MIDI clip. */
+te::StepClip* writeDrumSteps (te::AudioTrack& t, const Architect::Clip& c, int startBar, juce::String& chainOut)
+{
+    auto& ed = t.edit;
+    const auto t0 = session.barToTime ((double) startBar), t1 = session.barToTime ((double) (startBar + c.bars));
+    const double clipBeat = ed.tempoSequence.toBeats (t0).inBeats(), beats = ed.tempoSequence.toBeats (t1).inBeats() - clipBeat;
+    if (c.notes.empty() || c.bars <= 0 || std::abs (beats - c.bars * 4.0) > 1.0e-6) { chainOut = "not 4/4 or empty"; return nullptr; }      // 4/4 only
+    std::map<int, int> rowOf; for (int i = 0; i < DrumKit::numSounds; ++i) rowOf[DrumKit::sounds[i].note] = i;
+    struct Hit { int row, step, vel; double shift, gate; };
+    for (double div : { 0.25, 0.125 })
+    {
+        const int total = (int) std::lround (beats / div); std::vector<Hit> hits; std::set<std::pair<int, int>> used; bool fits = true;
+        for (auto& n : c.notes)
+        {
+            auto r = rowOf.find (n.pitch); if (r == rowOf.end()) { chainOut = "a note (" + juce::String (n.pitch) + ") that is not one of the kit's twelve sounds"; return nullptr; }
+            const int st = (int) std::lround (n.start / div); const double sh = (n.start - st * div) / div;
+            if (st < 0 || st >= total || std::abs (sh) > 0.5 || n.velocity < 1 || n.velocity > 127 || ! used.insert ({ r->second, st }).second) { fits = false; chainOut = "at " + juce::String (div == 0.25 ? "1/16" : "1/32") + ", beat " + juce::String (n.start, 3) + " of sound " + juce::String (n.pitch) + " does not sit alone on a step"; break; }
+            hits.push_back ({ r->second, st, n.velocity, sh, juce::jlimit (0.05, 2.0, n.length / div) });
+        }
+        if (! fits) continue;
+        std::sort (hits.begin(), hits.end(), [] (const Hit& x, const Hit& y) { return x.step != y.step ? x.step < y.step : x.row < y.row; });
+        for (int unitBars : { 1, 2, 4, 8 })
+        {
+            const int per = (int) std::lround (unitBars * 4.0 / div);
+            if (per > 128 || c.bars % unitBars != 0) continue;
+            const int units = c.bars / unitBars;
+            std::vector<juce::String> keys ((size_t) units);
+            for (auto& h : hits) keys[(size_t) (h.step / per)] << h.row << ":" << (h.step % per) << ":" << h.vel << ":" << juce::String (h.shift, 12) << ":" << juce::String (h.gate, 6) << ";";
+            std::vector<int> chain, firstUnit; std::vector<juce::String> distinct;
+            for (int u = 0; u < units; ++u)
+            {
+                int idx = -1; for (int k = 0; k < (int) distinct.size(); ++k) if (distinct[(size_t) k] == keys[(size_t) u]) idx = k;
+                if (idx < 0) { idx = (int) distinct.size(); distinct.push_back (keys[(size_t) u]); firstUnit.push_back (u); }
+                chain.push_back (idx);
+            }
+            if ((int) distinct.size() > BeatLab::maxPatterns) continue;
+
+            auto clip = dynamic_cast<te::StepClip*> (t.insertNewClip (te::TrackItem::Type::step, c.name, { t0, t1 }, nullptr));
+            if (clip == nullptr) { chainOut = "the clip could not be made"; return nullptr; }
+            while (clip->getChannels().size() < DrumKit::numSounds) clip->insertNewChannel (clip->getChannels().size());
+            { auto chans = clip->getChannels(); for (int i = 0; i < juce::jmin (DrumKit::numSounds, chans.size()); ++i) { chans[i]->noteNumber = DrumKit::sounds[i].note; chans[i]->name = DrumKit::sounds[i].name; chans[i]->noteValue = 127; } }      // (a row's own level at full: a step's velocity is the note's)
+            BeatLab::ensurePatterns (*clip, (int) distinct.size());
+            for (int k = 0; k < (int) distinct.size(); ++k)
+            {
+                auto pt = clip->getPattern (k);
+                pt.setNumNotes (per); pt.setNoteLength (te::BeatDuration::fromBeats (div));
+                for (int ch = 0; ch < clip->getChannels().size(); ++ch) pt.clearChannel (ch);
+                std::vector<std::vector<double>> sh ((size_t) DrumKit::numSounds, std::vector<double> ((size_t) per, 0.0)); std::vector<int> off ((size_t) DrumKit::numSounds, 0);
+                for (auto& h : hits)
+                    if (h.step / per == firstUnit[(size_t) k])
+                    {
+                        const int i = h.step % per;
+                        pt.setNote (h.row, i, true); pt.setVelocity (h.row, i, h.vel); pt.setGate (h.row, i, h.gate);
+                        sh[(size_t) h.row][(size_t) i] = h.shift; if (h.shift != 0.0) off[(size_t) h.row] = 1;
+                    }
+                for (int row = 0; row < DrumKit::numSounds; ++row)
+                {
+                    auto rs = pt.state.getChild (row); if (! rs.isValid()) continue;
+                    for (auto* prop : { "sqmShifts", "sqmRepeats", "sqmLen" }) rs.removeProperty (prop, nullptr);
+                    if (off[(size_t) row] == 0) continue;
+                    juce::StringArray vals; for (auto v : sh[(size_t) row]) vals.add (v == 0.0 ? juce::String ("0") : juce::String (v, 15));
+                    rs.setProperty ("sqmShifts", vals.joinIntoString (" "), nullptr);
+                }
+            }
+            juce::StringArray ct; for (auto i : chain) ct.add (BeatLab::patternName (i));
+            BeatLab::setChain (*clip, ct.joinIntoString (" "));
+
+            // the proof: what the clip plays against what it was given
+            struct Ev { int pitch, vel; double at; };
+            std::vector<Ev> want, got;
+            for (auto& n : c.notes) want.push_back ({ n.pitch, n.velocity, n.start });
+            const auto seq = clip->generateMidiSequence (te::MidiList::TimeBase::beats);
+            double base = 0.0; bool baseSet = false;
+            for (int i = 0; i < seq.getNumEvents(); ++i) { const auto& m = seq.getEventPointer (i)->message; if (m.isNoteOn()) got.push_back ({ m.getNoteNumber(), (int) m.getVelocity(), m.getTimeStamp() }); }
+            auto order = [] (const Ev& x, const Ev& y) { return x.at != y.at ? x.at < y.at : x.pitch < y.pitch; };
+            std::sort (want.begin(), want.end(), order);
+            bool same = got.size() == want.size();
+            if (same && ! got.empty())
+            {
+                // the sequence's clock may start at the clip or at the session: take whichever lines the first note up
+                std::vector<Ev> g2 = got; std::sort (g2.begin(), g2.end(), order);
+                base = g2.front().at - want.front().at; baseSet = std::abs (base) < 1.0e-6 || std::abs (base - clipBeat) < 1.0e-6;
+                for (auto& e : got) e.at -= base;
+                std::sort (got.begin(), got.end(), order);
+                same = baseSet;
+                for (size_t i = 0; same && i < got.size(); ++i) same = got[i].pitch == want[i].pitch && got[i].vel == want[i].vel && std::abs (got[i].at - want[i].at) < 1.0e-9;
+            }
+            if (! same)
+            {
+                chainOut = "the steps did not play back what was written (" + juce::String ((int) got.size()) + " notes for " + juce::String ((int) want.size()) + (got.empty() || want.empty() ? juce::String() : ", first at " + juce::String (got.front().at, 6) + " for " + juce::String (want.front().at, 6) + ", clock offset " + juce::String (base, 6) + ", clip at beat " + juce::String (clipBeat, 3)) + ")";
+                for (size_t i = 0; i < juce::jmin (got.size(), want.size()); ++i) if (got[i].pitch != want[i].pitch || got[i].vel != want[i].vel || std::abs (got[i].at - want[i].at) >= 1.0e-9) { chainOut << "; note " << (int) i << ": " << got[i].pitch << "/" << got[i].vel << " at " << juce::String (got[i].at, 9) << " for " << want[i].pitch << "/" << want[i].vel << " at " << juce::String (want[i].at, 9); break; }
+                clip->removeFromParent(); return nullptr;
+            }
+            chainOut = ct.joinIntoString (" ") + " (" + juce::String (unitBars) + (unitBars == 1 ? " bar" : " bars") + " each, " + (div == 0.25 ? "1/16" : "1/32") + ")";
+            return clip;
+        }
+        if (chainOut.isEmpty()) chainOut = "more than eight different patterns at any length";
+    }
+    return nullptr;
+}
+
 /** Inserts the first effect that has a factory preset with one of these names (and that this edition can create) at the
     end of a plug-in list, with that preset loaded. Returns "Plug-in 'Preset'" or nothing. */
 juce::String addRolePreset (te::PluginList& list, te::Track* row, const juce::StringArray& wanted)
@@ -117,11 +221,11 @@ void registerArchitectTools()
          " style: a style card name or words ('trap', 'dark drill', 'smooth r&b', 'boom bap', 'afrobeats'...; style_card list). \n"
          " from_reference true: build from the last analyze_reference blueprint instead (or reference_file / reference_track): its tempo, key, swing, section map, kick / snare skeleton, "
          "hat rate, rolls, 808 glides and chord functions, with new parts. \n"
-         " The beat is put in the Channel Rack (the FL-style side) as well: each part is a rack channel, each section a named pattern, and the clips on the timeline are those patterns' linked clips; the Channel Rack window opens (rack false = tracks only, show false = do not open the window)."
+         " The beat is put in the Channel Rack (the FL-style side) as well: each part is a rack channel, each section a named pattern, and the clips on the timeline are those patterns' linked clips; the Channel Rack window opens (rack false = tracks only, show false = do not open the window). The drums are written as Beat Maker step patterns, a row per drum sound with patterns A-H chained, wherever steps play exactly what was composed (steps false = drums as MIDI notes)."
          " Optional: bpm, key ('A', 'F#'...), minor (bool), bars (shorter form), seed (another number = another beat), start_bar (default 1), mix false = no starting mix chains (default: drum-bus glue and keys glue; master_glue true adds a gentle mix-bus glue - leave the master clean until mastering), preview true = return the plan without writing.\n"
          "After it: listen (analyze_mix or analyze_reference compare), then refine like a producer - swap sounds (instrument preset), rewrite a part (add_midi_notes replace), mix with the role chains, master.",
          R"json({"type":"object","properties":{"style":{"type":"string"},"from_reference":{"type":"boolean"},"reference_file":{"type":"string"},"reference_track":{"type":["string","integer"]},
-            "bpm":{"type":"number"},"key":{"type":"string"},"minor":{"type":"boolean"},"bars":{"type":"integer"},"seed":{"type":"integer"},"start_bar":{"type":"integer"},"mix":{"type":"boolean"},"master_glue":{"type":"boolean"},"preview":{"type":"boolean"},"rack":{"type":"boolean"},"show":{"type":"boolean"}}})json",
+            "bpm":{"type":"number"},"key":{"type":"string"},"minor":{"type":"boolean"},"bars":{"type":"integer"},"seed":{"type":"integer"},"start_bar":{"type":"integer"},"mix":{"type":"boolean"},"master_glue":{"type":"boolean"},"preview":{"type":"boolean"},"rack":{"type":"boolean"},"show":{"type":"boolean"},"steps":{"type":"boolean"}}})json",
          [this] (const juce::var& a) -> ToolResult
          {
              if (session.edit == nullptr) return ToolResult::error ("No session open (new_session first)");
@@ -168,7 +272,7 @@ void registerArchitectTools()
              session.edit->state.setProperty ("sqmKeyScale", plan.minor ? 2 : 1, &session.edit->getUndoManager());
              for (auto& m : plan.sections) { juce::var t (new juce::DynamicObject()); set (t, "name", m.name); set (t, "bar", m.bar + off); set (t, "length_bars", m.bars); run ("add_marker", t); }
 
-             juce::StringArray made, mixed; std::vector<std::pair<te::AudioTrack*, const Architect::Track*>> built;
+             juce::StringArray made, mixed; std::vector<std::pair<te::AudioTrack*, const Architect::Track*>> built; int drumStepClips = 0, drumMidiClips = 0; juce::StringArray drumChains, drumWhyNot;
              for (auto& tr : plan.tracks)
              {
                  int index = -1;
@@ -188,6 +292,14 @@ void registerArchitectTools()
                  int notes = 0;
                  for (auto& c : tr.clips)
                  {
+                     // 2.54: drums go in as Beat Maker step patterns wherever the steps play back exactly the notes written
+                     if (tr.role == "drums" && flag (a, "steps", true) && flag (a, "rack", true))
+                     {
+                         juce::var ta (new juce::DynamicObject()); set (ta, "track", index); juce::String e4, chainText;
+                         if (auto* dt = trackArg (ta, e4))
+                             if (writeDrumSteps (*dt, c, c.startBar + off, chainText) != nullptr) { notes += (int) c.notes.size(); ++drumStepClips; drumChains.add (c.name + ": " + chainText); continue; }
+                         ++drumMidiClips; drumWhyNot.add (c.name + ": " + chainText);
+                     }
                      juce::var cv (new juce::DynamicObject()); set (cv, "track", index); set (cv, "start_bar", c.startBar + off); set (cv, "length_bars", c.bars); set (cv, "name", c.name);
                      juce::Array<juce::var> ns;
                      for (auto& n : c.notes) { juce::var nv (new juce::DynamicObject()); set (nv, "pitch", n.pitch); set (nv, "start_beat", n.start); set (nv, "length_beats", n.length); set (nv, "velocity", n.velocity); ns.add (nv); }
@@ -248,7 +360,7 @@ void registerArchitectTools()
                      for (auto& bt : built)
                      {
                          te::Clip* live = nullptr;
-                         for (auto c : bt.first->getClips()) if (std::abs ((c->getPosition().getStart() - at).inSeconds()) < 0.002 && dynamic_cast<te::MidiClip*> (c) != nullptr) live = c;
+                         for (auto c : bt.first->getClips()) if (std::abs ((c->getPosition().getStart() - at).inSeconds()) < 0.002 && (dynamic_cast<te::MidiClip*> (c) != nullptr || dynamic_cast<te::StepClip*> (c) != nullptr)) live = c;
                          if (live == nullptr) continue;
                          if (isNew)
                              if (auto slot = Rack::slotFor (*bt.first, pi))
@@ -281,6 +393,9 @@ void registerArchitectTools()
              if (rackChannels > 0) out << "\nIn the Channel Rack: " << rackChannels << " channels, " << patternNames.size() << " patterns (" << patternNames.joinIntoString (", ")
                                        << "), placed on the timeline as linked pattern clips. Work on it there: rack (channels, steps, notes), pattern (select, clone, place, sync), beat_lab on a drum track. "
                                           "After changing a pattern's notes, pattern action sync pushes them to every place it is used.";
+             if (drumMidiClips > 0) out << "\nDrums left as piano roll in " << drumMidiClips << " sections (" << drumWhyNot.joinIntoString ("; ").substring (0, 900) << ").";
+             if (drumStepClips > 0) out << "\nDrums in the Beat Maker: " << drumStepClips << " of " << (drumStepClips + drumMidiClips) << " sections are step patterns, a row per drum sound (" << drumChains.joinIntoString ("; ")
+                                        << ")" << (drumMidiClips > 0 ? "; the rest hold notes no step grid can place, so they stay piano roll" : "") << ". Edit them with beat_lab (clip picks the section) or double-click the clip.";
              if (! mixed.isEmpty()) out << "\nMix chains: " << mixed.joinIntoString ("; ") << " (starting points: check the meters and adjust).";
              if (! problems.isEmpty()) out << "\nProblems: " << problems.joinIntoString ("; ");
              out << "\nNext: play it; " << (plan.fromReference ? "analyze_reference action compare to see the gaps against the reference; " : "analyze_mix to check levels; ")

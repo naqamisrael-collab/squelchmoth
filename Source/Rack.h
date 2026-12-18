@@ -329,7 +329,7 @@ namespace Rack
             if (d.isValid()) dst.state.removeChild (d, um);
             if (s.isValid()) dst.state.addChild (s.createCopy(), -1, um);
         }
-        for (auto prop : { "sqmSwing", "repeatSequence", "sqmLoopPattern", "sqmEditPattern" })
+        for (auto prop : { "sqmSwing", "repeatSequence", "sqmLoopPattern", "sqmEditPattern", "sqmChain" })
             if (src.state.hasProperty (prop)) dst.state.setProperty (prop, src.state.getProperty (prop), um);
         if (auto mSrc = dynamic_cast<te::MidiClip*> (&src)) if (auto mDst = dynamic_cast<te::MidiClip*> (&dst))
             mDst->getSequence().copyFrom (mSrc->getSequence(), um);
@@ -370,6 +370,35 @@ namespace Rack
                 if (auto nc = t->insertClipWithState (st)) { nc->setName (patternName (edit, patternIndex)); nc->setColour (patternColour (edit, patternIndex)); nc->state.setProperty ("sqmPatternId", id, nullptr); }
             }
         }
+    }
+
+    /** 2.54: the Beat Maker clip (a row per drum sound) a channel holds for a pattern, if that is what it holds. */
+    inline te::StepClip* beatMakerClip (te::AudioTrack& t, int patternIndex)
+    {
+        auto sc = dynamic_cast<te::StepClip*> (slotClip (t, patternIndex));
+        return sc != nullptr && sc->getChannels().size() > 1 ? sc : nullptr;
+    }
+    /** ...and the clip to open for it: the pattern's first clip on the timeline (the pattern follows it when it is closed). */
+    inline te::StepClip* beatMakerTimelineClip (te::AudioTrack& t, int patternIndex)
+    {
+        auto sc = pattern (t.edit, patternIndex); if (! sc) return nullptr;
+        const auto id = patternId (*sc);
+        te::StepClip* first = nullptr;
+        for (auto c : t.getClips()) if (clipPatternId (*c) == id && ! isUnique (*c)) if (auto st = dynamic_cast<te::StepClip*> (c)) if (first == nullptr || st->getPosition().getStart() < first->getPosition().getStart()) first = st;
+        return first;
+    }
+
+    /** 2.54: a pattern clip was edited outside the rack (the Beat Maker, a tool). If it is the pattern's own clip the
+        timeline follows; if it is one of the timeline's linked clips the pattern takes it and every other place follows. */
+    inline void clipEdited (te::Clip& c)
+    {
+        auto& edit = c.edit; const auto id = clipPatternId (c); if (id.isEmpty()) return;
+        const int pi = patternIndexForId (edit, id); if (pi < 0) return;
+        if (c.getClipSlot() != nullptr) { syncPatternClips (edit, pi); return; }
+        if (isUnique (c)) return;
+        auto* t = dynamic_cast<te::AudioTrack*> (c.getTrack()); if (t == nullptr) return;
+        if (auto* slot = slotClip (*t, pi); slot != nullptr && typeid (*slot) == typeid (c)) copyPatternContent (c, *slot);
+        syncPatternClips (edit, pi);
     }
 
     /** Places pattern i on the timeline at a bar: one clip per channel, all tagged with the pattern id. */
