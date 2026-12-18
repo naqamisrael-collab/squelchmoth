@@ -1045,14 +1045,33 @@ private:
                  return ToolResult::ok ("Added " + juce::String (n) + " notes; clip now has " + juce::String (mc->getSequence().getNumNotes()));
              });
 
-        add ("get_midi_notes", "Read all notes in a MIDI clip.",
+        add ("get_midi_notes", "Read all notes in a MIDI clip. A Beat Maker step clip (a built beat's drums) is read as the notes it plays; change those with beat_lab.",
              R"({"type":"object","properties":{"track":{"type":["string","integer"]},"clip":{"type":["string","integer"]}},"required":["track"]})",
              [this] (const juce::var& a)
              {
                  juce::String err;
                  auto t = trackArg (a, err);
                  if (t == nullptr) return ToolResult::error (err);
-                 auto mc = dynamic_cast<te::MidiClip*> (clipArg (*t, a, err));
+                 auto* anyClip = clipArg (*t, a, err);
+                 // 2.54: a Beat Maker clip (a built beat's drums) is read as the notes it plays, so the drums can still be read as notes
+                 if (auto sc = dynamic_cast<te::StepClip*> (anyClip))
+                 {
+                     juce::Array<juce::var> out; const auto seq = sc->generateMidiSequence (te::MidiList::TimeBase::beats);
+                     double base = 0.0; bool first = true; const double clipBeat = sc->edit.tempoSequence.toBeats (sc->getPosition().getStart()).inBeats();
+                     for (int i = 0; i < seq.getNumEvents(); ++i)
+                     {
+                         auto* ev = seq.getEventPointer (i); const auto& m = ev->message; if (! m.isNoteOn()) continue;
+                         if (first) { first = false; base = m.getTimeStamp() >= clipBeat - 0.5 && clipBeat > 0.5 ? clipBeat : 0.0; }
+                         auto o = obj();
+                         set (o, "pitch", m.getNoteNumber()); set (o, "name", juce::MidiMessage::getMidiNoteName (m.getNoteNumber(), true, true, 4));
+                         set (o, "start_beat", juce::roundToInt ((m.getTimeStamp() - base) * 100000.0) / 100000.0);
+                         set (o, "length_beats", ev->noteOffObject != nullptr ? juce::roundToInt ((ev->noteOffObject->message.getTimeStamp() - m.getTimeStamp()) * 100000.0) / 100000.0 : 0.25);
+                         set (o, "velocity", (int) m.getVelocity());
+                         out.add (o);
+                     }
+                     return ToolResult::ok (juce::var (out));
+                 }
+                 auto mc = dynamic_cast<te::MidiClip*> (anyClip);
                  if (mc == nullptr) return ToolResult::error (err.isNotEmpty() ? err : "Not a MIDI clip.");
                  juce::Array<juce::var> out;
                  for (auto n : mc->getSequence().getNotes())

@@ -5202,10 +5202,10 @@ index aa443692a42..b9ff6c1f87d 100644
      while (nudgeBeats.compare_exchange_weak (expected, expected + duration.inBeats()))
          ;
 diff --git a/modules/tracktion_engine/model/clips/tracktion_StepClip.cpp b/modules/tracktion_engine/model/clips/tracktion_StepClip.cpp
-index 241c5e8eff2..3cee076c1d9 100644
+index 241c5e8eff2..91f2abacadf 100644
 --- a/modules/tracktion_engine/model/clips/tracktion_StepClip.cpp
 +++ b/modules/tracktion_engine/model/clips/tracktion_StepClip.cpp
-@@ -326,14 +326,158 @@ void StepClip::generateMidiSequenceForChannels (juce::MidiMessageSequence& resul
+@@ -326,14 +326,159 @@ void StepClip::generateMidiSequenceForChannels (juce::MidiMessageSequence& resul
      for (int f = 0; f < numChannels; ++f)
          caches.add (new Pattern::CachedPattern (pattern, f));
  
@@ -5228,7 +5228,8 @@ index 241c5e8eff2..3cee076c1d9 100644
 +    for (auto* ch : getChannels())
 +        anySolo = anySolo || (bool) ch->state.getProperty ("sqmSolo", false);
 +
-+    struct RowExtras { int len = 0; juce::Array<float> shifts; juce::Array<int> repeats; bool silent = false; double swingMix = 1.0;
++    struct RowExtras { int len = 0; juce::Array<double> shifts;      // Squelchmoth 2.54: doubles, so a step written from a note lands on that note's sample
++                        juce::Array<int> repeats; bool silent = false; double swingMix = 1.0;
 +                       juce::Array<juce::String> notes; juce::Array<float> release, pitch, pan, modX, modY; };
 +    std::vector<RowExtras> extras ((size_t) numChannels);
 +
@@ -5240,7 +5241,7 @@ index 241c5e8eff2..3cee076c1d9 100644
 +        e.len = juce::jlimit (0, numNotes, (int) row.getProperty ("sqmLen", 0));
 +
 +        for (auto& t : juce::StringArray::fromTokens (row.getProperty ("sqmShifts").toString(), false))
-+            e.shifts.add (juce::jlimit (-0.5f, 0.5f, t.getFloatValue()));
++            e.shifts.add (juce::jlimit (-0.5, 0.5, t.getDoubleValue()));
 +
 +        for (auto& t : juce::StringArray::fromTokens (row.getProperty ("sqmRepeats").toString(), false))
 +            e.repeats.add (juce::jlimit (1, 16, t.getIntValue()));
@@ -5366,7 +5367,7 @@ index 241c5e8eff2..3cee076c1d9 100644
          {
              for (int f = 0; f < numChannels; ++f)
              {
-@@ -345,58 +489,56 @@ void StepClip::generateMidiSequenceForChannels (juce::MidiMessageSequence& resul
+@@ -345,58 +490,56 @@ void StepClip::generateMidiSequenceForChannels (juce::MidiMessageSequence& resul
                      continue;
                  }
  
@@ -5464,7 +5465,7 @@ index 241c5e8eff2..3cee076c1d9 100644
                      }
                  }
              }
-@@ -644,6 +786,11 @@ juce::Array<StepClip::Pattern> StepClip::getPatterns()
+@@ -644,6 +787,11 @@ juce::Array<StepClip::Pattern> StepClip::getPatterns()
      return p;
  }
  

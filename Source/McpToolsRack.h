@@ -41,6 +41,12 @@ juce::var rackChannelJson (te::AudioTrack& t, int pat, bool withSteps)
     set (o, "zipped", Rack::isZipped (t));
     if (Rack::group (t).isNotEmpty()) set (o, "group", Rack::group (t));
     if (auto mc = Rack::midiClip (t, pat)) { set (o, "content", "piano roll"); set (o, "notes", mc->getSequence().getNumNotes()); }
+    else if (auto bm = dynamic_cast<te::StepClip*> (Rack::slotClip (t, pat)); bm != nullptr && bm->getChannels().size() > 1)
+    {
+        // 2.54: a drum channel holding a Beat Maker clip - a row per drum sound, patterns A-H in a chain
+        set (o, "content", "beat maker"); set (o, "rows", bm->getChannels().size()); set (o, "patterns", bm->getNumPatterns()); set (o, "chain", BeatLab::chainText (*bm));
+        set (o, "edit_with", "beat_lab (track = this channel's track, clip = the section's name)");
+    }
     else if (auto sc = Rack::stepClip (t, pat, false))
     {
         set (o, "content", "steps");

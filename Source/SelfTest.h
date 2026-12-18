@@ -3246,7 +3246,7 @@ inline int runSelfTest()
                     for (int k = 0; k < 2; ++k)
                     {
                         call ("new_session", R"({"name":"A beat in the rack"})");
-                        call ("build_beat", k == 0 ? R"({"style":"trap","seed":3,"rack":false})" : R"({"style":"trap","seed":3})");
+                        call ("build_beat", k == 0 ? R"({"style":"trap","seed":3,"rack":false})" : R"({"style":"trap","seed":3,"steps":false})");
                         w[k] = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_rackbeat_" + juce::String (k) + ".wav"); w[k].deleteFile();
                         call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","start_bar":1,"end_bar":17,"bit_depth":32,"dither":false})");
                     }
@@ -3268,6 +3268,45 @@ inline int runSelfTest()
                     const auto rl = call ("rack", R"({"action":"list"})");
                     check (list.contains (names[0]) && rl.contains ("Drums") && ProducerBrain::guide().contains ("WHERE BEATS ARE MADE") && ProducerBrain::guide().contains ("Channel Rack"),
                            "beat in the rack: the pattern and rack tools list the beat's own patterns and channels, and the guide the chat reads says beats are made there");
+                }
+                // 2.54: a built beat's drums are Beat Maker step patterns - a row per drum sound, patterns A-H chained - wherever the
+                // steps play back exactly the notes composed. The same drums as notes and as steps, bounced alone:
+                {
+                    juce::File w[2]; int noteCount[2] = { 0, 0 }, stepClips = 0, midiDrumClips = 0; juce::String built;
+                    auto drumsOf = [&] () -> te::AudioTrack* { for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Drums") return t; return nullptr; };
+                    auto noteOns = [] (te::Clip& c)
+                    {
+                        if (auto mc = dynamic_cast<te::MidiClip*> (&c)) return mc->getSequence().getNumNotes();
+                        int n = 0; if (auto sc = dynamic_cast<te::StepClip*> (&c)) { const auto seq = sc->generateMidiSequence (te::MidiList::TimeBase::beats); for (int i = 0; i < seq.getNumEvents(); ++i) if (seq.getEventPointer (i)->message.isNoteOn()) ++n; }
+                        return n;
+                    };
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        call ("new_session", R"({"name":"Drums as steps"})");
+                        const auto r = call ("build_beat", k == 0 ? R"({"style":"trap","seed":3,"mix":false,"steps":false})" : R"({"style":"trap","seed":3,"mix":false})");
+                        if (k == 1) built = r;
+                        if (auto* d = drumsOf()) for (auto* c : d->getClips()) { noteCount[k] += noteOns (*c); if (k == 1) { if (dynamic_cast<te::StepClip*> (c) != nullptr) ++stepClips; else ++midiDrumClips; } }
+                        w[k] = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_drumsteps_" + juce::String (k) + ".wav"); w[k].deleteFile();
+                        call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","tracks":["Drums"],"start_bar":1,"end_bar":41,"bit_depth":32,"dither":false})");
+                    }
+                    const auto d = compareAudioFiles (w[0], w[1]);
+                    check (stepClips >= 4 && noteCount[0] > 1000 && noteCount[0] == noteCount[1] && built.contains ("Drums in the Beat Maker"),
+                           "drums as steps: " + juce::String (stepClips) + " of " + juce::String (stepClips + midiDrumClips) + " drum sections are Beat Maker step patterns and they play the same " + juce::String (noteCount[1]) + " notes as the piano-roll version (" + juce::String (noteCount[0]) + ")");
+                    check (d.length > 100000 && d.mixDb > -60.0 && d.diffDb < -100.0, "drums as steps: the drum track bounced from steps and from notes differs by " + juce::String (d.diffDb, 1) + " dBFS (drums at " + juce::String (d.mixDb, 1) + " dBFS) over 40 bars");
+                    for (auto& f : w) f.deleteFile();
+                    // the rack shows it as a Beat Maker channel; beat_lab reaches a section by name; an edit there is the pattern's
+                    const auto rl = call ("rack", R"({"action":"list"})");
+                    const auto got = call ("beat_lab", R"({"track":"Drums","action":"get","clip":"Hook"})");
+                    auto& ed = *session->edit; auto* dt = drumsOf(); te::StepClip* hook = nullptr; int hookPattern = -1;
+                    if (dt != nullptr) for (auto* c : dt->getClips()) if (hook == nullptr && c->getName() == "Hook") hook = dynamic_cast<te::StepClip*> (c);
+                    if (hook != nullptr) hookPattern = Rack::patternIndexForId (ed, Rack::clipPatternId (*hook));
+                    const int before = hook != nullptr ? noteOns (*hook) : 0;
+                    call ("beat_lab", R"({"track":"Drums","action":"step","clip":"Hook","row":"Low Tom","step":3,"on":true,"velocity":99})");
+                    const int after = hook != nullptr ? noteOns (*hook) : 0;
+                    auto* slot = dt != nullptr && hookPattern >= 0 ? Rack::beatMakerClip (*dt, hookPattern) : nullptr;
+                    check (rl.contains ("beat maker") && got.contains ("Closed Hat") && got.contains ("chain") && hook != nullptr && hookPattern >= 0 && after > before && slot != nullptr && noteOns (*slot) == after,
+                           "drums as steps: the rack lists the drums as a Beat Maker channel, beat_lab opens the Hook by name, and a step added there (" + juce::String (before) + " -> " + juce::String (after)
+                             + " notes) is in the Hook pattern itself (" + juce::String (slot != nullptr ? noteOns (*slot) : -1) + ")");
                 }
                 // 2.52: chance steps. A step at 50% was decided by the system's random generator each time the pattern was
                 // prepared, so a pattern with chance steps never bounced the same twice (-35 dBFS between two bounces). It is
@@ -7635,6 +7674,8 @@ inline int runSelfTest()
             auto* tDr = session->findTrack ("Drums"); auto* tCh = session->findTrack ("Chords"); auto* tMel = session->findTrack ("Melody");
             int subNotes = 0; if (t808 != nullptr) for (auto c : t808->getClips()) if (auto mc = dynamic_cast<te::MidiClip*> (c)) subNotes += mc->getSequence().getNumNotes();
             int drumNotes = 0; if (tDr != nullptr) for (auto c : tDr->getClips()) if (auto mc = dynamic_cast<te::MidiClip*> (c)) drumNotes += mc->getSequence().getNumNotes();
+            // (2.54: the drums are Beat Maker step patterns now - count what those play as well)
+            if (tDr != nullptr) for (auto c : tDr->getClips()) if (auto sc = dynamic_cast<te::StepClip*> (c)) { const auto seq = sc->generateMidiSequence (te::MidiList::TimeBase::beats); for (int i = 0; i < seq.getNumEvents(); ++i) if (seq.getEventPointer (i)->message.isNoteOn()) ++drumNotes; }
             check (bb.contains ("90 BPM, D minor") && bb.contains ("Written: tracks") && ! bb.contains ("Problems:") && tCh != nullptr && tMel != nullptr && subNotes > 20 && drumNotes > 200,
                    "build_beat from the reference: 90 BPM, D minor, drums (" + juce::String (drumNotes) + " notes), 808 (" + juce::String (subNotes) + "), chords and melody written"
                    + (bb.contains ("Problems:") ? " - " + bb.fromFirstOccurrenceOf ("Problems:", true, false).substring (0, 200) : juce::String()));
