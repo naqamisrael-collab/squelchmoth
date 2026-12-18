@@ -433,12 +433,25 @@ private:
                     // 2.54: a Beat Maker clip - every drum sound's row of the first pattern, small; click opens the Beat Maker
                     auto area = juce::Rectangle<int> (stepsX (0), r.getY() + 3, stepsX (steps) - stepsX (0) - 3, r.getHeight() - 6);
                     g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (area.toFloat(), 4.0f);
-                    auto pa = bm->getPattern (0); const int n = juce::jmax (1, pa.getNumNotes()), rowsN = juce::jmax (1, bm->getChannels().size());
-                    const float cw = (float) area.getWidth() / (float) n, rh = (float) (area.getHeight() - 2) / (float) rowsN;
-                    for (int ch = 0; ch < rowsN; ++ch)
-                        for (int i = 0; i < n; ++i)
-                            if (pa.getNote (ch, i)) { g.setColour (t.getColour().withAlpha (0.45f + 0.55f * (float) pa.getVelocity (ch, i) / 127.0f)); g.fillRect ((float) area.getX() + cw * (float) i, (float) area.getY() + 1.0f + rh * (float) ch, juce::jmax (1.5f, cw - 1.0f), juce::jmax (1.0f, rh - 0.5f)); }
-                    g.setColour (Theme::dim()); g.setFont (Theme::font (8.0f, true)); g.drawText ("BEAT MAKER  " + BeatLab::chainText (*bm) + "  -  click to edit", area.reduced (6, 0), juce::Justification::centredRight);
+                    // the whole chain, pattern after pattern, so the picture lines up in time with the channels under it
+                    const auto chainNow = BeatLab::chain (*bm); const int units = juce::jmax (1, chainNow.size()), rowsN = juce::jmax (1, bm->getChannels().size());
+                    const float uw = (float) area.getWidth() / (float) units, rh = (float) (area.getHeight() - 4) / (float) rowsN;
+                    for (int u = 0; u < units; ++u)
+                    {
+                        if (! juce::isPositiveAndBelow (chainNow[u], bm->getNumPatterns())) continue;
+                        auto pa = bm->getPattern (chainNow[u]); const int n = juce::jmax (1, pa.getNumNotes()); const float cw = uw / (float) n;
+                        if (u > 0) { g.setColour (juce::Colours::white.withAlpha (0.08f)); g.drawVerticalLine (area.getX() + juce::roundToInt (uw * (float) u), (float) area.getY(), (float) area.getBottom()); }
+                        for (int ch = 0; ch < rowsN; ++ch)
+                            for (int i = 0; i < n; ++i)
+                                if (pa.getNote (ch, i))
+                                {
+                                    g.setColour (t.getColour().brighter (0.25f).withAlpha (0.5f + 0.5f * (float) pa.getVelocity (ch, i) / 127.0f));
+                                    g.fillRect ((float) area.getX() + uw * (float) u + cw * (float) i, (float) area.getY() + 2.0f + rh * (float) ch, juce::jmax (2.0f, cw - 0.5f), juce::jmax (1.5f, rh - 0.4f));
+                                }
+                    }
+                    auto tag = area.withWidth (juce::jmin (area.getWidth(), 250)).reduced (3, 3);
+                    g.setColour (juce::Colours::black.withAlpha (0.72f)); g.fillRoundedRectangle (tag.toFloat(), 3.0f);
+                    g.setColour (Theme::text()); g.setFont (Theme::font (8.5f, true)); g.drawText ("BEAT MAKER  " + BeatLab::chainText (*bm) + "  -  click to edit", tag.reduced (5, 0), juce::Justification::centredLeft);
                 }
                 else if (auto mc = Rack::midiClip (t, p))
                 {

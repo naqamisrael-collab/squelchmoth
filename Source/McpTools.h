@@ -380,7 +380,8 @@ private:
         auto pos = c.getPosition();
         set (o, "clip", index);
         set (o, "name", c.getName());
-        set (o, "type", dynamic_cast<te::MidiClip*> (&c) ? "midi" : "audio");
+        set (o, "type", dynamic_cast<te::MidiClip*> (&c) ? "midi" : dynamic_cast<te::StepClip*> (&c) ? "beat maker" : "audio");      // (2.55: a step clip was listed as audio)
+        if (auto sc = dynamic_cast<te::StepClip*> (&c)) { set (o, "rows", sc->getChannels().size()); set (o, "chain", BeatLab::chainText (*sc)); }
         set (o, "start", session.describeTime (pos.getStart()));
         set (o, "start_bar", juce::roundToInt (session.timeToBar (pos.getStart()) * 1000) / 1000.0);
         set (o, "end_bar", juce::roundToInt (session.timeToBar (pos.getEnd()) * 1000) / 1000.0);

@@ -400,6 +400,23 @@ inline int runSelfTest()
                 const auto& st = steps[i];
                 // {"free_context":true}: no playback graph, so a plug-in inserted next has never processed a block when it is first bounced
                 if (st.hasProperty ("free_context")) { session->edit->getTransport().freePlaybackContext(); continue; }
+                // {"shot":"rack"|"beatmaker", "path":..., "w":.., "h":.., "track":.., "clip":..}: a view drawn offscreen to a PNG, to be looked at
+                if (st.hasProperty ("shot"))
+                {
+                    const int w = (int) st.getProperty ("w", 1500), h = (int) st.getProperty ("h", 700); juce::Image snap;
+                    auto snapOf = [&] (juce::Component& c) { c.setSize (w, h); juce::MessageManager::getInstance()->runDispatchLoopUntil (400); snap = c.createComponentSnapshot (c.getLocalBounds(), true, 1.0f); };
+                    if (st["shot"].toString() == "rack") { ChannelRackComponent rc (*session); rc.refresh(); snapOf (rc); }
+                    else
+                    {
+                        te::StepClip* sc = nullptr;
+                        for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == st["track"].toString()) for (auto* c : t->getClips()) if (sc == nullptr && c->getName() == st["clip"].toString()) sc = dynamic_cast<te::StepClip*> (c);
+                        if (sc != nullptr) { StepGridComponent sg (*sc); snapOf (sg); }
+                    }
+                    juce::File f (st["path"].toString()); f.deleteFile();
+                    if (snap.isValid()) { juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (snap, os); }
+                    std::printf ("[script] shot %s -> %s\n", st["shot"].toString().toRawUTF8(), snap.isValid() ? f.getFileName().toRawUTF8() : "nothing to draw");
+                    continue;
+                }
                 if (st.hasProperty ("compare"))
                 {
                     const auto d = compareAudioFiles (juce::File (st["compare"][0].toString()), juce::File (st["compare"][1].toString()));
@@ -3307,6 +3324,31 @@ inline int runSelfTest()
                     check (rl.contains ("beat maker") && got.contains ("Closed Hat") && got.contains ("chain") && hook != nullptr && hookPattern >= 0 && after > before && slot != nullptr && noteOns (*slot) == after,
                            "drums as steps: the rack lists the drums as a Beat Maker channel, beat_lab opens the Hook by name, and a step added there (" + juce::String (before) + " -> " + juce::String (after)
                              + " notes) is in the Hook pattern itself (" + juce::String (slot != nullptr ? noteOns (*slot) : -1) + ")");
+                }
+                // 2.55: a sound struck twice inside one step (a ghost under the snare, a flam) gets a second row, so those sections
+                // are steps too - r&b went from 2 of 6 sections to all of them. And a loop from make_loop is a rack pattern.
+                {
+                    call ("new_session", R"({"name":"Doubled hits"})");
+                    const auto rb = call ("build_beat", R"({"style":"r&b","seed":3,"mix":false})");
+                    int stepC = 0, midiC = 0, second = 0;
+                    for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Drums") for (auto* c : t->getClips())
+                    {
+                        if (auto sc = dynamic_cast<te::StepClip*> (c)) { ++stepC; for (auto* ch : sc->getChannels()) if (ch->name.get().contains ("2nd hit")) { ++second; break; } }
+                        else ++midiC;
+                    }
+                    check (stepC >= 5 && midiC == 0 && second >= 1 && rb.contains ("a second row for a doubled hit") && ! rb.contains ("Drums left as piano roll"),
+                           "drums as steps: an r&b beat's " + juce::String (stepC) + " drum sections are all step patterns, " + juce::String (second) + " of them with a second row for a doubled hit");
+                    call ("new_session", R"({"name":"A loop in the rack"})");
+                    const auto lp = call ("make_loop", R"({"part":"all","style":"trap","seed":5,"repeats":3})");
+                    auto& ed = *session->edit; const auto chans = Rack::channels (ed);
+                    int placed = 0, drumSteps = 0; const auto id = Rack::pattern (ed, 0) != nullptr ? Rack::patternId (*Rack::pattern (ed, 0)) : juce::String();
+                    for (auto* t : chans) for (auto* c : t->getClips()) if (Rack::clipPatternId (*c) == id) { ++placed; if (dynamic_cast<te::StepClip*> (c) != nullptr) ++drumSteps; }
+                    const auto lc = call ("list_clips", "{\"track\":\"" + (chans.isEmpty() ? juce::String ("1") : chans[0]->getName()) + "\"}");
+                    check (chans.size() == 5 && Rack::patternName (ed, 0).contains ("loop 5") && Rack::patternSteps (ed, 0) == 64 && placed == 15 && drumSteps == 3 && lp.contains ("In the Channel Rack as pattern") && lc.contains ("beat maker"),
+                           "loop in the rack: make_loop's five parts are rack channels, the loop is the pattern '" + Rack::patternName (ed, 0) + "' (64 steps) placed three times (" + juce::String (placed)
+                             + " linked clips), its drums Beat Maker steps, and the clip list calls them that");
+                    const auto plain = call ("make_loop", R"({"part":"melody","style":"trap","seed":6,"rack":false})");
+                    check (! plain.contains ("In the Channel Rack") && Rack::channels (ed).size() == 5, "loop in the rack: with rack false the loop is a plain clip on a plain track, as before");
                 }
                 // 2.52: chance steps. A step at 50% was decided by the system's random generator each time the pattern was
                 // prepared, so a pattern with chance steps never bounced the same twice (-35 dBFS between two bounces). It is
@@ -7789,7 +7831,14 @@ inline int runSelfTest()
             const auto l2 = call ("make_loop", R"({"part":"chords","style":"boom bap","bars":4,"seed":5,"key":"F minor"})");
             const auto l3 = call ("make_loop", R"({"part":"808","style":"lo-fi","seed":2})");
             te::AudioTrack* dl = nullptr; for (auto tt : te::getAudioTracks (*session->edit)) if (tt->getName() == "Boom Bap drums") dl = tt;
-            int dn = 0; double len = 0; if (dl != nullptr) for (auto c : dl->getClips()) if (auto mc = dynamic_cast<te::MidiClip*> (c)) { dn += mc->getSequence().getNumNotes(); len = mc->getLengthInBeats().inBeats(); }
+            // (2.55: the loop is a rack pattern now - one 4-bar clip placed twice, the drums as Beat Maker steps - so count every clip)
+            int dn = 0; double len = 0;
+            if (dl != nullptr) for (auto c : dl->getClips())
+            {
+                len += (c->edit.tempoSequence.toBeats (c->getPosition().getEnd()) - c->edit.tempoSequence.toBeats (c->getPosition().getStart())).inBeats();
+                if (auto mc = dynamic_cast<te::MidiClip*> (c)) dn += mc->getSequence().getNumNotes();
+                else if (auto sc = dynamic_cast<te::StepClip*> (c)) { const auto seq = sc->generateMidiSequence (te::MidiList::TimeBase::beats); for (int i = 0; i < seq.getNumEvents(); ++i) if (seq.getEventPointer (i)->message.isNoteOn()) ++dn; }
+            }
             check (l1.contains ("Loop written: Boom Bap") && dn > 60 && std::abs (len - 32.0) < 0.01 && l2.contains ("F minor") && l2.contains ("chords") && l3.contains ("808"),
                    "make_loop: a 4-bar boom bap drum loop x2 (" + juce::String (dn) + " notes over " + juce::String (len, 0) + " beats), matching chords in F minor, and a bass loop for a style without an 808");
         }
