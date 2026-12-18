@@ -3350,6 +3350,28 @@ inline int runSelfTest()
                     const auto plain = call ("make_loop", R"({"part":"melody","style":"trap","seed":6,"rack":false})");
                     check (! plain.contains ("In the Channel Rack") && Rack::channels (ed).size() == 5, "loop in the rack: with rack false the loop is a plain clip on a plain track, as before");
                 }
+                // 2.56: the note tools on a Beat Maker clip. They work on the notes its steps play and write the result back as
+                // steps; when the result no longer fits a step grid the section becomes a piano-roll clip, and says so.
+                {
+                    call ("new_session", R"({"name":"Note tools on steps"})");
+                    call ("build_beat", R"({"style":"trap","seed":3,"mix":false})");
+                    auto drums = [&] () -> te::AudioTrack* { for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Drums") return t; return nullptr; };
+                    auto clipNamed = [&] (const juce::String& nm) -> te::Clip* { if (auto* d = drums()) for (auto* c : d->getClips()) if (c->getName() == nm) return c; return nullptr; };
+                    auto velocities = [&] (const juce::String& nm) { std::set<int> v; int n = 0; const auto notes = juce::JSON::parse (call ("get_midi_notes", "{\"track\":\"Drums\",\"clip\":\"" + nm + "\"}")); for (int i = 0; i < notes.size(); ++i) { v.insert ((int) notes[i]["velocity"]); ++n; } return std::make_pair (n, (int) v.size()); };
+                    const auto before = velocities ("Hook");
+                    const auto r1 = call ("midi_tools", R"({"track":"Drums","clip":"Hook","action":"velocity","set":100})");
+                    const auto after = velocities ("Hook"); auto* hook = clipNamed ("Hook");
+                    const int hookPat = hook != nullptr ? Rack::patternIndexForId (*session->edit, Rack::clipPatternId (*hook)) : -1;
+                    check (r1.contains ("written back as steps") && dynamic_cast<te::StepClip*> (hook) != nullptr && before.first > 100 && before.second > 3 && after.first == before.first && after.second == 1
+                             && hookPat >= 0 && drums() != nullptr && Rack::beatMakerClip (*drums(), hookPat) != nullptr,
+                           "note tools on steps: midi_tools velocity on the Hook's Beat Maker clip sets all " + juce::String (after.first) + " hits to one velocity (" + juce::String (before.second) + " different before) and it is still a Beat Maker clip in its pattern");
+                    const auto r3 = call ("add_midi_notes", R"({"track":"Drums","clip":"Verse","notes":[{"pitch":38,"start_beat":1.0,"length_beats":0.1,"velocity":90},{"pitch":38,"start_beat":1.01,"length_beats":0.1,"velocity":80},{"pitch":38,"start_beat":1.02,"length_beats":0.1,"velocity":70},{"pitch":38,"start_beat":1.03,"length_beats":0.1,"velocity":60},{"pitch":38,"start_beat":1.04,"length_beats":0.1,"velocity":50},{"pitch":38,"start_beat":1.05,"length_beats":0.1,"velocity":40},{"pitch":38,"start_beat":1.06,"length_beats":0.1,"velocity":35}]})");
+                    auto* verse = clipNamed ("Verse"); const int versePat = verse != nullptr ? Rack::patternIndexForId (*session->edit, Rack::clipPatternId (*verse)) : -1;
+                    check (r3.contains ("piano-roll clip now") && dynamic_cast<te::MidiClip*> (verse) != nullptr && versePat >= 0 && drums() != nullptr && Rack::midiClip (*drums(), versePat) != nullptr
+                             && Rack::midiClip (*drums(), versePat)->getSequence().getNumNotes() == dynamic_cast<te::MidiClip*> (verse)->getSequence().getNumNotes(),
+                           "note tools on steps: seven snare hits crammed into one step cannot be steps, so the Verse becomes a piano-roll clip (" + juce::String (verse != nullptr && dynamic_cast<te::MidiClip*> (verse) != nullptr ? dynamic_cast<te::MidiClip*> (verse)->getSequence().getNumNotes() : -1)
+                             + " notes), the answer says so, and its pattern holds the same clip");
+                }
                 // 2.52: chance steps. A step at 50% was decided by the system's random generator each time the pattern was
                 // prepared, so a pattern with chance steps never bounced the same twice (-35 dBFS between two bounces). It is
                 // now decided by where the step is and the session's roll number: bars still differ, bounces do not.
