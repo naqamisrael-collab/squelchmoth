@@ -550,6 +550,13 @@ private:
                 return;
             }
             if (targetR (rb).contains (e.getPosition())) { if (owner->onSelectTrack) owner->onSelectTrack (t); return; }
+            // 2.57: a channel drawn as one picture (a Beat Maker clip, a piano roll) opens from anywhere on the picture. The click
+            // used to be asked which step it was on first, so one that fell in the gap between two steps did nothing.
+            if (e.x >= leftW && ! e.mods.isPopupMenu())
+            {
+                if (Rack::beatMakerClip (t, owner->pat()) != nullptr) { if (auto live = Rack::beatMakerTimelineClip (t, owner->pat())) if (owner->onOpenBeatMaker) owner->onOpenBeatMaker (*live); return; }
+                if (auto mc0 = Rack::midiClip (t, owner->pat())) { if (owner->onOpenPianoRoll) owner->onOpenPianoRoll (*mc0); return; }
+            }
             const int s = stepAt (e.x);
             if (s < 0) return;
             if (Rack::beatMakerClip (t, owner->pat()) != nullptr)

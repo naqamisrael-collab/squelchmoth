@@ -3372,6 +3372,86 @@ inline int runSelfTest()
                            "note tools on steps: seven snare hits crammed into one step cannot be steps, so the Verse becomes a piano-roll clip (" + juce::String (verse != nullptr && dynamic_cast<te::MidiClip*> (verse) != nullptr ? dynamic_cast<te::MidiClip*> (verse)->getSequence().getNumNotes() : -1)
                              + " notes), the answer says so, and its pattern holds the same clip");
                 }
+                // 2.57: things written earlier and never run. (1) The click in the Channel Rack that opens the Beat Maker.
+                // (2) A muted drum row keeps its steps through a note tool. (3) transpose_midi on drums. (4) Hive Pads set to
+                // Random layers bounces the same every time (changed in 2.51, never tested).
+                {
+                    call ("new_session", R"({"name":"Unrun things"})");
+                    call ("build_beat", R"({"style":"trap","seed":3,"mix":false})");
+                    auto drums = [&] () -> te::AudioTrack* { for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Drums") return t; return nullptr; };
+                    {
+                        ChannelRackComponent rc (*session); te::StepClip* opened = nullptr; int calls = 0;
+                        rc.onOpenBeatMaker = [&] (te::StepClip& sc) { opened = &sc; ++calls; };
+                        rc.setSize (1500, 520); rc.refresh(); juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+                        const juce::Point<int> at (820, 66);      // the drum channel's row, inside its steps
+                        juce::String hit;
+                        std::function<juce::Component* (juce::Component*)> findRows = [&] (juce::Component* c) -> juce::Component*
+                        {
+                            for (auto* k : c->getChildren()) { if (juce::String (typeid (*k).name()).contains ("Rows")) return k; if (auto* f = findRows (k)) return f; }
+                            return nullptr;
+                        };
+                        if (auto* under = rc.getComponentAt (at)) hit = juce::String (typeid (*under).name()).substring (0, 60);
+                        if (auto* target = findRows (&rc))
+                        {
+                            hit << " | rows at " << target->getBounds().toString() << " local " << target->getLocalPoint (&rc, at).toString();
+                            const auto local = target->getLocalPoint (&rc, at).toFloat();
+                            const juce::MouseEvent ev (juce::Desktop::getInstance().getMainMouseSource(), local, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                       target, target, juce::Time::getCurrentTime(), local, juce::Time::getCurrentTime(), 1, false);
+                            target->mouseDown (ev);
+                        }
+                        const auto current = Rack::patternName (*session->edit, Rack::currentPattern (*session->edit));
+                        check (calls == 1 && opened != nullptr && opened->getClipSlot() == nullptr && opened->getName() == current && opened->getChannels().size() >= 12,
+                               "rack click: a click on the drum channel's row in the Channel Rack asks for the Beat Maker on the '" + current + "' clip on the timeline (" + juce::String (calls) + " call" + (calls == 1 ? juce::String() : "; under the point: " + hit) + ")");
+                    }
+                    te::StepClip* hook = nullptr; if (auto* d = drums()) for (auto* c : d->getClips()) if (hook == nullptr && c->getName() == "Hook") hook = dynamic_cast<te::StepClip*> (c);
+                    // how many kicks the clip plays with its Kick row un-muted (a muted row plays nothing, so it is counted un-muted)
+                    auto kicksPlayed = [] (te::StepClip* c)
+                    {
+                        if (c == nullptr) return -1;
+                        te::StepClip::Channel* kick = nullptr; for (auto* ch : c->getChannels()) if (ch->name.get() == "Kick") kick = ch;
+                        if (kick == nullptr) return -1;
+                        const bool was = (bool) kick->state.getProperty ("sqmMute", false); kick->state.removeProperty ("sqmMute", nullptr);
+                        int n = 0; const auto seq = c->generateMidiSequence (te::MidiList::TimeBase::beats);
+                        for (int i = 0; i < seq.getNumEvents(); ++i) { const auto& m = seq.getEventPointer (i)->message; if (m.isNoteOn() && m.getNoteNumber() == kick->noteNumber.get()) ++n; }
+                        if (was) kick->state.setProperty ("sqmMute", true, nullptr);
+                        return n;
+                    };
+                    const int kickSteps = kicksPlayed (hook);
+                    if (hook != nullptr) for (auto* ch : hook->getChannels()) if (ch->name.get() == "Kick") ch->state.setProperty ("sqmMute", true, nullptr);
+                    call ("midi_tools", R"({"track":"Drums","clip":"Hook","action":"velocity","set":90})");
+                    hook = nullptr; if (auto* d = drums()) for (auto* c : d->getClips()) if (hook == nullptr && c->getName() == "Hook") hook = dynamic_cast<te::StepClip*> (c);
+                    bool stillMuted = false; if (hook != nullptr) for (auto* ch : hook->getChannels()) if (ch->name.get() == "Kick") stillMuted = (bool) ch->state.getProperty ("sqmMute", false);
+                    const int kickAfter = kicksPlayed (hook);
+                    check (hook != nullptr && kickSteps > 20 && kickAfter == kickSteps && stillMuted, "note tools on steps: a muted Kick row keeps all " + juce::String (kickAfter) + " of its " + juce::String (kickSteps)
+                             + " kicks and stays muted through a velocity change");
+                    const auto tr = call ("transpose_midi", R"({"track":"Drums","clip":"Verse","semitones":2})");
+                    check (tr.contains ("written back as steps") || tr.contains ("piano-roll clip now"), "note tools on steps: transpose_midi on a drum section answers one way or the other (" + tr.fromFirstOccurrenceOf ("(", true, false).substring (0, 90) + ")");
+                    // Hive Pads, Random layers
+                    call ("new_session", R"({"name":"Random layers"})");
+                    call ("add_track", R"({"kind":"instrument","name":"Pads","instrument":"Hive Pads"})");
+                    SqHivePadsPlugin* hp = nullptr; for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Pads") hp = dynamic_cast<SqHivePadsPlugin*> (Rack::instrumentOf (*t));
+                    int layers = 0, padNote = 36;
+                    if (hp != nullptr)
+                    {
+                        const auto files = DrumKit::ensureKit (*session, 0);
+                        if (hp->padState (0, false).getNumChildren() == 0 && files.size() > 0) hp->addLayer (0, files[0]);
+                        for (int k = 1; k < juce::jmin (4, files.size()); ++k) hp->addLayer (0, files[k]);
+                        auto ps = hp->padState (0, false); layers = ps.getNumChildren(); padNote = (int) ps.getProperty ("note", 36); ps.setProperty ("layerMode", 2, nullptr);
+                    }
+                    juce::String ns; for (int i = 0; i < 16; ++i) ns << (i ? "," : "") << "{\"pitch\":" << padNote << ",\"start_beat\":" << juce::String (i * 0.5, 2) << ",\"length_beats\":0.25,\"velocity\":100}";
+                    call ("create_midi_clip", "{\"track\":\"Pads\",\"length_bars\":2,\"notes\":[" + ns + "]}");
+                    juce::File w[4];
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        if (k == 3 && hp != nullptr) hp->padState (0, false).setProperty ("layerMode", 1, nullptr);      // round robin, to show the layers do sound different
+                        w[k] = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_layers_" + juce::String (k) + ".wav"); w[k].deleteFile();
+                        call ("bounce", R"({"path":")" + w[k].getFullPathName().replace ("\\", "/") + R"(","tracks":["Pads"],"start_bar":1,"end_bar":3,"bit_depth":32,"dither":false})");
+                    }
+                    const auto d1 = compareAudioFiles (w[0], w[1]), d2 = compareAudioFiles (w[1], w[2]), d3 = compareAudioFiles (w[2], w[3]);
+                    check (hp != nullptr && layers >= 3 && d1.length > 10000 && d1.mixDb > -60.0 && d1.differing == 0 && d2.differing == 0 && d3.differing > 100,
+                           "random layers: a Hive Pads pad with " + juce::String (layers) + " layers set to Random bounces the same three times, and differs from the same pad on round robin (" + juce::String (d3.diffDb, 1) + " dBFS)");
+                    for (auto& f : w) f.deleteFile();
+                }
                 // 2.52: chance steps. A step at 50% was decided by the system's random generator each time the pattern was
                 // prepared, so a pattern with chance steps never bounced the same twice (-35 dBFS between two bounces). It is
                 // now decided by where the step is and the session's roll number: bars still differ, bounces do not.

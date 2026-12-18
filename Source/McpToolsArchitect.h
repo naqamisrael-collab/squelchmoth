@@ -156,6 +156,14 @@ std::function<ToolResult (const juce::var&)> drumStepsAsNotes (std::function<Too
         const double b0 = ed.tempoSequence.toBeats (pos.getStart()).inBeats(), b1 = ed.tempoSequence.toBeats (pos.getEnd()).inBeats();
         auto* mc = dynamic_cast<te::MidiClip*> (t->insertNewClip (te::TrackItem::Type::midi, sc->getName(), pos.time, nullptr));
         if (mc == nullptr) return fn (a);
+        // 2.57: a muted row plays nothing, so its steps would be missing from the notes and lost when they are written back.
+        // The rows' mute, solo and share of the swing are set aside, every row is read, and they are put back by name after.
+        struct RowSetting { juce::String name; bool mute, solo; juce::var swingMix; }; std::vector<RowSetting> rowSettings;
+        for (auto* ch : sc->getChannels())
+        {
+            rowSettings.push_back ({ ch->name.get(), (bool) ch->state.getProperty ("sqmMute", false), (bool) ch->state.getProperty ("sqmSolo", false), ch->state.getProperty ("sqmSwingMix") });
+            ch->state.removeProperty ("sqmMute", nullptr); ch->state.removeProperty ("sqmSolo", nullptr);
+        }
         {
             const auto seq = sc->generateMidiSequence (te::MidiList::TimeBase::beats); double base = 0.0; bool first = true;
             for (int i = 0; i < seq.getNumEvents(); ++i)
@@ -170,11 +178,23 @@ std::function<ToolResult (const juce::var&)> drumStepsAsNotes (std::function<Too
         mc->setName (tempName);
         auto b = a.clone(); if (auto* o = b.getDynamicObject()) o->setProperty ("clip", tempName);
         auto r = fn (b);
-        if (r.isError) { mc->removeFromParent(); return r; }      // nothing was changed: the steps stay as they were
+        auto restoreRows = [&rowSettings] (te::StepClip& target)
+        {
+            for (auto* ch : target.getChannels())
+                for (auto& rs : rowSettings)
+                    if (rs.name == ch->name.get())
+                    {
+                        if (rs.mute) ch->state.setProperty ("sqmMute", true, nullptr);
+                        if (rs.solo) ch->state.setProperty ("sqmSolo", true, nullptr);
+                        if (! rs.swingMix.isVoid()) ch->state.setProperty ("sqmSwingMix", rs.swingMix, nullptr);
+                    }
+        };
+        if (r.isError) { restoreRows (*sc); mc->removeFromParent(); return r; }      // nothing was changed: the steps stay as they were
         Architect::Clip nc; nc.name = sc->getName(); nc.startBar = 1; nc.bars = (int) std::lround ((b1 - b0) / 4.0);
         for (auto n : mc->getSequence().getNotes()) nc.notes.push_back ({ n->getNoteNumber(), n->getStartBeat().inBeats(), n->getLengthBeats().inBeats(), n->getVelocity() });
         const auto id = Rack::clipPatternId (*sc); const auto nm = sc->getName(); const auto col = sc->getColour();
         juce::String chain; te::Clip* kept = writeDrumStepsAt (*t, nc, pos.getStart(), pos.getEnd(), chain);
+        if (auto* fresh = dynamic_cast<te::StepClip*> (kept)) restoreRows (*fresh);
         if (kept != nullptr) { mc->removeFromParent(); r.text << " (A Beat Maker clip: the change was made to the notes its steps play and written back as steps, chain " << chain << ".)"; }
         else { kept = mc; r.text << " (After the change this section's drums no longer fit a step grid - " << chain << " - so it is a piano-roll clip now.)"; }
         const int place = sc->state.getParent().indexOf (sc->state);      // the clip keeps its place in the track's list, so "clip 2" is still clip 2
