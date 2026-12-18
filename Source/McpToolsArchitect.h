@@ -43,7 +43,7 @@ te::StepClip* writeDrumStepsAt (te::AudioTrack& t, const Architect::Clip& c, te:
                 }
             }
             if (! placed) { fits = false; chainOut = "at " + juce::String (div == 0.25 ? "1/16" : "1/32") + ", beat " + juce::String (n.start, 3) + " of sound " + juce::String (n.pitch) + " does not sit alone on a step"; break; }
-            hits.push_back ({ row, st, n.velocity, sh, juce::jlimit (0.05, 2.0, n.length / div) });
+            hits.push_back ({ row, st, n.velocity, sh, juce::jlimit (0.05, 64.0, n.length / div) });      // (2.58: a hit longer than two steps keeps its length - a one-beat crash was cut to half a beat)
         }
         if (! fits) continue;
         const int rowsTotal = DrumKit::numSounds + (int) extraPitch.size();
@@ -101,12 +101,12 @@ te::StepClip* writeDrumStepsAt (te::AudioTrack& t, const Architect::Clip& c, te:
             BeatLab::setChain (*clip, ct.joinIntoString (" "));
 
             // the proof: what the clip plays against what it was given
-            struct Ev { int pitch, vel; double at; };
+            struct Ev { int pitch, vel; double at, len; };
             std::vector<Ev> want, got;
-            for (auto& n : c.notes) want.push_back ({ n.pitch, n.velocity, n.start });
+            for (auto& n : c.notes) want.push_back ({ n.pitch, n.velocity, n.start, n.length });
             const auto seq = clip->generateMidiSequence (te::MidiList::TimeBase::beats);
-            double base = 0.0; bool baseSet = false;
-            for (int i = 0; i < seq.getNumEvents(); ++i) { const auto& m = seq.getEventPointer (i)->message; if (m.isNoteOn()) got.push_back ({ m.getNoteNumber(), (int) m.getVelocity(), m.getTimeStamp() }); }
+            double base = 0.0; bool baseSet = false; int lengthNote = -1;
+            for (int i = 0; i < seq.getNumEvents(); ++i) { const auto& m = seq.getEventPointer (i)->message; if (m.isNoteOn()) got.push_back ({ m.getNoteNumber(), (int) m.getVelocity(), m.getTimeStamp(), seq.getEventPointer (i)->noteOffObject != nullptr ? seq.getEventPointer (i)->noteOffObject->message.getTimeStamp() - m.getTimeStamp() : -1.0 }); }
             auto order = [] (const Ev& x, const Ev& y) { return std::abs (x.at - y.at) > 1.0e-9 ? x.at < y.at : x.pitch != y.pitch ? x.pitch < y.pitch : x.vel < y.vel; };      // (two hits of one sound at one moment differ only in velocity)
             std::sort (want.begin(), want.end(), order);
             bool same = got.size() == want.size();
@@ -119,11 +119,22 @@ te::StepClip* writeDrumStepsAt (te::AudioTrack& t, const Architect::Clip& c, te:
                 std::sort (got.begin(), got.end(), order);
                 same = baseSet;
                 for (size_t i = 0; same && i < got.size(); ++i) same = got[i].pitch == want[i].pitch && got[i].vel == want[i].vel && std::abs (got[i].at - want[i].at) < 1.0e-9;
+                // 2.58: and for as long. A hit is left out of this where its length is not its own to keep: another hit of the
+                // same sound overlaps it (one closes the other, in a piano-roll clip too), or it runs to the clip's end.
+                for (size_t i = 0; same && i < got.size(); ++i)
+                {
+                    const double wl = juce::jlimit (0.05 * div, 64.0 * div, want[i].len), end = want[i].at + wl;
+                    bool own = end < beats - 0.001;
+                    for (size_t k = 0; own && k < want.size(); ++k)      // (no other hit of this sound overlaps it, before or after)
+                        own = k == i || want[k].pitch != want[i].pitch || want[k].at >= end + 1.0e-9 || want[k].at + juce::jlimit (0.05 * div, 64.0 * div, want[k].len) <= want[i].at - 1.0e-9;
+                    if (own && std::abs (got[i].len - wl) > 1.0e-6) { same = false; lengthNote = (int) i; }
+                }
             }
             if (! same)
             {
                 chainOut = "the steps did not play back what was written (" + juce::String ((int) got.size()) + " notes for " + juce::String ((int) want.size()) + (got.empty() || want.empty() ? juce::String() : ", first at " + juce::String (got.front().at, 6) + " for " + juce::String (want.front().at, 6) + ", clock offset " + juce::String (base, 6) + ", clip at beat " + juce::String (clipBeat, 3)) + ")";
                 for (size_t i = 0; i < juce::jmin (got.size(), want.size()); ++i) if (got[i].pitch != want[i].pitch || got[i].vel != want[i].vel || std::abs (got[i].at - want[i].at) >= 1.0e-9) { chainOut << "; note " << (int) i << ": " << got[i].pitch << "/" << got[i].vel << " at " << juce::String (got[i].at, 9) << " for " << want[i].pitch << "/" << want[i].vel << " at " << juce::String (want[i].at, 9); break; }
+                if (lengthNote >= 0) chainOut << "; note " << lengthNote << " (" << want[(size_t) lengthNote].pitch << " at " << juce::String (want[(size_t) lengthNote].at, 4) << ") lasts " << juce::String (got[(size_t) lengthNote].len, 6) << " for " << juce::String (want[(size_t) lengthNote].len, 6);
                 clip->removeFromParent(); return nullptr;
             }
             chainOut = ct.joinIntoString (" ") + " (" + juce::String (unitBars) + (unitBars == 1 ? " bar" : " bars") + " each, " + (div == 0.25 ? "1/16" : "1/32") + (extraPitch.empty() ? "" : ", a second row for a doubled hit") + ")";
@@ -138,6 +149,22 @@ te::StepClip* writeDrumStepsAt (te::AudioTrack& t, const Architect::Clip& c, te:
     play, the tool does its work on those, and the result is written back as steps (the same proof as when a beat is built:
     the steps must play exactly the notes). If the changed notes no longer fit a step grid the section becomes a piano-roll
     clip and the answer says so. A pattern the clip belongs to follows either way. */
+/** 2.58: a drum hit whose moment falls exactly half way between two samples is rounded up by one kind of clip and down by
+    the other, so the same beat built as steps and as notes came out one sample apart on those hits (afrobeats at 100 BPM:
+    every swung sixteenth). Such a hit is written a quarter of a sample later, where both kinds agree. */
+void offTheSampleEdge (Architect::Plan& plan, int off, double bpm, bool fromBarOne)
+{
+    double sr = (double) session.edit->state.getProperty ("sqmSampleRate", 0.0); if (sr <= 0.0) sr = 44100.0;
+    const double perBeat = 60.0 / juce::jmax (1.0, bpm) * sr;
+    for (auto& tr : plan.tracks)
+        if (tr.role == "drums")
+            for (auto& c : tr.clips)
+                for (auto& n : c.notes)
+                {
+                    const double smp = (((fromBarOne ? 1 : c.startBar) - 1 + off) * 4.0 + n.start) * perBeat, f = smp - std::floor (smp);
+                    if (std::abs (f - 0.5) < 0.01) n.start += 0.25 / perBeat;
+                }
+}
 std::function<ToolResult (const juce::var&)> drumStepsAsNotes (std::function<ToolResult (const juce::var&)> fn)
 {
     return [this, fn] (const juce::var& a) -> ToolResult
@@ -192,6 +219,7 @@ std::function<ToolResult (const juce::var&)> drumStepsAsNotes (std::function<Too
         if (r.isError) { restoreRows (*sc); mc->removeFromParent(); return r; }      // nothing was changed: the steps stay as they were
         Architect::Clip nc; nc.name = sc->getName(); nc.startBar = 1; nc.bars = (int) std::lround ((b1 - b0) / 4.0);
         for (auto n : mc->getSequence().getNotes()) nc.notes.push_back ({ n->getNoteNumber(), n->getStartBeat().inBeats(), n->getLengthBeats().inBeats(), n->getVelocity() });
+        Architect::mergeDrumTies (nc.notes);
         const auto id = Rack::clipPatternId (*sc); const auto nm = sc->getName(); const auto col = sc->getColour();
         juce::String chain; te::Clip* kept = writeDrumStepsAt (*t, nc, pos.getStart(), pos.getEnd(), chain);
         if (auto* fresh = dynamic_cast<te::StepClip*> (kept)) restoreRows (*fresh);
@@ -272,11 +300,12 @@ void registerArchitectTools()
                  rq.keyRoot = (int) session.edit->state.getProperty ("sqmKeyRoot");
                  if (! has (a, "minor")) rq.minor = (int) session.edit->state.getProperty ("sqmKeyScale", 2) == 2 ? 1 : 0;
              }
-             const auto plan = Architect::generate (rq);
+             auto plan = Architect::generate (rq);
              auto want = str (a, "part", "drums").toLowerCase().trim();
              if (want == "bass" || want == "sub") want = "808";
              if (want == "keys") want = "chords"; if (want == "lead") want = "melody";
              const int off = juce::jmax (1, (int) num (a, "start_bar", 1)) - 1, reps = juce::jlimit (1, 64, (int) num (a, "repeats", 1));
+             offTheSampleEdge (plan, off, session.edit->tempoSequence.getTempos()[0]->getBpm(), true);
              juce::StringArray made, have;
              // 2.55: a loop made on its own tracks is a Channel Rack pattern - one clip a bar-length long per part, placed
              // `repeats` times as linked clips (drums as Beat Maker steps where they fit). A loop written onto an existing
@@ -419,11 +448,12 @@ void registerArchitectTools()
              if (rq.reference == nullptr && rq.style.isNotEmpty())
                  if ((record = Atlas::find (rq.style)) != nullptr) rq.card = &record->card;
 
-             const auto plan = Architect::generate (rq);
+             auto plan = Architect::generate (rq);
              if (flag (a, "preview")) return ToolResult::ok ((record != nullptr ? "Atlas record: " + record->id + "\n" : juce::String())
                                                              + Architect::describe (plan));
 
              const int off = juce::jmax (1, (int) num (a, "start_bar", 1)) - 1;
+             offTheSampleEdge (plan, off, plan.bpm, false);
              auto J = [] (const juce::String& json) { return juce::JSON::parse (json); };
              juce::StringArray problems;
              auto run = [&] (const juce::String& tool, const juce::var& args) -> juce::String { auto r = call (tool, args); if (r.isError) problems.addIfNotAlreadyThere (tool + ": " + r.text.substring (0, 120)); return r.text; };

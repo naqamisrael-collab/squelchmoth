@@ -395,10 +395,90 @@ inline int runSelfTest()
         if (const auto sf = juce::SystemStats::getEnvironmentVariable ("SQUELCH_SCRIPT", {}); sf.isNotEmpty())
         {
             const auto steps = juce::JSON::parse (juce::File (sf).loadFileAsString().replace ("$DIR", dir.getFullPathName().replace ("\\", "/")));
+            // (dev, 2.58) the app's own main component, built here so the windows it opens and closes can be driven
+            std::unique_ptr<juce::PropertiesFile> mainProps; std::unique_ptr<Licence> mainLic; std::unique_ptr<McpServer> mainSrv; std::unique_ptr<Tunnel> mainTun; std::unique_ptr<MainComponent> mainComp;
+            auto pump = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+            std::function<ChannelRackComponent* (juce::Component*)> findRack = [&] (juce::Component* c) -> ChannelRackComponent*
+            {
+                if (auto* r = dynamic_cast<ChannelRackComponent*> (c)) return r;
+                for (auto* k : c->getChildren()) if (auto* f = findRack (k)) return f;
+                return nullptr;
+            };
+            auto beatMakerWindow = [] () -> StepGridWindow*
+            {
+                for (int w = 0; w < juce::TopLevelWindow::getNumTopLevelWindows(); ++w) if (auto* g = dynamic_cast<StepGridWindow*> (juce::TopLevelWindow::getTopLevelWindow (w))) return g;
+                return nullptr;
+            };
             for (int i = 0; i < steps.size(); ++i)
             {
                 const auto& st = steps[i];
                 // {"free_context":true}: no playback graph, so a plug-in inserted next has never processed a block when it is first bounced
+                if (st.hasProperty ("main"))
+                {
+                    juce::PropertiesFile::Options o; o.applicationName = "SquelchmothScript"; o.filenameSuffix = ".settings";
+                    mainProps = std::make_unique<juce::PropertiesFile> (dir.getChildFile ("script.settings"), o);
+                    mainLic = std::make_unique<Licence> (*mainProps); mainSrv = std::make_unique<McpServer> (tools, *mainProps); mainTun = std::make_unique<Tunnel>();
+                    mainComp = std::make_unique<MainComponent> (*session, tools, *mainSrv, *mainTun, scanner, *mainProps, *mainLic);
+                    mainComp->setSize (1600, 900); pump (500);
+                    std::printf ("[script] main component built\n"); std::fflush (stdout); continue;
+                }
+                if (st.hasProperty ("pump")) { pump ((int) st["pump"]); continue; }
+                if (st.hasProperty ("ui"))
+                {
+                    const auto what = st["ui"].toString(); juce::String out;
+                    if (what == "windows")
+                    {
+                        for (int w = 0; w < juce::TopLevelWindow::getNumTopLevelWindows(); ++w)
+                            if (auto* tl = juce::TopLevelWindow::getTopLevelWindow (w))
+                                out << "'" << tl->getName() << "'" << (tl->isVisible() ? " shown" : " hidden") << (tl->getPeer() != nullptr ? " on screen" : " no peer") << " " << tl->getWidth() << "x" << tl->getHeight() << "; ";
+                        if (out.isEmpty()) out = "none";
+                    }
+                    else if (what == "rack_click")
+                    {
+                        ChannelRackComponent* rc = nullptr;
+                        for (int w = 0; rc == nullptr && w < juce::TopLevelWindow::getNumTopLevelWindows(); ++w) rc = findRack (juce::TopLevelWindow::getTopLevelWindow (w));
+                        if (rc == nullptr) out = "no Channel Rack window is open";
+                        else
+                        {
+                            rc->refresh(); pump (200);
+                            const juce::Point<int> at ((int) st.getProperty ("x", 820), (int) st.getProperty ("y", 66));
+                            std::function<juce::Component* (juce::Component*)> findRows = [&] (juce::Component* c) -> juce::Component*
+                            {
+                                for (auto* k : c->getChildren()) { if (juce::String (typeid (*k).name()).contains ("Rows")) return k; if (auto* f = findRows (k)) return f; }
+                                return nullptr;
+                            };
+                            if (auto* target = findRows (rc))
+                            {
+                                const auto local = target->getLocalPoint (rc, at).toFloat();
+                                const juce::MouseEvent ev (juce::Desktop::getInstance().getMainMouseSource(), local, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                           target, target, juce::Time::getCurrentTime(), local, juce::Time::getCurrentTime(), 1, false);
+                                target->mouseDown (ev); target->mouseUp (ev); pump (300);
+                                out << "clicked the rack (" << rc->getWidth() << "x" << rc->getHeight() << ") at " << at.toString();
+                            }
+                            else out = "the rack has no rows";
+                        }
+                    }
+                    else if (what == "set_step")
+                    {
+                        if (auto* g = beatMakerWindow())
+                        {
+                            if (auto* sc = dynamic_cast<te::StepClip*> (g->clipRef.get()))
+                            {
+                                const int row = (int) st.getProperty ("row", 0), step = (int) st.getProperty ("step", 0), pat = (int) st.getProperty ("pattern", 0);
+                                auto p = sc->getPattern (pat); const bool was = p.getNote (row, step);
+                                p.setNote (row, step, (bool) st.getProperty ("on", true));
+                                out << "in the open Beat Maker ('" << sc->getName() << "' on " << (sc->getTrack() != nullptr ? sc->getTrack()->getName() : juce::String ("?")) << "), row " << row << " '" << sc->getChannels()[row]->name.get() << "' step " << step << ": " << (was ? "on" : "off") << " -> " << (p.getNote (row, step) ? "on" : "off");
+                            }
+                        }
+                        else out = "no Beat Maker window is open";
+                    }
+                    else if (what == "close_beatmaker")
+                    {
+                        if (auto* g = beatMakerWindow()) { g->closeButtonPressed(); pump (400); out << "closed; Beat Maker windows left: " << (beatMakerWindow() != nullptr ? 1 : 0); }
+                        else out = "no Beat Maker window is open";
+                    }
+                    std::printf ("[script] ui %s -> %s\n", what.toRawUTF8(), out.toRawUTF8()); std::fflush (stdout); continue;
+                }
                 if (st.hasProperty ("free_context")) { session->edit->getTransport().freePlaybackContext(); continue; }
                 // {"shot":"rack"|"beatmaker", "path":..., "w":.., "h":.., "track":.., "clip":..}: a view drawn offscreen to a PNG, to be looked at
                 if (st.hasProperty ("shot"))
@@ -3336,8 +3416,12 @@ inline int runSelfTest()
                         if (auto sc = dynamic_cast<te::StepClip*> (c)) { ++stepC; for (auto* ch : sc->getChannels()) if (ch->name.get().contains ("2nd hit")) { ++second; break; } }
                         else ++midiC;
                     }
-                    check (stepC >= 5 && midiC == 0 && second >= 1 && rb.contains ("a second row for a doubled hit") && ! rb.contains ("Drums left as piano roll"),
-                           "drums as steps: an r&b beat's " + juce::String (stepC) + " drum sections are all step patterns, " + juce::String (second) + " of them with a second row for a doubled hit");
+                    // 2.58: a ghost exactly on a louder hit of the same sound is one hit now, so a built beat needs no second row for that.
+                    // The second row is for two hits of a sound inside one step at different moments: a flam, added here.
+                    const auto flam = call ("add_midi_notes", R"({"track":"Drums","clip":1,"notes":[{"pitch":38,"start_beat":14.52,"length_beats":0.1,"velocity":60},{"pitch":38,"start_beat":14.55,"length_beats":0.1,"velocity":112}]})");
+                    for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Drums") if (t->getClips().size() > 0) if (auto sc = dynamic_cast<te::StepClip*> (t->getClips().getFirst())) for (auto* ch : sc->getChannels()) if (ch->name.get().contains ("2nd hit")) { ++second; break; }
+                    check (stepC >= 5 && midiC == 0 && second >= 1 && flam.contains ("a second row for a doubled hit") && ! rb.contains ("Drums left as piano roll"),
+                           "drums as steps: an r&b beat's " + juce::String (stepC) + " drum sections are all step patterns, and a flam added to the first gives it a second row for the doubled hit");
                     call ("new_session", R"({"name":"A loop in the rack"})");
                     const auto lp = call ("make_loop", R"({"part":"all","style":"trap","seed":5,"repeats":3})");
                     auto& ed = *session->edit; const auto chans = Rack::channels (ed);
@@ -3451,6 +3535,79 @@ inline int runSelfTest()
                     check (hp != nullptr && layers >= 3 && d1.length > 10000 && d1.mixDb > -60.0 && d1.differing == 0 && d2.differing == 0 && d3.differing > 100,
                            "random layers: a Hive Pads pad with " + juce::String (layers) + " layers set to Random bounces the same three times, and differs from the same pad on round robin (" + juce::String (d3.diffDb, 1) + " dBFS)");
                     for (auto& f : w) f.deleteFile();
+                }
+                // 2.58: everything on the not-yet-run list, run. What it found: (1) a ghost written on the same instant as a
+                // backbeat cut the backbeat off when the drums were steps; (2) a hit longer than two steps was shortened to two;
+                // (3) hits at an exact half-sample moment landed one sample apart in steps and in notes; (4) reading a Beat
+                // Maker pattern through the rack's notes turned it into a piano roll; (5) midi_cc said "no MIDI clip".
+                {
+                    auto tmp = [] (const juce::String& n) { auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (n); f.deleteFile(); return f; };
+                    auto q = [] (const juce::File& f) { return f.getFullPathName().replace ("\\", "/"); };
+                    auto drums = [&] () -> te::AudioTrack* { for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Drums") return t; return nullptr; };
+                    struct Case { const char* style; int seed, bar; };
+                    for (auto cs : { Case { "r&b", 5, 9 }, Case { "afrobeats", 2, 21 } })
+                    {
+                        juce::File w[2]; int ties = 0, hits = 0, stepClips = 0; double crash = 0.0;
+                        for (int k = 0; k < 2; ++k)
+                        {
+                            call ("new_session", R"({"name":"Steps or notes"})");
+                            call ("build_beat", "{\"style\":\"" + juce::String (cs.style) + "\",\"seed\":" + juce::String (cs.seed) + ",\"mix\":false,\"steps\":" + (k == 0 ? "true" : "false") + "}");
+                            w[k] = tmp ("sqm_sn_" + juce::String (k) + ".wav");
+                            call ("bounce", R"({"path":")" + q (w[k]) + R"(","tracks":["Drums"],"start_bar":)" + juce::String (cs.bar) + R"(,"end_bar":)" + juce::String (cs.bar + 8) + R"(,"bit_depth":32,"dither":false})");
+                            if (k == 0 && drums() != nullptr)
+                                for (auto* c : drums()->getClips())
+                                    if (auto* sc = dynamic_cast<te::StepClip*> (c))
+                                    {
+                                        ++stepClips;
+                                        const auto seq = sc->generateMidiSequence (te::MidiList::TimeBase::beats); std::vector<std::pair<int, double>> ons; double first = -1.0;
+                                        for (int i = 0; i < seq.getNumEvents(); ++i)
+                                        {
+                                            auto* ev = seq.getEventPointer (i); if (! ev->message.isNoteOn()) continue;
+                                            if (first < 0.0) first = ev->message.getTimeStamp();
+                                            for (auto& o : ons) if (o.first == ev->message.getNoteNumber() && std::abs (o.second - ev->message.getTimeStamp()) < 1.0e-6) ++ties;
+                                            ons.push_back ({ ev->message.getNoteNumber(), ev->message.getTimeStamp() }); ++hits;
+                                            if (ev->message.getNoteNumber() == 49 && ev->noteOffObject != nullptr) crash = juce::jmax (crash, ev->noteOffObject->message.getTimeStamp() - ev->message.getTimeStamp());
+                                        }
+                                    }
+                        }
+                        const auto d = compareAudioFiles (w[0], w[1]);
+                        check (stepClips > 0 && hits > 100 && ties == 0 && crash > 0.9 && d.length > 10000 && d.mixDb > -60.0 && d.diffDb < -120.0,
+                               "steps or notes (" + juce::String (cs.style) + " seed " + juce::String (cs.seed) + "): " + juce::String (stepClips) + " step sections, " + juce::String (hits) + " hits, " + juce::String (ties)
+                                 + " two-at-once hits of one sound, the longest crash lasts " + juce::String (crash, 2) + " beats, and eight bars of the drum stem differ by " + juce::String (d.diffDb, 1) + " dBFS from the same beat built as notes");
+                        for (auto& f : w) f.deleteFile();
+                    }
+                    // the note doors on a Beat Maker pattern
+                    call ("new_session", R"({"name":"Doors"})");
+                    call ("build_beat", R"({"style":"trap","seed":3,"mix":false})");
+                    const auto cc = call ("midi_cc", R"({"action":"write","track":"Drums","clip":1,"cc":74,"points":[{"beat":0,"value":20}]})", false);
+                    check (cc.contains ("Beat Maker clip") && cc.contains ("write_automation"), "midi_cc on a Beat Maker clip says what the clip is and where controller moves go instead");
+                    auto firstIs = [&] { return drums() != nullptr && drums()->getClips().size() > 0 && dynamic_cast<te::StepClip*> (drums()->getClips().getFirst()) != nullptr ? drums()->getClips().getFirst()->getName() : juce::String ("not steps"); };
+                    const auto nameBefore = firstIs();
+                    const auto rd = call ("rack", R"({"action":"notes","channel":"Drums"})");
+                    const auto listed = call ("rack", R"({"action":"list"})");
+                    check (rd.contains ("\"content\": \"beat maker\"") && rd.contains ("\"pitch\": 36") && listed.contains ("\"content\": \"beat maker\"") && ! listed.contains ("\"content\": \"piano roll\",\n      \"notes\": 4"),
+                           "rack notes on a Beat Maker pattern reads the notes its steps play and leaves it a Beat Maker pattern");
+                    const auto wr = call ("rack", R"({"action":"notes","channel":"Drums","notes":[{"pitch":36,"start_beat":0.5,"length_beats":0.25,"velocity":110}]})");
+                    check (wr.contains ("written back as steps") && firstIs() == nameBefore && nameBefore != "not steps", "rack notes written to a Beat Maker pattern come back as steps, and '" + nameBefore + "' is still the track's first clip");
+                    // the Channel Rack's own Layer channel on Random
+                    call ("new_session", R"({"name":"Rack layers"})");
+                    call ("rack", R"({"action":"add","type":"instrument","what":"Mini Moth","name":"One"})");
+                    call ("rack", R"({"action":"add","type":"instrument","what":"Venom","name":"Two"})");
+                    call ("rack", R"({"action":"add","type":"instrument","what":"Thump","name":"Three"})");
+                    call ("rack", R"({"action":"add","type":"layer","name":"Stack"})");
+                    call ("channel_settings", R"({"action":"set","channel":"Stack","layer":{"mode":"random","children":["One","Two","Three"]}})");
+                    call ("rack", R"({"action":"write","channel":"Stack","steps":"x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x."})");
+                    call ("pattern", R"({"action":"place","pattern":1,"bar":1,"repeats":4})");
+                    juce::File lw[3];
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        if (k == 2) call ("channel_settings", R"({"action":"set","channel":"Stack","layer":{"mode":"sequential"}})");
+                        lw[k] = tmp ("sqm_racklayer_" + juce::String (k) + ".wav");
+                        call ("bounce", R"({"path":")" + q (lw[k]) + R"(","start_bar":1,"end_bar":5,"bit_depth":32,"dither":false})");
+                    }
+                    const auto l1 = compareAudioFiles (lw[0], lw[1]), l2 = compareAudioFiles (lw[1], lw[2]);
+                    check (l1.length > 10000 && l1.mixDb > -60.0 && l1.differing == 0 && l2.differing > 100, "rack layers: a Layer channel on Random over three instruments bounces the same twice, and differs from Sequential (" + juce::String (l2.diffDb, 1) + " dBFS)");
+                    for (auto& f : lw) f.deleteFile();
                 }
                 // 2.52: chance steps. A step at 50% was decided by the system's random generator each time the pattern was
                 // prepared, so a pattern with chance steps never bounced the same twice (-35 dBFS between two bounces). It is
@@ -9886,6 +10043,67 @@ inline int runSelfTest()
                           && shoot (eqc, 1400, 860, "dlg_eqchart")
                           && shoot (cpn, 1500, 900, "dlg_connect");
             check (dOk, "Bounce, Export Stems, New Tracks, EQ chart and the connect panel render offscreen");
+        }
+    }
+
+    if (SelfTestMode::only.isEmpty())
+    {
+        // 2.58: the app's own main component: the rack window, the click, the Beat Maker window, an edit, the close. It is the
+        // last thing built here: the main component points the look, the tools and the session at itself, and nothing that draws
+        // may follow it once it is gone.
+        call ("new_session", R"({"name":"Windows"})");
+        call ("make_loop", R"({"part":"all","style":"trap","bars":4,"repeats":3,"seed":3})");
+        {
+            juce::PropertiesFile::Options o; o.applicationName = "SquelchmothSelfTest"; o.filenameSuffix = ".settings";
+            auto pf = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_selftest_main.settings"); pf.deleteFile();
+            auto mainProps = std::make_unique<juce::PropertiesFile> (pf, o); auto mainLic = std::make_unique<Licence> (*mainProps); auto mainSrv = std::make_unique<McpServer> (tools, *mainProps); auto mainTun = std::make_unique<Tunnel>();
+            const auto uiBefore = tools.ui;      // the main component points the tools at itself: put back what was there when it goes
+            auto mainComp = std::make_unique<MainComponent> (*session, tools, *mainSrv, *mainTun, scanner, *mainProps, *mainLic);
+            mainComp->setSize (1600, 900); juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+            call ("rack", R"({"action":"open"})"); juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+            std::function<ChannelRackComponent* (juce::Component*)> findRack = [&] (juce::Component* c) -> ChannelRackComponent*
+            {
+                if (auto* r = dynamic_cast<ChannelRackComponent*> (c)) return r;
+                for (auto* k : c->getChildren()) if (auto* f = findRack (k)) return f;
+                return nullptr;
+            };
+            std::function<juce::Component* (juce::Component*)> findRows = [&] (juce::Component* c) -> juce::Component*
+            {
+                for (auto* k : c->getChildren()) { if (juce::String (typeid (*k).name()).contains ("Rows")) return k; if (auto* f = findRows (k)) return f; }
+                return nullptr;
+            };
+            auto beatMaker = [] () -> StepGridWindow* { for (int i = 0; i < juce::TopLevelWindow::getNumTopLevelWindows(); ++i) if (auto* g = dynamic_cast<StepGridWindow*> (juce::TopLevelWindow::getTopLevelWindow (i))) return g; return nullptr; };
+            ChannelRackComponent* rc = nullptr; for (int i = 0; rc == nullptr && i < juce::TopLevelWindow::getNumTopLevelWindows(); ++i) rc = findRack (juce::TopLevelWindow::getTopLevelWindow (i));
+            bool opened = false, listedOpen = false, closed = false; int before = 0, after[3] = { 0, 0, 0 }; juce::String trackName;
+            te::AudioTrack* dt = nullptr; for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName().containsIgnoreCase ("drums")) dt = t;
+            auto count = [] (te::Clip* c) { int n = 0; if (auto* sc = dynamic_cast<te::StepClip*> (c)) { const auto seq = sc->generateMidiSequence (te::MidiList::TimeBase::beats); for (int i = 0; i < seq.getNumEvents(); ++i) if (seq.getEventPointer (i)->message.isNoteOn()) ++n; } return n; };
+            if (dt != nullptr && dt->getClips().size() >= 3) before = count (dt->getClips()[0]);
+            if (rc != nullptr)
+                if (auto* target = (rc->refresh(), juce::MessageManager::getInstance()->runDispatchLoopUntil (200), findRows (rc)))
+                {
+                    const auto local = target->getLocalPoint (rc, juce::Point<int> (820, 66)).toFloat();
+                    const juce::MouseEvent ev (juce::Desktop::getInstance().getMainMouseSource(), local, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                               target, target, juce::Time::getCurrentTime(), local, juce::Time::getCurrentTime(), 1, false);
+                    target->mouseDown (ev); target->mouseUp (ev); juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+                }
+            if (auto* g = beatMaker())
+            {
+                opened = g->isVisible(); listedOpen = call ("list_windows", "{}").contains ("beat maker");
+                if (auto* sc = dynamic_cast<te::StepClip*> (g->clipRef.get()))
+                {
+                    trackName = sc->getTrack() != nullptr ? sc->getTrack()->getName() : juce::String();
+                    auto p0 = sc->getPattern (0); int added = 0;
+                    for (int st = 1; st < 16 && added < 2; ++st) if (! p0.getNote (0, st)) { p0.setNote (0, st, true); ++added; }
+                }
+                g->closeButtonPressed(); juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+                closed = beatMaker() == nullptr && ! call ("list_windows", "{}").contains ("beat maker");
+            }
+            if (dt != nullptr && dt->getClips().size() >= 3) for (int k = 0; k < 3; ++k) after[k] = count (dt->getClips()[k]);
+            check (rc != nullptr && opened && listedOpen && closed && before > 50 && after[0] == before + 2 && after[1] == after[0] && after[2] == after[0],
+                   juce::String ("main window: the Channel Rack window opens, a click on the drum channel opens a Beat Maker window on '") + trackName + "' (list_windows shows it), two kicks added there take the clip from "
+                     + juce::String (before) + " to " + juce::String (after[0]) + " hits, and after the window is closed the pattern's other two clips have " + juce::String (after[1]) + " and " + juce::String (after[2]));
+            mainComp.reset(); tools.ui = uiBefore; juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+            mainTun.reset(); mainSrv.reset(); mainLic.reset(); mainProps.reset(); pf.deleteFile();
         }
     }
 
