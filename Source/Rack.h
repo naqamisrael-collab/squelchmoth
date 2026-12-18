@@ -398,6 +398,14 @@ namespace Rack
         if (isUnique (c)) return;
         auto* t = dynamic_cast<te::AudioTrack*> (c.getTrack()); if (t == nullptr) return;
         if (auto* slot = slotClip (*t, pi); slot != nullptr && typeid (*slot) == typeid (c)) copyPatternContent (c, *slot);
+        else if (auto* sl = slotFor (*t, pi))
+        {
+            // 2.56: the clip changed kind (steps that became a piano-roll clip, or back): the pattern takes the new clip whole
+            if (auto old = sl->getClip()) old->removeFromParent();
+            auto st = c.state.createCopy(); te::EditItemID::remapIDs (st, nullptr, edit);
+            st.setProperty (te::IDs::start, 0.0, nullptr); st.setProperty (te::IDs::offset, 0.0, nullptr);
+            te::insertClipWithState (*sl, st);
+        }
         syncPatternClips (edit, pi);
     }
 

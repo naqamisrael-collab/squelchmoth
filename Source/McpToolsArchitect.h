@@ -12,8 +12,11 @@ static int firstNumber (const juce::String& s)
     (same sound, same velocity, the same moment); otherwise nothing is written and the caller writes a MIDI clip. */
 te::StepClip* writeDrumSteps (te::AudioTrack& t, const Architect::Clip& c, int startBar, juce::String& chainOut)
 {
+    return writeDrumStepsAt (t, c, session.barToTime ((double) startBar), session.barToTime ((double) (startBar + c.bars)), chainOut);
+}
+te::StepClip* writeDrumStepsAt (te::AudioTrack& t, const Architect::Clip& c, te::TimePosition t0, te::TimePosition t1, juce::String& chainOut)
+{
     auto& ed = t.edit;
-    const auto t0 = session.barToTime ((double) startBar), t1 = session.barToTime ((double) (startBar + c.bars));
     const double clipBeat = ed.tempoSequence.toBeats (t0).inBeats(), beats = ed.tempoSequence.toBeats (t1).inBeats() - clipBeat;
     if (c.notes.empty() || c.bars <= 0 || std::abs (beats - c.bars * 4.0) > 1.0e-6) { chainOut = "not 4/4 or empty"; return nullptr; }      // 4/4 only
     std::map<int, int> rowOf; for (int i = 0; i < DrumKit::numSounds; ++i) rowOf[DrumKit::sounds[i].note] = i;
@@ -129,6 +132,59 @@ te::StepClip* writeDrumSteps (te::AudioTrack& t, const Architect::Clip& c, int s
         if (chainOut.isEmpty()) chainOut = "more than eight different patterns at any length";
     }
     return nullptr;
+}
+
+/** 2.56: the tools that work on a MIDI clip's notes, on a Beat Maker clip. The clip's steps are laid out as the notes they
+    play, the tool does its work on those, and the result is written back as steps (the same proof as when a beat is built:
+    the steps must play exactly the notes). If the changed notes no longer fit a step grid the section becomes a piano-roll
+    clip and the answer says so. A pattern the clip belongs to follows either way. */
+std::function<ToolResult (const juce::var&)> drumStepsAsNotes (std::function<ToolResult (const juce::var&)> fn)
+{
+    return [this, fn] (const juce::var& a) -> ToolResult
+    {
+        juce::String err; auto* t = trackArg (a, err); if (t == nullptr) return fn (a);
+        te::StepClip* sc = nullptr;
+        if (has (a, "clip")) sc = dynamic_cast<te::StepClip*> (clipArg (*t, a, err));
+        else
+        {
+            bool anyMidi = false; int n = 0; te::StepClip* only = nullptr;
+            for (auto c : t->getClips()) { anyMidi = anyMidi || dynamic_cast<te::MidiClip*> (c) != nullptr; if (auto st = dynamic_cast<te::StepClip*> (c)) { ++n; only = st; } }
+            if (! anyMidi && n == 1) sc = only;
+        }
+        if (sc == nullptr || sc->getChannels().size() < 2) return fn (a);
+        auto& ed = t->edit; const auto pos = sc->getPosition();
+        const double b0 = ed.tempoSequence.toBeats (pos.getStart()).inBeats(), b1 = ed.tempoSequence.toBeats (pos.getEnd()).inBeats();
+        auto* mc = dynamic_cast<te::MidiClip*> (t->insertNewClip (te::TrackItem::Type::midi, sc->getName(), pos.time, nullptr));
+        if (mc == nullptr) return fn (a);
+        {
+            const auto seq = sc->generateMidiSequence (te::MidiList::TimeBase::beats); double base = 0.0; bool first = true;
+            for (int i = 0; i < seq.getNumEvents(); ++i)
+            {
+                auto* ev = seq.getEventPointer (i); const auto& m = ev->message; if (! m.isNoteOn()) continue;
+                if (first) { first = false; base = m.getTimeStamp() >= b0 - 0.5 && b0 > 0.5 ? b0 : 0.0; }
+                const double len = ev->noteOffObject != nullptr ? ev->noteOffObject->message.getTimeStamp() - m.getTimeStamp() : 0.25;
+                mc->getSequence().addNote (m.getNoteNumber(), te::BeatPosition::fromBeats (m.getTimeStamp() - base), te::BeatDuration::fromBeats (juce::jmax (0.01, len)), (int) m.getVelocity(), 0, nullptr);
+            }
+        }
+        const juce::String tempName = "steps as notes " + mc->itemID.toString();      // (a clip is picked by number or name; an id is all digits and would be read as a number)
+        mc->setName (tempName);
+        auto b = a.clone(); if (auto* o = b.getDynamicObject()) o->setProperty ("clip", tempName);
+        auto r = fn (b);
+        if (r.isError) { mc->removeFromParent(); return r; }      // nothing was changed: the steps stay as they were
+        Architect::Clip nc; nc.name = sc->getName(); nc.startBar = 1; nc.bars = (int) std::lround ((b1 - b0) / 4.0);
+        for (auto n : mc->getSequence().getNotes()) nc.notes.push_back ({ n->getNoteNumber(), n->getStartBeat().inBeats(), n->getLengthBeats().inBeats(), n->getVelocity() });
+        const auto id = Rack::clipPatternId (*sc); const auto nm = sc->getName(); const auto col = sc->getColour();
+        juce::String chain; te::Clip* kept = writeDrumStepsAt (*t, nc, pos.getStart(), pos.getEnd(), chain);
+        if (kept != nullptr) { mc->removeFromParent(); r.text << " (A Beat Maker clip: the change was made to the notes its steps play and written back as steps, chain " << chain << ".)"; }
+        else { kept = mc; r.text << " (After the change this section's drums no longer fit a step grid - " << chain << " - so it is a piano-roll clip now.)"; }
+        const int place = sc->state.getParent().indexOf (sc->state);      // the clip keeps its place in the track's list, so "clip 2" is still clip 2
+        sc->removeFromParent();
+        if (auto parent = kept->state.getParent(); parent.isValid() && place >= 0) parent.moveChild (parent.indexOf (kept->state), juce::jmin (place, parent.getNumChildren() - 1), nullptr);
+        kept->setName (nm); kept->setColour (col); if (id.isNotEmpty()) kept->state.setProperty ("sqmPatternId", id, nullptr);
+        Rack::clipEdited (*kept);
+        if (ui.refresh) ui.refresh();
+        return r;
+    };
 }
 
 /** Inserts the first effect that has a factory preset with one of these names (and that this edition can create) at the

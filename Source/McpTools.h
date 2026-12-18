@@ -190,6 +190,8 @@ private:
         jassert (schema.isObject());   // malformed schema literal
         if (! schema.isObject())
             schema = juce::JSON::parse (R"({"type":"object","properties":{}})");
+        // 2.56: the note tools also work on a Beat Maker clip (a built beat's drums), through the notes its steps play
+        if (name == "add_midi_notes" || name == "quantize_midi" || name == "transpose_midi" || name == "midi_tools") fn = drumStepsAsNotes (std::move (fn));
         tools.push_back ({ name, desc, schema, std::move (fn) });
     }
 
