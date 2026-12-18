@@ -540,6 +540,16 @@ void register110Tools()
              te::MidiClip* mc = nullptr;
              if (has (a, "clip")) mc = dynamic_cast<te::MidiClip*> (clipArg (*t, a, err));
              else for (auto c : t->getClips()) if (auto m = dynamic_cast<te::MidiClip*> (c)) { mc = m; break; }
+             if (mc == nullptr && err.isEmpty())
+             {
+                 // 2.58: say what is there. A Beat Maker clip holds steps, and steps carry no controller lane.
+                 te::Clip* other = has (a, "clip") ? clipArg (*t, a, err) : nullptr; bool anySteps = false;
+                 for (auto c : t->getClips()) anySteps = anySteps || dynamic_cast<te::StepClip*> (c) != nullptr;
+                 if (dynamic_cast<te::StepClip*> (other) != nullptr || (other == nullptr && anySteps))
+                     return ToolResult::error ((other != nullptr ? "'" + other->getName() + "' on " + t->getName() + " is" : t->getName() + " holds") + " a Beat Maker clip: steps, with no controller data, so nothing was read or written. "
+                                               "For a per-step move use beat_lab or the rack's lanes (pan, pitch, modx, mody per step); for a sweep over the drums use write_automation on the track or on a plug-in parameter. "
+                                               "To have controller data on the notes themselves, turn the pattern into a piano-roll clip first (rack action to_piano_roll).");
+             }
              if (mc == nullptr) return ToolResult::error (err.isNotEmpty() ? err : t->getName() + " has no MIDI clip (create_midi_clip first).");
              auto ccs = a["cc"].toString().trim().toLowerCase();
              int type; bool pitch = false;

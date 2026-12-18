@@ -227,6 +227,34 @@ void registerRackTools()
              if (action == "notes")
              {
                  auto mc = Rack::midiClip (*t, pat);
+                 // 2.58: a Beat Maker pattern is read as the notes its steps play and stays a Beat Maker pattern (reading it used
+                 // to turn the pattern into a piano roll and leave its clips on the timeline behind); notes written to it go
+                 // through the same door as the other note tools, so they come back as steps wherever they fit a grid.
+                 if (mc == nullptr)
+                     if (auto* bm = Rack::beatMakerClip (*t, pat))
+                     {
+                         auto* tl = Rack::beatMakerTimelineClip (*t, pat);
+                         if (has (a, "notes"))
+                         {
+                             if (tl == nullptr) return ToolResult::error (t->getName() + " holds a Beat Maker pattern here that is not on the timeline yet. Place it first (pattern action place), or edit its steps with beat_lab; rack action to_piano_roll turns it into notes if that is what you want.");
+                             int number = 0; { int k = 0; for (auto c : t->getClips()) { ++k; if (c == tl) number = k; } }
+                             auto fwd = obj(); set (fwd, "track", t->getName()); set (fwd, "clip", number); set (fwd, "notes", a["notes"]); set (fwd, "replace", flag (a, "replace"));
+                             return call ("add_midi_notes", fwd);
+                         }
+                         juce::Array<juce::var> out; auto* src = tl != nullptr ? tl : bm;
+                         const auto seq = src->generateMidiSequence (te::MidiList::TimeBase::beats);
+                         double base = 0.0; bool first = true; const double clipBeat = ed.tempoSequence.toBeats (src->getPosition().getStart()).inBeats();
+                         for (int i = 0; i < seq.getNumEvents(); ++i)
+                         {
+                             auto* ev = seq.getEventPointer (i); const auto& m = ev->message; if (! m.isNoteOn()) continue;
+                             if (first) { first = false; base = m.getTimeStamp() >= clipBeat - 0.5 && clipBeat > 0.5 ? clipBeat : 0.0; }
+                             auto o = obj(); set (o, "pitch", m.getNoteNumber()); set (o, "name", juce::MidiMessage::getMidiNoteName (m.getNoteNumber(), true, true, 4));
+                             set (o, "start_beat", juce::roundToInt ((m.getTimeStamp() - base) * 100000.0) / 100000.0);
+                             set (o, "length_beats", ev->noteOffObject != nullptr ? juce::roundToInt ((ev->noteOffObject->message.getTimeStamp() - m.getTimeStamp()) * 100000.0) / 100000.0 : 0.25);
+                             set (o, "velocity", (int) m.getVelocity()); out.add (o);
+                         }
+                         auto res = obj(); set (res, "channel", t->getName()); set (res, "content", "beat maker"); set (res, "notes", out); return ToolResult::ok (res);
+                     }
                  if (mc == nullptr) mc = Rack::sendToPianoRoll (*t, pat);
                  if (mc == nullptr) return ToolResult::error ("No piano-roll clip on " + t->getName());
                  auto* um = &ed.getUndoManager();

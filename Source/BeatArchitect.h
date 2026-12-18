@@ -141,6 +141,26 @@ namespace Architect
     //==========================================================================
     struct Note { int pitch; double start, length; int velocity; };          // beats from the clip start
     struct Clip { int startBar = 1, bars = 4; juce::String name; std::vector<Note> notes; };
+    /** 2.58: two hits of one drum sound at the same instant are one hit - the louder, held for the longer of the two. Left as
+        two they are played in whatever order the clip happens to keep them, the second note-on closes the first, and a
+        backbeat with a ghost written on top of it came out as the ghost. */
+    inline void mergeDrumTies (std::vector<Note>& notes)
+    {
+        std::vector<Note> out; out.reserve (notes.size());
+        for (auto& n : notes)
+        {
+            bool merged = false;
+            for (auto& o : out)
+                if (o.pitch == n.pitch && std::abs (o.start - n.start) < 1.0e-6)
+                {
+                    const double end = std::max (o.start + o.length, n.start + n.length);
+                    if (n.velocity > o.velocity) { o.velocity = n.velocity; o.start = n.start; }
+                    o.length = end - o.start; merged = true; break;
+                }
+            if (! merged) out.push_back (n);
+        }
+        notes.swap (out);
+    }
     struct Track { juce::String name, role, instrument, preset; double volumeDb = 0, pan = 0; std::vector<Clip> clips; };
     struct Marker { juce::String name; int bar; int bars; };
     struct Plan
@@ -517,6 +537,7 @@ namespace Architect
             auto keep = [] (Track& t, Clip& c) { if (! c.notes.empty()) t.clips.push_back (std::move (c)); };
             keep (drums, dc); keep (sub, sc); keep (bass, bc); keep (keys, kc); keep (pad, pc); keep (lead, lc); keep (counter, cc);
         }
+        for (auto& c : drums.clips) mergeDrumTies (c.notes);
         for (auto* t : { &drums, &sub, &bass, &keys, &pad, &lead, &counter }) if (! t->clips.empty()) p.tracks.push_back (std::move (*t));
         return p;
     }
