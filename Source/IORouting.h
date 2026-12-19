@@ -203,7 +203,7 @@ namespace IO
     inline void clearInputs (te::Edit& e, te::AudioTrack& t)
     {
         for (auto in : inputsOf (e, t))
-            [[maybe_unused]] auto res = in->removeTarget (t.itemID, &e.getUndoManager());
+            [[maybe_unused]] auto res = in->removeTarget (t.itemID, SqUndo::um (e));
     }
 
     /** Assigns an existing input device to the track (keeps the record-arm state). */
@@ -214,7 +214,7 @@ namespace IO
         auto inst = instanceFor (e, d);
         if (inst == nullptr) return false;
         clearInputs (e, t);
-        if (! inst->setTarget (t.itemID, false, &e.getUndoManager(), 0)) return false;
+        if (! inst->setTarget (t.itemID, false, SqUndo::um (e), 0)) return false;
         if (wasArmed) inst->setRecordingEnabled (t.itemID, true);
         return true;
     }
@@ -714,6 +714,7 @@ namespace IO
     inline void restoreInputs (Session& s)
     {
         if (s.edit == nullptr) return;
+        const SqUndo::Quiet notAnUndoStep;
         applyNames (s.getEngine());
         int legacyIndex = 0;
         for (auto t : s.getTracks())

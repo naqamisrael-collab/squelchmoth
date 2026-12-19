@@ -857,7 +857,7 @@ public:
             auto& c = list[(size_t) idx];
             if (! Edition::isTypeAllowed (c.type)) { if (Edition::showUnlock()) Edition::showUnlock() (Edition::productForType (c.type)->code); return; }
             auto err = Console::Model::setDynamics (session, row, limit, c.name);
-            if (err.isNotEmpty()) juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Squelchmoth", err);
+            if (err.isNotEmpty()) Ui::message (juce::MessageBoxIconType::WarningIcon, "Squelchmoth", err);
             else if (Prefs::getBool ("pl_openWindowOnInsert", true))
                 if (auto p = Console::Model::findDynamics (getPluginList(), track, limit)) p->showWindowExplicitly();
             refresh();

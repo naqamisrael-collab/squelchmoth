@@ -948,15 +948,15 @@ public:
     }
 
     /** Options > Vinyl check: the session's mix as one 12-inch side at 33 1/3, through the same tool the assistant uses; the answer in a box. */
-    void runVinylCheck() { if (session.edit == nullptr) return; const auto r = tools.call ("vinyl_check", juce::var (new juce::DynamicObject())); juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Vinyl check", r.text); }
+    void runVinylCheck() { if (session.edit == nullptr) return; const auto r = tools.call ("vinyl_check", juce::var (new juce::DynamicObject())); Ui::message (juce::MessageBoxIconType::InfoIcon, "Vinyl check", r.text); }
     /** Options > Line-up tones: the default set on a new track. */
-    void addLineUpTones() { if (session.edit == nullptr) return; const auto r = tools.call ("calibration_tones", juce::var (new juce::DynamicObject())); juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Line-up tones", r.text); }
+    void addLineUpTones() { if (session.edit == nullptr) return; const auto r = tools.call ("calibration_tones", juce::var (new juce::DynamicObject())); Ui::message (juce::MessageBoxIconType::InfoIcon, "Line-up tones", r.text); }
     /** Options > Console Mode: on if any of it is off, off if it is on. Says why if it cannot be turned on (for instance the pack is not owned). */
     void toggleConsoleMode()
     {
         if (session.edit == nullptr) return;
         if (ConsoleMode::status (session).on()) { ConsoleMode::disable (session); repaint(); return; }
-        juce::String err; if (ConsoleMode::enable (session, {}, err) < 0) juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Console Mode", err.isNotEmpty() ? err : juce::String ("Console Mode could not be turned on."));
+        juce::String err; if (ConsoleMode::enable (session, {}, err) < 0) Ui::message (juce::MessageBoxIconType::InfoIcon, "Console Mode", err.isNotEmpty() ? err : juce::String ("Console Mode could not be turned on."));
         repaint();
     }
 
@@ -1559,6 +1559,9 @@ public:
         const int id = found->itemID;
         if (id == 80) return "Uninstalling is something only you can do - Claude never uninstalls Squelchmoth. Use Help > Uninstall Squelchmoth... yourself.";
         menuItemSelected (id, top);
+        if (! lastMenuHandled && foundPath.contains ("[locked - "))      // 2.60: say what it is, not "no handler"
+            return foundPath.upToFirstOccurrenceOf ("[locked", false, false).trim() + " is locked in this edition: it is part of " + foundPath.fromFirstOccurrenceOf ("[locked - ", false, false).upToFirstOccurrenceOf ("]", false, false)
+                   + ". Nothing was added. Tell the user; the unlock window shows where to get it.";
         if (! lastMenuHandled) return foundPath + " has no handler (please report this)";
         return {};
     }
@@ -2019,7 +2022,7 @@ private:
             juce::ModalCallbackFunction::create ([this, go] (int result)
             {
                 if (result == 0) return;
-                if (result == 1) { if (! session.save()) { juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't save", "The session could not be saved, so it is still open. Try File > Save As to another place."); return; } }
+                if (result == 1) { if (! session.save()) { Ui::message (juce::MessageBoxIconType::WarningIcon, "Couldn't save", "The session could not be saved, so it is still open. Try File > Save As to another place."); return; } }
                 if (result == 2) session.saveOnNextReplace = false;      // Don't Save: leave the file as it was last saved when the next session opens
                 go();
             }));
@@ -2162,7 +2165,7 @@ private:
         {
             const auto f = fc.getResult(); if (! f.existsAsFile() || session.edit == nullptr) return;
             juce::var a (new juce::DynamicObject()); a.getDynamicObject()->setProperty ("path", f.getFullPathName());
-            const auto r = tools.call ("import_pro_tools", a); juce::AlertWindow::showMessageBoxAsync (r.isError ? juce::MessageBoxIconType::WarningIcon : juce::MessageBoxIconType::InfoIcon, "Import Pro Tools Session", r.text);
+            const auto r = tools.call ("import_pro_tools", a); Ui::message (r.isError ? juce::MessageBoxIconType::WarningIcon : juce::MessageBoxIconType::InfoIcon, "Import Pro Tools Session", r.text);
         });
     }
 

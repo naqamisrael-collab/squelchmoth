@@ -43,6 +43,16 @@ private:
 };
 
 //==============================================================================
+/** 2.60: housekeeping that follows the hardware (a MIDI keyboard appears, the interface changes, a session's inputs are put
+    back) is not something the user did, so it must not become an undo step. It was one: after such a pass the next Undo
+    took the routing away instead of the user's last edit, and the pass then put it back as a new step. */
+namespace SqUndo
+{
+    inline int& quiet()   { static int q = 0; return q; }
+    inline juce::UndoManager* um (te::Edit& e)   { return quiet() > 0 ? nullptr : &e.getUndoManager(); }
+    struct Quiet { Quiet() { ++quiet(); } ~Quiet() { --quiet(); } };
+}
+
 class Session : public juce::ChangeBroadcaster   // broadcasts when the Edit object is replaced
 {
 public:
@@ -607,7 +617,7 @@ public:
 
         if (waves.isEmpty()) return;
         auto in = waves[juce::jlimit (0, waves.size() - 1, preferredInputIndex)];
-        [[maybe_unused]] auto r = in->setTarget (t.itemID, false, &edit->getUndoManager(), 0);
+        [[maybe_unused]] auto r = in->setTarget (t.itemID, false, SqUndo::um (*edit), 0);
     }
 
     void assignMidiInput (te::AudioTrack& t)
@@ -620,7 +630,7 @@ public:
             auto type = in->getInputDevice().getDeviceType();
             if (type == te::InputDevice::physicalMidiDevice || type == te::InputDevice::virtualMidiDevice)
             {
-                [[maybe_unused]] auto r = in->setTarget (t.itemID, false, &edit->getUndoManager(), 0);
+                [[maybe_unused]] auto r = in->setTarget (t.itemID, false, SqUndo::um (*edit), 0);
                 return;
             }
         }
