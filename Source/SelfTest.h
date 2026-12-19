@@ -3609,6 +3609,45 @@ inline int runSelfTest()
                     check (l1.length > 10000 && l1.mixDb > -60.0 && l1.differing == 0 && l2.differing > 100, "rack layers: a Layer channel on Random over three instruments bounces the same twice, and differs from Sequential (" + juce::String (l2.diffDb, 1) + " dBFS)");
                     for (auto& f : lw) f.deleteFile();
                 }
+                // 2.59: (1) the half-sample fix holds at another sample rate and for a loop's repeats (at 120 BPM and 44.1 kHz every
+                // odd sixteenth is 5512.5 samples in: all of them were on the edge); (2) a tool other than insert_plugin says so
+                // when the engine turns an insert away.
+                {
+                    auto tmp = [] (const juce::String& n) { auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (n); f.deleteFile(); return f; };
+                    auto q = [] (const juce::File& f) { return f.getFullPathName().replace ("\\", "/"); };
+                    juce::File w[2];
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        call ("new_session", R"({"name":"Steps or notes 48","sample_rate":48000})");
+                        call ("build_beat", juce::String (R"({"style":"afrobeats","seed":2,"mix":false,"steps":)") + (k == 0 ? "true" : "false") + "}");
+                        w[k] = tmp ("sqm_sn48_" + juce::String (k) + ".wav");
+                        call ("bounce", R"({"path":")" + q (w[k]) + R"(","tracks":["Drums"],"start_bar":21,"end_bar":29,"bit_depth":32,"dither":false})");
+                    }
+                    const auto d48 = compareAudioFiles (w[0], w[1]);
+                    const double rate48 = (double) session->edit->state.getProperty ("sqmSampleRate", 0.0);
+                    check (rate48 == 48000.0 && d48.length > 10000 && d48.mixDb > -60.0 && d48.diffDb < -120.0, "steps or notes at 48 kHz (afrobeats seed 2): eight bars of the drum stem differ by " + juce::String (d48.diffDb, 1) + " dBFS");
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        call ("new_session", R"({"name":"Loop steps or notes","sample_rate":44100})");
+                        call ("make_loop", juce::String (R"({"part":"drums","style":"afrobeats","bars":4,"repeats":3,"seed":2,"steps":)") + (k == 0 ? "true" : "false") + "}");
+                        w[k] = tmp ("sqm_snloop_" + juce::String (k) + ".wav");
+                        call ("bounce", R"({"path":")" + q (w[k]) + R"(","start_bar":1,"end_bar":13,"bit_depth":32,"dither":false})");
+                    }
+                    const auto dl = compareAudioFiles (w[0], w[1]);
+                    check (dl.length > 10000 && dl.mixDb > -60.0 && dl.diffDb < -120.0, "steps or notes, a drum loop at 120 BPM placed three times: twelve bars differ by " + juce::String (dl.diffDb, 1) + " dBFS");
+                    for (auto& f : w) f.deleteFile();
+
+                    call ("new_session", R"({"name":"Full track"})");
+                    te::AudioTrack* full = nullptr; for (auto* t : te::getAudioTracks (*session->edit)) if (full == nullptr) full = t;
+                    int went = 0;
+                    while (full != nullptr && full->pluginList.canInsertPlugin() && went < 100) { call ("insert_plugin", "{\"track\":1,\"plugin\":\"Portcullis Gate\"}"); ++went; }
+                    const int sizeBefore = full != nullptr ? full->pluginList.size() : -1;
+                    const auto sd = call ("spindle_delay", R"({"action":"add","track":1})");
+                    check (full != nullptr && went > 10 && full->pluginList.size() == sizeBefore && sd.contains ("NOT ALL OF IT WAS DONE") && sd.contains ("1 plug-in was not inserted"),
+                           "full track: spindle_delay add on a track that holds " + juce::String (sizeBefore) + " plug-ins says the plug-in was not inserted (it used to answer as if it had been)");
+                    const auto fine = call ("spindle_delay", R"({"action":"add","track":2})");
+                    check (! fine.contains ("NOT ALL OF IT WAS DONE"), "full track: the same call on a track with room says nothing of the kind");
+                }
                 // 2.52: chance steps. A step at 50% was decided by the system's random generator each time the pattern was
                 // prepared, so a pattern with chance steps never bounced the same twice (-35 dBFS between two bounces). It is
                 // now decided by where the step is and the session's roll number: bars still differ, bounces do not.

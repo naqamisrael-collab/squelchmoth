@@ -1818,8 +1818,16 @@ private:
             w->setName ("Squelchmoth - " + session.getFile().getFileNameWithoutExtension());
     }
 
+    int refusedInsertsSeen = te::PluginList::refusedInserts.load();
     void timerCallback() override
     {
+        // 2.59: an insert the engine turned away (the track is full) used to do nothing and say nothing
+        if (const int now = te::PluginList::refusedInserts.load(); now != refusedInsertsSeen)
+        {
+            refusedInsertsSeen = now;
+            session.log.add ("Squelchmoth", "A plug-in was not inserted: that track already holds as many plug-ins as it takes. Remove one first.", false);
+            perfStatusText = "Not inserted: the track is full"; perfStatusTime = juce::Time::currentTimeMillis();
+        }
         // MIDI Thru follows the first selected MIDI / instrument track (only re-routed while stopped)
         if (session.edit != nullptr && ! session.edit->getTransport().isPlaying())
         {

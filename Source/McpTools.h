@@ -141,7 +141,14 @@ public:
                 Guard::net().noteCaller (caller + ": " + name);
                 try
                 {
+                    // 2.59: any tool that puts plug-ins on a track (chains, vocal and studio effects, track presets, a built
+                    // beat's mix) says so when the engine turns one away because the track is full. Only insert_plugin did.
+                    const int refusedBefore = te::PluginList::refusedInserts.load(); ++callDepth;
                     auto r = t.handler (args.isObject() ? args : juce::var (new juce::DynamicObject()));
+                    --callDepth;
+                    if (const int refused = te::PluginList::refusedInserts.load() - refusedBefore; refused > 0 && callDepth == 0 && ! r.isError)
+                        r.text << "\nNOT ALL OF IT WAS DONE: " << refused << (refused == 1 ? " plug-in was" : " plug-ins were") << " not inserted, because a track (or the master) already holds "
+                               << session.getEngine().getEngineBehaviour().getEditLimits().maxPluginsOnTrack << " plug-ins, which is as many as it takes. get_session shows what is on each track; remove_plugin makes room. Tell the user which part is missing.";
                     session.log.add (caller, name + "  " + summariseArgs (args) + (r.isError ? "  -> ERROR: " + r.text.substring (0, 160) : juce::String()), ! r.isError);
                     return r;
                 }
@@ -156,6 +163,7 @@ public:
     }
 
 private:
+    int callDepth = 0;
     Session& session;
     PluginScanner& scanner;
     std::vector<Tool> tools;
