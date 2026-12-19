@@ -759,7 +759,7 @@ public:
                 juce::String verr;
                 const auto base = session.getFile().existsAsFile() ? session.getFile().getParentDirectory() : juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Squelchmoth");
                 const auto wav = Frame::audioOf (f, base.getChildFile ("Video Sound"), 48000.0, verr);
-                if (! wav.existsAsFile()) { juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Video", verr.isNotEmpty() ? verr : "Couldn't read the sound of " + f.getFileName()); continue; }
+                if (! wav.existsAsFile()) { Ui::message (juce::MessageBoxIconType::InfoIcon, "Video", verr.isNotEmpty() ? verr : "Couldn't read the sound of " + f.getFileName()); continue; }
                 f = wav;
             }
             if (track == nullptr)

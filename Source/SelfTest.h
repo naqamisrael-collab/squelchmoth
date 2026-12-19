@@ -395,6 +395,16 @@ inline int runSelfTest()
         if (const auto sf = juce::SystemStats::getEnvironmentVariable ("SQUELCH_SCRIPT", {}); sf.isNotEmpty())
         {
             const auto steps = juce::JSON::parse (juce::File (sf).loadFileAsString().replace ("$DIR", dir.getFullPathName().replace ("\\", "/")));
+            // (dev, 2.60) {"watch":true|false}: print every change made to the session's state from here on, to see what an action
+            // (or something that follows it a moment later) writes into the undo history
+            struct Watch : juce::ValueTree::Listener
+            {
+                bool on = false; int n = 0;
+                void say (const juce::String& m) { if (on && ++n <= 60) { std::printf ("[watch] %s\n", m.toRawUTF8()); std::fflush (stdout); } }
+                void valueTreePropertyChanged (juce::ValueTree& t, const juce::Identifier& i) override { say (t.getType().toString() + "." + i.toString() + " = " + t[i].toString().substring (0, 60)); }
+                void valueTreeChildAdded (juce::ValueTree& p, juce::ValueTree& c) override { say (p.getType().toString() + " + " + c.getType().toString()); }
+                void valueTreeChildRemoved (juce::ValueTree& p, juce::ValueTree& c, int) override { say (p.getType().toString() + " - " + c.getType().toString()); }
+            } watch;
             // (dev, 2.58) the app's own main component, built here so the windows it opens and closes can be driven
             std::unique_ptr<juce::PropertiesFile> mainProps; std::unique_ptr<Licence> mainLic; std::unique_ptr<McpServer> mainSrv; std::unique_ptr<Tunnel> mainTun; std::unique_ptr<MainComponent> mainComp;
             auto pump = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
@@ -417,12 +427,45 @@ inline int runSelfTest()
                 {
                     juce::PropertiesFile::Options o; o.applicationName = "SquelchmothScript"; o.filenameSuffix = ".settings";
                     mainProps = std::make_unique<juce::PropertiesFile> (dir.getChildFile ("script.settings"), o);
-                    mainLic = std::make_unique<Licence> (*mainProps); mainSrv = std::make_unique<McpServer> (tools, *mainProps); mainTun = std::make_unique<Tunnel>();
+                    { const auto ownedBefore = Edition::owned(); mainLic = std::make_unique<Licence> (*mainProps); Edition::owned() = ownedBefore; }      // (an empty settings file would make this run the Demo)
+                    mainSrv = std::make_unique<McpServer> (tools, *mainProps); mainTun = std::make_unique<Tunnel>();
                     mainComp = std::make_unique<MainComponent> (*session, tools, *mainSrv, *mainTun, scanner, *mainProps, *mainLic);
                     mainComp->setSize (1600, 900); pump (500);
                     std::printf ("[script] main component built\n"); std::fflush (stdout); continue;
                 }
+                if (st.hasProperty ("watch")) { watch.on = (bool) st["watch"]; watch.n = 0; session->edit->state.removeListener (&watch); if (watch.on) session->edit->state.addListener (&watch); std::printf ("[script] watch %s; undo steps waiting: %s\n", watch.on ? "on" : "off", session->edit->getUndoManager().getUndoDescriptions().joinIntoString (" | ").toRawUTF8()); continue; }
                 if (st.hasProperty ("pump")) { pump ((int) st["pump"]); continue; }
+                if (st.hasProperty ("edition")) { static Edition::Owned full = Edition::owned(); Edition::owned() = st["edition"].toString() == "demo" ? Edition::Owned() : full; std::printf ("[script] edition -> %s\n", Edition::isDemo() ? "Demo" : "full"); continue; }
+                // (dev, 2.60) {"menu_sweep":true,"skip":["Quit",...],"only":"Track"}: every enabled menu command run once through the
+                // main component, named before it runs so a crash or a hang says which one.
+                if (st.hasProperty ("menu_sweep"))
+                {
+                    const auto tree = juce::JSON::parse (call ("menu_list", "{}", false)); int ran = 0, errors = 0, skipped = 0, disabled = 0;
+                    juce::StringArray skip; if (auto* a = st["skip"].getArray()) for (auto& v : *a) skip.add (v.toString());
+                    const auto only = st["only"].toString();
+                    for (int m = 0; m < tree.size(); ++m)
+                    {
+                        const auto path = tree[m]["path"].toString();
+                        if (only.isNotEmpty() && ! path.startsWith (only)) continue;
+                        if (! (bool) tree[m]["enabled"]) { ++disabled; continue; }
+                        bool no = false; for (auto& k : skip) no = no || path.containsIgnoreCase (k);
+                        if (no) { ++skipped; continue; }
+                        std::printf ("[sweep] run %s\n", path.toRawUTF8()); std::fflush (stdout);
+                        if (auto* pre = st["before"].getArray())      // e.g. select everything again, so the command has something to work on
+                            for (auto& pv : *pre) { juce::var b (new juce::DynamicObject()); b.getDynamicObject()->setProperty ("path", pv.toString()); tools.call ("menu_command", b); pump (30); juce::ModalComponentManager::getInstance()->cancelAllModalComponents(); }
+                        juce::var a (new juce::DynamicObject()); a.getDynamicObject()->setProperty ("path", path);
+                        const auto r = tools.call ("menu_command", a); ++ran;
+                        pump ((int) st.getProperty ("wait", 120));
+                        const int modals = juce::ModalComponentManager::getInstance()->getNumModalComponents();
+                        if (modals > 0) juce::ModalComponentManager::getInstance()->cancelAllModalComponents();
+                        if (r.isError) { ++errors; std::printf ("[sweep]   ERROR %s\n", r.text.substring (0, 200).replace ("\n", " ").toRawUTF8()); }
+                        else if (modals > 0) std::printf ("[sweep]   opened %d modal\n", modals);
+                        std::fflush (stdout);
+                        if (session->edit == nullptr) { std::printf ("[sweep]   the session is gone after that\n"); break; }
+                    }
+                    std::printf ("[script] menu_sweep -> %d of %d items run, %d answered with an error, %d skipped by name, %d disabled\n", ran, tree.size(), errors, skipped, disabled); std::fflush (stdout);
+                    continue;
+                }
                 if (st.hasProperty ("ui"))
                 {
                     const auto what = st["ui"].toString(); juce::String out;
@@ -10095,7 +10138,7 @@ inline int runSelfTest()
         {
             juce::PropertiesFile::Options o; o.applicationName = "SquelchmothSelfTest"; o.filenameSuffix = ".settings";
             auto pf = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sqm_selftest_main.settings"); pf.deleteFile();
-            auto mainProps = std::make_unique<juce::PropertiesFile> (pf, o); auto mainLic = std::make_unique<Licence> (*mainProps); auto mainSrv = std::make_unique<McpServer> (tools, *mainProps); auto mainTun = std::make_unique<Tunnel>();
+            auto mainProps = std::make_unique<juce::PropertiesFile> (pf, o); const auto ownedBefore = Edition::owned(); auto mainLic = std::make_unique<Licence> (*mainProps); Edition::owned() = ownedBefore; auto mainSrv = std::make_unique<McpServer> (tools, *mainProps); auto mainTun = std::make_unique<Tunnel>();
             const auto uiBefore = tools.ui;      // the main component points the tools at itself: put back what was there when it goes
             auto mainComp = std::make_unique<MainComponent> (*session, tools, *mainSrv, *mainTun, scanner, *mainProps, *mainLic);
             mainComp->setSize (1600, 900); juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
@@ -10141,6 +10184,23 @@ inline int runSelfTest()
             check (rc != nullptr && opened && listedOpen && closed && before > 50 && after[0] == before + 2 && after[1] == after[0] && after[2] == after[0],
                    juce::String ("main window: the Channel Rack window opens, a click on the drum channel opens a Beat Maker window on '") + trackName + "' (list_windows shows it), two kicks added there take the clip from "
                      + juce::String (before) + " to " + juce::String (after[0]) + " hits, and after the window is closed the pattern's other two clips have " + juce::String (after[1]) + " and " + juce::String (after[2]));
+            // 2.60: one Undo after a Cut brings the clips back. (Routing housekeeping that ran a moment after the cut had
+            // become an undo step of its own, and the first Undo took that instead.)
+            {
+                auto pumpMs = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+                auto clipsNow = [&] { int n = 0; for (auto* t : te::getAudioTracks (*session->edit)) n += t->getClips().size(); return n; };
+                pumpMs (800); const int had = clipsNow();
+                call ("menu_command", R"({"path":"Edit > Select All"})"); pumpMs (800);
+                call ("menu_command", R"({"path":"Edit > Cut"})"); pumpMs (800); const int afterCut = clipsNow();
+                call ("menu_command", R"({"path":"Edit > Undo"})"); pumpMs (400); const int afterUndo = clipsNow();
+                check (had >= 10 && afterCut < had && afterUndo == had, "main window: Select All and Cut leave " + juce::String (afterCut) + " of " + juce::String (had) + " clips, and one Undo brings all " + juce::String (afterUndo) + " back");
+                // a message box asked for by a menu command does not hold the caller until someone clicks OK
+                const auto t0 = juce::Time::getMillisecondCounter();
+                const auto vc = call ("menu_command", R"({"path":"Options > Vinyl check"})"); pumpMs (200);
+                const int boxes = juce::ModalComponentManager::getInstance()->getNumModalComponents();
+                juce::ModalComponentManager::getInstance()->cancelAllModalComponents(); pumpMs (100);
+                check (vc.startsWith ("Ran ") && juce::Time::getMillisecondCounter() - t0 < 20000 && boxes >= 1, "main window: Options > Vinyl check answers at once and leaves its message on screen (" + juce::String (boxes) + " box open) instead of waiting for OK");
+            }
             mainComp.reset(); tools.ui = uiBefore; juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
             mainTun.reset(); mainSrv.reset(); mainLic.reset(); mainProps.reset(); pf.deleteFile();
         }

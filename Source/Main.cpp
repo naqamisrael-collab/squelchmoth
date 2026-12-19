@@ -399,7 +399,7 @@ public:
         Guard::net().onLoss = []
         {
             const auto loss = Guard::net().lastLoss();
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Work went missing",
+            Ui::message (juce::MessageBoxIconType::WarningIcon, "Work went missing",
                 "Squelchmoth noticed this session go from " + juce::String (loss.before) + " tracks to " + juce::String (loss.after)
                 + ", and nothing had asked for that.\n\nAutomatic saving is switched off until you say otherwise, so nothing has been written over. "
                   "Try Undo first.\n\n"
@@ -462,7 +462,7 @@ public:
                 {
                     if (! session->save())
                     {
-                        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't save", "The session could not be saved, so Squelchmoth has not quit. Try File > Save As to another place.");
+                        Ui::message (juce::MessageBoxIconType::WarningIcon, "Couldn't save", "The session could not be saved, so Squelchmoth has not quit. Try File > Save As to another place.");
                         return;
                     }
                 }

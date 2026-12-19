@@ -506,7 +506,7 @@ namespace Skins
                 if (auto at = dynamic_cast<te::AudioTrack*> (t))
                     if (auto lm = at->getLevelMeterPlugin())
                     {
-                        measurer = &lm->measurer;
+                        measurer = &lm->measurer; meterKeeper = lm;      // 2.60: the track can be deleted while this is open - the meter is kept alive until we let go of it
                         measurer->addClient (client);
                     }
         }
@@ -523,7 +523,7 @@ namespace Skins
             lastLevel = l > -99.0f ? l : juce::jmax (-100.0f, lastLevel - 2.0f);
             return lastLevel;
         }
-        te::LevelMeasurer* measurer = nullptr;
+        te::LevelMeasurer* measurer = nullptr; te::Plugin::Ptr meterKeeper;
         te::LevelMeasurer::Client client;
         float lastLevel = -100.0f;
         static float xForHz (float hz, juce::Rectangle<float> r)   { return r.getX() + r.getWidth() * (std::log (hz / 20.0f) / std::log (1000.0f)); }
@@ -3021,7 +3021,7 @@ namespace Skins
             buildHeader();
             if (wantsMeter())
                 if (auto t = dynamic_cast<te::AudioTrack*> (plugin.getOwnerTrack()))
-                    if (auto lm = t->getLevelMeterPlugin()) { trackMeter = &lm->measurer; trackMeter->addClient (meterClient); }
+                    if (auto lm = t->getLevelMeterPlugin()) { trackMeter = &lm->measurer; meterKeeper = lm; trackMeter->addClient (meterClient); }
             outMeter.labIn = "L"; outMeter.labOut = "R";
             setSize (spec.width + (wantsMeter() ? meterColumn : 0), spec.height);
             startTimerHz (24);
@@ -3170,7 +3170,7 @@ namespace Skins
         std::vector<GroupBox> groupBoxes;
         juce::Rectangle<int> vizArea;
         // phase Z: every generic face gets numbered L / R level meters (the track's output)
-        juce::Rectangle<int> meterArea; te::LevelMeasurer* trackMeter = nullptr; te::LevelMeasurer::Client meterClient; StudioUi::StudioMeter outMeter;
+        juce::Rectangle<int> meterArea; te::LevelMeasurer* trackMeter = nullptr; te::Plugin::Ptr meterKeeper; te::LevelMeasurer::Client meterClient; StudioUi::StudioMeter outMeter;
         bool wantsMeter() const { return spec.family != Family::midi && ! (spec.vizH > 0 && spec.vizH >= spec.height - 100); }   // MIDI tools have no audio to meter   // the Studio Line faces draw their own
         juce::ComboBox presetBox;
         juce::TextButton bypassBtn { "BYPASS" }, abBtn { "A/B" };

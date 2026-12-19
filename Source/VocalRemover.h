@@ -90,7 +90,7 @@ public:
                 // this video needs the video tools: fetch them now and carry on with the same file when they arrive
                 pendingVideo = dropped; Frame::startInstall(); startTimerHz (10); repaint();
             }
-            else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Vocal Remover", videoErr);
+            else Ui::message (juce::MessageBoxIconType::InfoIcon, "Vocal Remover", videoErr);
             return;
         }
         song = f;
@@ -334,7 +334,7 @@ private:
         if (pendingVideo != juce::File() && ! Frame::installState().running && Frame::installState().finished)
         {
             const auto v = pendingVideo; pendingVideo = juce::File();
-            if (Frame::installState().error.isNotEmpty()) juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Vocal Remover", Frame::installState().error);
+            if (Frame::installState().error.isNotEmpty()) Ui::message (juce::MessageBoxIconType::WarningIcon, "Vocal Remover", Frame::installState().error);
             else start (v);
         }
         if (job != nullptr && job->finished && ! loaded && job->error.isEmpty()) loadResult();
