@@ -152,17 +152,27 @@ te::StepClip* writeDrumStepsAt (te::AudioTrack& t, const Architect::Clip& c, te:
 /** 2.58: a drum hit whose moment falls exactly half way between two samples is rounded up by one kind of clip and down by
     the other, so the same beat built as steps and as notes came out one sample apart on those hits (afrobeats at 100 BPM:
     every swung sixteenth). Such a hit is written a quarter of a sample later, where both kinds agree. */
-void offTheSampleEdge (Architect::Plan& plan, int off, double bpm, bool fromBarOne)
+void offTheSampleEdge (Architect::Plan& plan, int off, double bpm, bool fromBarOne, int repeats = 1)
 {
-    double sr = (double) session.edit->state.getProperty ("sqmSampleRate", 0.0); if (sr <= 0.0) sr = 44100.0;
-    const double perBeat = 60.0 / juce::jmax (1.0, bpm) * sr;
+    // 2.59: at the session's rate and at the other common ones (a session can be bounced or reopened at another), and at
+    // every place a loop's repeats put the hit.
+    std::vector<double> rates { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 };
+    if (const double sr = (double) session.edit->state.getProperty ("sqmSampleRate", 0.0); sr > 0.0) rates.push_back (sr);
+    const double secPerBeat = 60.0 / juce::jmax (1.0, bpm), nudge = 0.13 / (secPerBeat * 192000.0);
+    auto onEdge = [&] (double beat) { for (auto sr : rates) { const double smp = beat * secPerBeat * sr, f = smp - std::floor (smp); if (std::abs (f - 0.5) < 0.01) return true; } return false; };
     for (auto& tr : plan.tracks)
         if (tr.role == "drums")
             for (auto& c : tr.clips)
                 for (auto& n : c.notes)
                 {
-                    const double smp = (((fromBarOne ? 1 : c.startBar) - 1 + off) * 4.0 + n.start) * perBeat, f = smp - std::floor (smp);
-                    if (std::abs (f - 0.5) < 0.01) n.start += 0.25 / perBeat;
+                    const double base = ((fromBarOne ? 1 : c.startBar) - 1 + off) * 4.0;
+                    for (int tries = 0; tries < 12; ++tries)
+                    {
+                        bool edge = false;
+                        for (int r = 0; r < repeats && ! edge; ++r) edge = onEdge (base + r * c.bars * 4.0 + n.start);
+                        if (! edge) break;
+                        n.start += nudge;
+                    }
                 }
 }
 std::function<ToolResult (const juce::var&)> drumStepsAsNotes (std::function<ToolResult (const juce::var&)> fn)
@@ -305,7 +315,7 @@ void registerArchitectTools()
              if (want == "bass" || want == "sub") want = "808";
              if (want == "keys") want = "chords"; if (want == "lead") want = "melody";
              const int off = juce::jmax (1, (int) num (a, "start_bar", 1)) - 1, reps = juce::jlimit (1, 64, (int) num (a, "repeats", 1));
-             offTheSampleEdge (plan, off, session.edit->tempoSequence.getTempos()[0]->getBpm(), true);
+             offTheSampleEdge (plan, off, session.edit->tempoSequence.getTempos()[0]->getBpm(), true, reps);
              juce::StringArray made, have;
              // 2.55: a loop made on its own tracks is a Channel Rack pattern - one clip a bar-length long per part, placed
              // `repeats` times as linked clips (drums as Beat Maker steps where they fit). A loop written onto an existing

@@ -5893,6 +5893,32 @@ index 3712e3e6e85..8e769410d71 100644
      //==============================================================================
      // Channel configuration & audio characteristics
  
+diff --git a/modules/tracktion_engine/plugins/tracktion_PluginList.cpp b/modules/tracktion_engine/plugins/tracktion_PluginList.cpp
+index f8dc351ee35..c945998c826 100644
+--- a/modules/tracktion_engine/plugins/tracktion_PluginList.cpp
++++ b/modules/tracktion_engine/plugins/tracktion_PluginList.cpp
+@@ -252,7 +252,7 @@ Plugin::Ptr PluginList::insertPlugin (const juce::ValueTree& v, int index)
+              || (ownerTrack != nullptr && numPlugins >= limits.maxPluginsOnTrack)
+              || (isMasterList (*this) && numPlugins >= limits.maxNumMasterPlugins))
+         {
+-            jassertfalse;
++            ++refusedInserts;      // Squelchmoth 2.59: whoever asked can find out and say so
+             return {};
+         }
+ 
+diff --git a/modules/tracktion_engine/plugins/tracktion_PluginList.h b/modules/tracktion_engine/plugins/tracktion_PluginList.h
+index 6463cc42b1d..38438d9e8c0 100644
+--- a/modules/tracktion_engine/plugins/tracktion_PluginList.h
++++ b/modules/tracktion_engine/plugins/tracktion_PluginList.h
+@@ -45,6 +45,8 @@ public:
+     void clear();
+     bool needsConstantBufferSize();
+     bool canInsertPlugin();
++    /** Squelchmoth 2.59: how many inserts have been turned away because a list was full. */
++    static inline std::atomic<int> refusedInserts { 0 };
+ 
+     Plugin::Ptr insertPlugin (const juce::ValueTree&, int index);
+     void insertPlugin (const Plugin::Ptr&, int index, SelectionManager* selectionManagerToSelect);
 diff --git a/modules/tracktion_engine/plugins/tracktion_PluginManager.cpp b/modules/tracktion_engine/plugins/tracktion_PluginManager.cpp
 index 8b10702a9e5..c3cb5fac122 100644
 --- a/modules/tracktion_engine/plugins/tracktion_PluginManager.cpp
