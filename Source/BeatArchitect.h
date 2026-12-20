@@ -302,6 +302,24 @@ namespace Architect
             if (fromRef.size() >= 2) { while (fromRef.size() < 4) fromRef.push_back (fromRef[fromRef.size() % 2]); prog = fromRef; }
         }
         std::vector<ChordDeg> bridgeProg = card.progressions[(size_t) rng.range (0, (int) card.progressions.size() - 1)];
+        // 2.62 (from the owner's listening test: "no harmony"): the key is the one the chords are in. A style record marked
+        // minor can hold a progression written in the major (IV - V - iii - vi); the chords were then built in the major while
+        // the melody, the pad and the 808 were written in the minor scale on the same note, a third of the notes a semitone
+        // apart from the chords under them (r&b, pluggnb, boom-bap). The mode is now read from the progression itself.
+        if (rq.minor < 0 && ref == nullptr)
+        {
+            auto fit = [&] (bool asMinor)
+            {
+                int n = 0; const auto sc = scale (asMinor);
+                for (auto d : prog)
+                    for (int tone : { d.semis, d.semis + (d.minor ? 3 : 4), d.semis + 7 })
+                        for (int st : sc) if ((tone % 12) == st) { ++n; break; }
+                return n;
+            };
+            const int asMinor = fit (true), asMajor = fit (false);
+            if (asMajor > asMinor) p.minor = false; else if (asMinor > asMajor) p.minor = true;
+            p.keyName = juce::String (SqRef::noteNames[p.keyRoot]) + (p.minor ? " minor" : " major");
+        }
         std::vector<Chord> chords, bridgeChords;
         for (auto d : prog) chords.push_back (makeChord (p.keyRoot, p.minor, d, card.sevenths, card.ninths));
         for (auto d : bridgeProg) bridgeChords.push_back (makeChord (p.keyRoot, p.minor, d, card.sevenths, card.ninths));

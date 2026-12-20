@@ -5477,6 +5477,72 @@ index 241c5e8eff2..91f2abacadf 100644
  StepClip::Pattern StepClip::getPattern (int index)
  {
      return Pattern (*this, state.getChildWithName (IDs::PATTERNS).getChild (index));
+diff --git a/modules/tracktion_engine/model/edit/tracktion_EditFileOperations.cpp b/modules/tracktion_engine/model/edit/tracktion_EditFileOperations.cpp
+index 5457b19f7f9..adfd80a696e 100644
+--- a/modules/tracktion_engine/model/edit/tracktion_EditFileOperations.cpp
++++ b/modules/tracktion_engine/model/edit/tracktion_EditFileOperations.cpp
+@@ -169,6 +169,50 @@ juce::File EditFileOperations::getEditFile() const
+     return edit.editFileRetriever();
+ }
+ 
++// Squelchmoth 2.62: a session file holds every number exactly. A number was written as text of fifteen digits, which is
++// not always enough to get the same number back: a clip that starts at 13.333333333333334 s came back as 13.3333333333333,
++// and where a note then fell half way between two samples it played one sample earlier or later. A session bounced, saved,
++// reopened and bounced again was not the same file (a trap beat: -58 dBFS apart, its 808 one sample out from bar 9). Each
++// number is now written with the fewest digits that read back as exactly that number (fifteen, sixteen or seventeen).
++static void sqmWriteDoublesExactly (const juce::ValueTree& v, juce::XmlElement& x)
++{
++    for (int i = 0; i < v.getNumProperties(); ++i)
++    {
++        const auto name = v.getPropertyName (i);
++        const auto& val = v[name];
++
++        if (! val.isDouble())
++            continue;
++
++        const double d = static_cast<double> (val);
++
++        if (! std::isfinite (d) || x.getStringAttribute (name).getDoubleValue() == d)
++            continue;                                   // what is there already reads back exactly
++
++        for (int digits = 16; digits <= 17; ++digits)
++        {
++            char buf[48];
++            std::snprintf (buf, sizeof (buf), "%.*g", digits, d);
++
++            if (juce::String (buf).getDoubleValue() == d || digits == 17)
++            {
++                x.setAttribute (name, juce::String (buf));
++                break;
++            }
++        }
++    }
++
++    int i = 0;
++
++    for (auto* c : x.getChildIterator())
++    {
++        if (i < v.getNumChildren())
++            sqmWriteDoublesExactly (v.getChild (i), *c);
++
++        ++i;
++    }
++}
++
+ bool EditFileOperations::writeToFile (const juce::File& file, bool writeQuickBinaryVersion)
+ {
+     CRASH_TRACER
+@@ -196,7 +240,10 @@ bool EditFileOperations::writeToFile (const juce::File& file, bool writeQuickBin
+                 editSnapshot->setState (edit.state, edit.getLength());
+ 
+             if (auto xml = edit.state.createXml())
++            {
++                sqmWriteDoublesExactly (edit.state, *xml);
+                 ok = xml->writeTo (file);
++            }
+ 
+             jassert (ok);
+         }
 diff --git a/modules/tracktion_engine/model/export/tracktion_Renderer.cpp b/modules/tracktion_engine/model/export/tracktion_Renderer.cpp
 index 4b5107212e5..7a75b5379a6 100644
 --- a/modules/tracktion_engine/model/export/tracktion_Renderer.cpp
