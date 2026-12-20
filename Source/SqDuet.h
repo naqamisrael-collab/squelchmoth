@@ -8,6 +8,7 @@
 #include "SqColour.h"
 #include "SqDuetDsp.h"
 #include <deque>
+#include "SqRescue.h"
 
 /** What both small filters share: tempo sync names, the LFO rate, the sidechain plumbing and the meters. */
 struct SqSmallFilterCommon
@@ -182,7 +183,7 @@ public:
     {
         bank.create (*this, paramSpecs());
         auto um = getUndoManager();
-        type.referTo (state, "type", um, SqFissure::lowPass); slope.referTo (state, "slope", um, 24);
+        type.referTo (state, "filterType", um, SqFissure::lowPass); slope.referTo (state, "slope", um, 24);      // (2.61: it was "type", the plug-in's own identity - see SqRescue.h)
         lfoShape.referTo (state, "lfoShape", um, 0); lfoSync.referTo (state, "lfoSync", um, 0); envKey.referTo (state, "envKey", um, false);
         scope.fill (0);
     }
@@ -244,3 +245,24 @@ private:
         p.mix = bank[mix] / 100.0; p.outputDb = bank[output];
     }
 };
+
+// 2.61: a saved plug-in state whose "type" is a bare number is a Speck Filter from 2.60 or earlier (see SqRescue.h). No other
+// plug-in ever wrote a number there.
+namespace SqRescue
+{
+    struct InstallSpeck
+    {
+        InstallSpeck()
+        {
+            hook() = [] (te::PluginCreationInfo info) -> te::Plugin::Ptr
+            {
+                const auto was = info.state["type"].toString();
+                if (was.isEmpty() || ! was.containsOnly ("0123456789.")) return {};
+                info.state.setProperty ("filterType", juce::jlimit (0, SqFissure::numTypes - 1, juce::roundToInt (was.getDoubleValue())), nullptr);
+                info.state.setProperty ("type", SqSpeckFilterPlugin::xmlTypeName, nullptr);
+                return new SqSpeckFilterPlugin (info);
+            };
+        }
+    };
+    static inline InstallSpeck installSpeck;
+}

@@ -121,7 +121,7 @@ namespace SqSynth
             SylphDictionary::load();
             lyrics.referTo (state, "lyrics", getUndoManager(), juce::String());
             poll.owner = this; poll.startTimer (300);
-            polyMode = 2; glideMode = 2; maxPoly = 1; quality = 0; defaultQuality = 0;      // the tract already runs at twice the rate
+            own (polyMode, 2); own (glideMode, 2); own (maxPoly, 1); own (quality, 0); defaultQuality = 0;      // the tract already runs at twice the rate
             parseLyrics();
         }
         ~SqSylphPlugin() override   { poll.stopTimer(); }

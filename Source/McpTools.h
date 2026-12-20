@@ -265,7 +265,7 @@ private:
             auto v = a["slot"];
             if (v.isString() && ! v.toString().containsOnly ("0123456789"))
             {
-                for (auto p : inserts) if (p->getName().equalsIgnoreCase (v.toString()) || Signature::displayName (*p).equalsIgnoreCase (v.toString())) return p;
+                for (auto p : inserts) if (p->getName().equalsIgnoreCase (v.toString()) || Signature::displayName (*p).equalsIgnoreCase (v.toString()) || p->state["sqmAskedAs"].toString().equalsIgnoreCase (v.toString())) return p;
                 for (auto p : inserts) if (p->getName().containsIgnoreCase (v.toString()) || Signature::displayName (*p).containsIgnoreCase (v.toString())) return p;
             }
             else if (auto p = inserts[(int) v - 1])
@@ -273,7 +273,9 @@ private:
         }
         else if (has (a, "plugin"))
         {
-            for (auto p : inserts) if (p->getName().containsIgnoreCase (str (a, "plugin")) || Signature::displayName (*p).containsIgnoreCase (str (a, "plugin"))) return p;
+            // 2.61: the name it was asked for by (insert_plugin "AW Air") still finds it after the session is reopened, when the
+            // plug-in answers to its display name only ("Antenna Air")
+            for (auto p : inserts) if (p->getName().containsIgnoreCase (str (a, "plugin")) || Signature::displayName (*p).containsIgnoreCase (str (a, "plugin")) || p->state["sqmAskedAs"].toString().equalsIgnoreCase (str (a, "plugin"))) return p;
         }
 
         err = "No insert matches. Inserts on this track: " + describeInserts (inserts);
@@ -1261,6 +1263,7 @@ private:
 
                  if (p->isSynth() && t != nullptr) index = 0;   // instruments go first
                  list->insertPlugin (p, index, nullptr);
+                 if (list->contains (p.get()) && has (a, "plugin")) p->state.setProperty ("sqmAskedAs", str (a, "plugin"), nullptr);
                  if (! list->contains (p.get()))                 // 2.49: the engine refused it (the list is full) - say so, not "inserted in slot 0"
                      return ToolResult::error ("'" + Signature::displayName (*p) + "' was not inserted: " + (t != nullptr ? "that track" : "the master") + " already holds "
                                                + juce::String (Session::getInserts (*list, t).size()) + " inserts, which is as many as it takes. Remove one first (remove_plugin).");

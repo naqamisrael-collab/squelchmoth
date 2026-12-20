@@ -5750,7 +5750,7 @@ index 6859f6d83ea..5804b811391 100644
      double currentLevel = 0.0;
      float lastSamp = 0.0f;
 diff --git a/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.cpp b/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.cpp
-index 5285ed68172..9a103e4c378 100644
+index 5285ed68172..06258eb84ce 100644
 --- a/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.cpp
 +++ b/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.cpp
 @@ -735,6 +735,18 @@ private:
@@ -5772,7 +5772,18 @@ index 5285ed68172..9a103e4c378 100644
      FourOscPlugin& synth;
  
      juce::AudioBuffer<float> renderBuffer {2, 512};
-@@ -1436,6 +1448,17 @@ void FourOscPlugin::initialise (const PluginInitialisationInfo& info)
+@@ -1288,6 +1300,10 @@ void FourOscPlugin::valueTreePropertyChanged (juce::ValueTree& v, const juce::Id
+             || i == IDs::voices)
+         {
+             juce::ScopedLock sl (voicesLock);
++            // Squelchmoth 2.61: this listener can run before the cached values have caught up with the property that just
++            // changed, so the old mode was read: a preset that switches the synth to mono or legato left it with all its
++            // voices until the session was reopened.
++            voiceModeValue.forceUpdateOfCachedValue(); voicesValue.forceUpdateOfCachedValue();
+             if (voiceModeValue == 2)
+             {
+                 reduceNumVoices (voicesValue.get());
+@@ -1436,6 +1452,17 @@ void FourOscPlugin::initialise (const PluginInitialisationInfo& info)
  
      for (auto& itr : smoothers)
          itr.second.reset (info.sampleRate, 0.01f);

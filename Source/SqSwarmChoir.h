@@ -137,7 +137,7 @@ namespace SqSynth
             lyrics.referTo (state, "lyrics", getUndoManager(), juce::String());
             for (int i = 0; i < (int) voices.size(); ++i) voices[(size_t) i].slot = i;
             poll.owner = this; poll.startTimer (300);
-            polyMode = 0; glideMode = 0; maxPoly = 16; quality = 0; defaultQuality = 0;
+            own (polyMode, 0); own (glideMode, 0); own (maxPoly, 16); own (quality, 0); defaultQuality = 0;
             parseLyrics();
         }
         ~SqSwarmChoirPlugin() override   { poll.stopTimer(); }

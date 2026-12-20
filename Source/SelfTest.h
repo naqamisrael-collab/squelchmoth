@@ -440,6 +440,10 @@ inline int runSelfTest()
                 // main component, named before it runs so a crash or a hang says which one.
                 if (st.hasProperty ("menu_sweep"))
                 {
+                    // (2.61) "tools_before": [{"tool":..,"args":..}]: run before the menu is read and again before every command, so a
+                    // command that needs one clip selected finds one
+                    auto prepare = [&] { if (auto* tb = st["tools_before"].getArray()) for (auto& tv : *tb) { tools.call (tv["tool"].toString(), tv["args"]); pump (20); } };
+                    prepare(); pump (150);
                     const auto tree = juce::JSON::parse (call ("menu_list", "{}", false)); int ran = 0, errors = 0, skipped = 0, disabled = 0;
                     juce::StringArray skip; if (auto* a = st["skip"].getArray()) for (auto& v : *a) skip.add (v.toString());
                     const auto only = st["only"].toString();
@@ -451,6 +455,7 @@ inline int runSelfTest()
                         bool no = false; for (auto& k : skip) no = no || path.containsIgnoreCase (k);
                         if (no) { ++skipped; continue; }
                         std::printf ("[sweep] run %s\n", path.toRawUTF8()); std::fflush (stdout);
+                        prepare();
                         if (auto* pre = st["before"].getArray())      // e.g. select everything again, so the command has something to work on
                             for (auto& pv : *pre) { juce::var b (new juce::DynamicObject()); b.getDynamicObject()->setProperty ("path", pv.toString()); tools.call ("menu_command", b); pump (30); juce::ModalComponentManager::getInstance()->cancelAllModalComponents(); }
                         juce::var a (new juce::DynamicObject()); a.getDynamicObject()->setProperty ("path", path);
@@ -3690,6 +3695,55 @@ inline int runSelfTest()
                            "full track: spindle_delay add on a track that holds " + juce::String (sizeBefore) + " plug-ins says the plug-in was not inserted (it used to answer as if it had been)");
                     const auto fine = call ("spindle_delay", R"({"action":"add","track":2})");
                     check (! fine.contains ("NOT ALL OF IT WAS DONE"), "full track: the same call on a track with room says nothing of the kind");
+                }
+                // 2.61: what a session sounds like after it is saved and opened again. Found by bouncing all 354 plug-ins before
+                // saving and after reopening: (1) Speck Filter kept its filter type in the property that says which plug-in a
+                // saved state is, so any preset or type change made it vanish on reopen; (2) Thump and Thump Live came back with
+                // two voices after a preset had left them with eight; (3) Mothsynth ignored a preset's mono / legato setting
+                // until reopened; (4) a plug-in asked for by its catalogue name could not be found by that name after reopening.
+                {
+                    auto tmp = [] (const juce::String& n) { auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (n); f.deleteFile(); return f; };
+                    auto q = [] (const juce::File& f) { return f.getFullPathName().replace ("\\", "/"); };
+                    call ("new_session", R"({"name":"Speck stays"})");
+                    call ("insert_plugin", R"({"track":1,"plugin":"Speck Filter"})");
+                    call ("plugin_presets", R"({"track":1,"slot":1,"action":"load","name":"Envelope | Auto-Wah"})");
+                    call ("speck_filter", R"({"action":"set","track":1,"type":"high-pass","slope":48})");
+                    call ("insert_plugin", R"({"track":2,"plugin":"AW Air"})");
+                    call ("save_session", "{}");
+                    const auto speckFile = session->getFile();
+                    call ("new_session", R"({"name":"Somewhere else"})");
+                    call ("open_session", "{\"path\":\"" + q (speckFile) + "\"}");
+                    const auto sp = call ("speck_filter", R"({"action":"get","track":1})");
+                    check (sp.contains ("\"type\": \"High-Pass\"") && sp.contains ("\"slope_db_oct\": 48") && sp.contains ("\"resonance_pct\": 65"),
+                           "reopen: a Speck Filter with a preset and its type changed is still there after the session is saved and opened again, High-Pass at 48 dB/oct with the preset's resonance");
+                    check (! call ("get_plugin_parameters", R"({"track":2,"plugin":"AW Air"})").contains ("No insert matches"), "reopen: a plug-in inserted as 'AW Air' is still found by that name after reopening");
+                    // a file as 2.60 wrote it: the number in "type", no "filterType"
+                    auto text = speckFile.loadFileAsString(); const int at = text.indexOf ("type=\"sqmSpeckFilter\"");
+                    auto old = text.replace ("type=\"sqmSpeckFilter\"", "type=\"3\"");
+                    if (const int ft = old.indexOf (" filterType=\""); ft >= 0) old = old.substring (0, ft) + old.substring (old.indexOf (ft + 13, juce::String ("\"")) + 1);
+                    const auto oldFile = speckFile.getSiblingFile ("Speck as 2.60 saved it.squelch"); oldFile.replaceWithText (old);
+                    call ("open_session", "{\"path\":\"" + q (oldFile) + "\"}");
+                    const auto sp2 = call ("speck_filter", R"({"action":"get","track":1})");
+                    check (at > 0 && ! old.contains ("filterType") && sp2.contains ("\"plugin\": \"Speck Filter\"") && sp2.contains (juce::String ("\"type\": \"") + SqFissure::typeName (3) + "\""),
+                           "reopen: a session saved by 2.60, where the Speck Filter's state says type 3, opens with the Speck Filter back and its filter set to " + juce::String (SqFissure::typeName (3)));
+                    struct Ins { const char* name; int preset; };
+                    for (auto in : { Ins { "Thump", 3 }, Ins { "Thump Live", 3 }, Ins { "Mothsynth", 6 } })
+                    {
+                        call ("new_session", "{\"name\":\"Reopen " + juce::String (in.name) + "\"}");
+                        call ("add_track", "{\"kind\":\"instrument\",\"name\":\"Ins\",\"instrument\":\"" + juce::String (in.name) + "\"}");
+                        juce::String ns; int k = 0; for (int pch : { 48, 60, 64, 67, 36, 60, 72, 55 }) { ns << (k ? "," : "") << "{\"pitch\":" << pch << ",\"start_beat\":" << k << ",\"length_beats\":2.5,\"velocity\":100}"; ++k; }
+                        call ("create_midi_clip", "{\"track\":\"Ins\",\"length_bars\":2,\"notes\":[" + ns + "]}");
+                        call ("plugin_presets", "{\"track\":\"Ins\",\"slot\":\"" + juce::String (in.name) + "\",\"action\":\"load\",\"index\":" + juce::String (in.preset) + "}");
+                        juce::File w[2]; w[0] = tmp ("sqm_reopen_a.wav"); w[1] = tmp ("sqm_reopen_b.wav");
+                        call ("bounce", R"({"path":")" + q (w[0]) + R"(","tracks":["Ins"],"start_bar":1,"end_bar":4,"bit_depth":32,"dither":false})");
+                        call ("save_session", "{}"); const auto f = session->getFile();
+                        call ("new_session", R"({"name":"Somewhere else again"})");
+                        call ("open_session", "{\"path\":\"" + q (f) + "\"}");
+                        call ("bounce", R"({"path":")" + q (w[1]) + R"(","tracks":["Ins"],"start_bar":1,"end_bar":4,"bit_depth":32,"dither":false})");
+                        const auto d = compareAudioFiles (w[0], w[1]);
+                        check (d.length > 10000 && d.mixDb > -60.0 && d.differing == 0, juce::String ("reopen: ") + in.name + " with a preset and overlapping notes bounces the same before saving and after reopening (" + juce::String (d.diffDb, 1) + " dBFS apart)");
+                        for (auto& x : w) x.deleteFile();
+                    }
                 }
                 // 2.52: chance steps. A step at 50% was decided by the system's random generator each time the pattern was
                 // prepared, so a pattern with chance steps never bounced the same twice (-35 dBFS between two bounces). It is
