@@ -30,6 +30,7 @@ namespace Architect
         double melodyDensity;                                       // notes per beat in the hook motif
         std::vector<SectionSpec> form;
         double lufs;
+        bool burstHats = false;                                     // 2.63: eighth-note hats with short bursts inside the bar (trap) instead of a constant grid
     };
 
     inline const std::vector<StyleCard>& cards()
@@ -50,10 +51,10 @@ namespace Architect
                                               clubForm { { "Intro", 16 }, { "Verse", 16 }, { "Hook", 16 }, { "Bridge", 8 }, { "Hook", 16 }, { "Outro", 16 } };
         static const std::vector<StyleCard> c = {
             { "Modern Trap", "trap atlanta 808 dark hard", 130, 160, true, 0.5, "Neon Trap",
-              { "x.....x...x.....", "x..x..x...x..x..", "x.....x..x....x.", "x...x.....x..x.." }, "........x.......", true, ".......g........",
-              16, false, 0.6, "..............x.", "....x.......x...", true, true, 0.35, 0.25,
+              { "x.....x...x.....", "x..x..x...x..x..", "x.....x..x....x.", "x...x.....x..x.." }, "........x.......", true, "................",
+              8, false, 0.6, "..............x.", "................", true, true, 0.35, 0.25,
               true, { i_VI_III_VII, i_iv_VI_v, i_VII_VI_VII, i_i_VI_VII }, false, false, 0,
-              "Dark Bell", "Dark Drone", "Trap Flute", "Plucked Guitar", 1.0, rapForm, -8.0 },
+              "Dark Bell", "Dark Drone", "Trap Flute", "Plucked Guitar", 1.0, rapForm, -8.0, true },
             { "Melodic Trap", "melodic emotional guitar sad pain", 130, 150, true, 0.5, "Chrome Trap",
               { "x.....x...x.....", "x......x..x.....", "x.....x......x.." }, "........x.......", true, "................",
               16, false, 0.4, "......x.........", "................", true, true, 0.45, 0.15,
@@ -424,6 +425,29 @@ namespace Architect
                     {
                         static const int pat[] = { 0, 3, 6, 8, 11, 14 };
                         for (int i : pat) if (! (rollHere && i >= rollBeat * 4)) dc.notes.push_back ({ nHat, b0 + i * 0.25, 0.2, clampVel ((i % 8 == 0 ? 104 : 84) + rng.range (-6, 6)) });
+                    }
+                    else if (card.burstHats && ref == nullptr)
+                    {
+                        // 2.63 trap hats. The owner on the old ones (constant sixteenths, swung, ghosts and a bell on
+                        // top): "this pattern absolutely sucks". Straight eighths carry the bar; inside it one or two
+                        // eighths open into a burst - two sixteenths, three triplet sixteenths or four thirty-seconds -
+                        // rising or falling. The burst places repeat every two bars so the ear learns them.
+                        juce::Random hr ((juce::int64) p.seed * 7919 + (b % 2) * 131 + (hook ? 17 : verse ? 29 : 43));
+                        int burstAt[2] = { -1, -1 }, burstKind[2] = { 0, 0 };
+                        const int bursts = ! fullDrums ? 0 : (hr.nextFloat() < rollProb ? 2 : 1);
+                        static const int places[] = { 3, 5, 6, 7, 2 };          // which eighth of the bar opens up
+                        for (int q = 0; q < bursts; ++q) { burstAt[q] = places[hr.nextInt (5)]; burstKind[q] = hr.nextInt (3); }
+                        if (burstAt[1] == burstAt[0]) burstAt[1] = -1;
+                        for (int e = 0; e < 8; ++e)
+                        {
+                            if (rollHere && e >= rollBeat * 2) continue;
+                            const double t = b0 + e * 0.5;
+                            int kind = -1; for (int q = 0; q < 2; ++q) if (burstAt[q] == e) kind = burstKind[q];
+                            const int base = e % 2 == 0 ? 102 : 86;
+                            if (kind < 0) { dc.notes.push_back ({ nHat, t, 0.2, clampVel (base + rng.range (-4, 4)) }); continue; }
+                            const int n = kind == 0 ? 2 : kind == 1 ? 3 : 4; const bool up = hr.nextBool();
+                            for (int k = 0; k < n; ++k) dc.notes.push_back ({ nHat, t + k * (0.5 / n), 0.1, clampVel ((up ? 70 + k * (30 / n) : 104 - k * (30 / n)) + rng.range (-3, 3)) });
+                        }
                     }
                     else
                         for (int i = 0; i < 16; i += hatRate == 16 ? 1 : 2)

@@ -224,8 +224,8 @@ namespace Atlas
                 // to the 808, 16th hats with triplet rolls at phrase ends.
                 auto r = basedOn ("trap-mainstream", "trap", "2020s",
                                   "mainstream trap radio hard banger club rap", "Modern Trap", "P12 s2 mainstream trap");
-                r.card.bpmLo = 130; r.card.bpmHi = 150; r.card.halfTime = true; r.card.swing = 0.53;
-                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.5;
+                r.card.bpmLo = 130; r.card.bpmHi = 150; r.card.halfTime = true; r.card.swing = 0.5;      // 2.63: straight, see burstHats
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.5;
                 r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.35; r.card.octaveProb = 0.2;
                 r.card.minorKey = true; r.card.sevenths = false; r.card.chordRhythm = 1;
                 r.card.lufs = -7.0;

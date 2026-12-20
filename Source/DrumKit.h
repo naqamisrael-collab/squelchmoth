@@ -12,6 +12,7 @@
 
 #include "Session.h"
 #include "KitInfo.h"
+#include "BinaryData.h"
 
 namespace DrumKit
 {
@@ -93,6 +94,7 @@ namespace DrumKit
         Perc perc = Perc::cowbell;
         double subBase = 48, subDecay = 0.75, subGlide = 0.9; float subDrive = 1.2f, subClip = 1.3f;
         float room = 0.0f;   // small-room reverb send (Rock Room, Boom Bap)
+        bool designed = false;   // 2.63: kick, hats and crash from the second engine (designedHit) instead of the first
     };
 
     inline Style styleFor (int kit)
@@ -125,6 +127,7 @@ namespace DrumKit
         switch (kit)
         {
             case 5: // Neon Trap
+                s.designed = true;
                 s.kickExtraClip = true; s.kickBase = 48; s.kickDecay = 0.5; s.kickDrive = 3.8f; s.clickAmt = 0.7f;
                 s.snareTone = 232; s.snareBp = 3800; s.wireDecay = 0.12; s.wireGain = 1.1f; s.snareDrive = 2.0f; s.rimFreq = 1850;
                 s.clapBp = 1600; s.clapTail = 0.13; s.hatRatio = 1.22; s.hatClosedDecay = 0.022; s.hatNoise = 0.3f; s.hatBp = 9000; s.hatHp = 7200;
@@ -343,11 +346,108 @@ namespace DrumKit
         return kitIndexFor (kitPart);
     }
 
+
+    //==========================================================================
+    // 2.63 the second engine. The owner's ears, on the first: "the kicks, hats and crash are very shitty". Measured, the
+    // kick was a 48 Hz thud that rang for most of a second with its click swallowed by the clipper (2-6 kHz 40 dB
+    // down), the hats were six naive square waves aliasing into fizz with nothing under 2 kHz, and the crash was a
+    // burst of filtered noise. Here: a short kick whose click is added AFTER the saturation, hats made at four times
+    // the sample rate through the two band-passes of the classic circuit, and a crash that is a recording of a cymbal
+    // (public domain, CC0 - see THIRD-PARTY-NOTICES).
+    inline std::vector<float> finishHit (std::vector<float> out)
+    {
+        const int n = (int) out.size(); if (n == 0) return out;
+        float dc = 0; for (auto v : out) dc += v; dc /= (float) n;
+        float peak = 0.0001f;
+        for (auto& v : out) { v -= dc; peak = juce::jmax (peak, std::abs (v)); }
+        const float g = juce::Decibels::decibelsToGain (-1.0f) / peak;
+        for (auto& v : out) v *= g;
+        for (int i = juce::jmax (0, n - 3000); i < n; ++i) out[(size_t) i] *= (float) (n - i) / 3000.0f;
+        return out;
+    }
+
+    inline std::vector<float> embeddedHit (const char* data, int bytes, double sr, double seconds)
+    {
+        std::vector<float> out;
+        juce::WavAudioFormat wav;
+        if (auto reader = std::unique_ptr<juce::AudioFormatReader> (wav.createReaderFor (new juce::MemoryInputStream (data, (size_t) bytes, false), true)))
+        {
+            juce::AudioBuffer<float> b (1, (int) reader->lengthInSamples);
+            reader->read (&b, 0, b.getNumSamples(), 0, true, false);
+            const double ratio = reader->sampleRate / sr;
+            const int n = juce::jmin ((int) (seconds * sr), (int) (b.getNumSamples() / ratio) - 1);
+            out.resize ((size_t) juce::jmax (0, n));
+            const float* x = b.getReadPointer (0);
+            for (int i = 0; i < n; ++i) { const double p = i * ratio; const int k = (int) p; const float fr = (float) (p - k); out[(size_t) i] = x[k] * (1.0f - fr) + x[k + 1] * fr; }
+        }
+        return out;
+    }
+
+    inline std::vector<float> designedHit (const Style& st, int index, double sr, juce::Random& r)
+    {
+        const double twoPi = juce::MathConstants<double>::twoPi;
+        if (index == 0)   // KICK: a fast pitch drop into a short body, saturated; then the click on top, unsaturated
+        {
+            const int n = (int) (sr * 0.7);
+            std::vector<float> out ((size_t) n);
+            const double dec = juce::jlimit (0.05, 0.22, 0.085 * st.kickDecay / 0.5), base = st.kickBase * 1.12;
+            const float click = juce::jlimit (0.2f, 2.0f, st.clickAmt / 0.7f), drive = juce::jlimit (1.4f, 4.0f, st.kickDrive * 0.63f);
+            Biquad cbp, hp; cbp.bandpass (sr, 3600.0, 0.7); hp.highpass (sr, 28.0, 0.7);
+            double ph = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / sr;
+                const double f = base + 190.0 * std::exp (-t / 0.011) + 45.0 * std::exp (-t / 0.055);
+                const float a = (float) ((t < 0.0004 ? t / 0.0004 : 1.0) * std::exp (-juce::jmax (0.0, t - 0.035) / dec));
+                const float body = softclip (sine (ph, f, sr) * a, drive);
+                const float tick = cbp.process (noise (r)) * 1.6f * (float) std::exp (-t / 0.008) + (float) (std::sin (twoPi * 2100.0 * t) * std::exp (-t / 0.0012)) * 0.5f;
+                out[(size_t) i] = hp.process (body * 0.85f + tick * 0.4f * click);   // 8 ms of beater noise: 2-6 kHz lands about 41 dB under the body, where recorded kicks sit
+            }
+            return finishHit (std::move (out));
+        }
+        if (index == 4 || index == 5)   // HATS: six square waves at four times the rate, two band-passes, high-pass
+        {
+            const bool open = index == 5;
+            const int n = (int) (sr * (open ? juce::jmax (1.0, st.hatOpenDecay * 3.2) : 0.35)), os = 4;
+            std::vector<float> out ((size_t) n);
+            const double osr = sr * os, ratio = juce::jlimit (0.8, 1.25, st.hatRatio / 1.22);
+            Biquad bpA, bpB, hpf, lp1, lp2, air;
+            bpA.bandpass (osr, 3440.0 * ratio, 2.0); bpB.bandpass (osr, 7100.0 * ratio, 2.2); hpf.highpass (osr, open ? 4800.0 : 5600.0, 0.7);
+            lp1.lowpass (osr, 17500.0, 0.6); lp2.lowpass (osr, 17500.0, 0.6); air.highpass (sr, 9000.0, 0.7);
+            static const double freqs[6] = { 205.3, 304.4, 369.6, 522.7, 540.0, 800.0 };
+            double ph[6] = { 0.11, 0.37, 0.59, 0.23, 0.71, 0.05 };
+            const double dClosed = juce::jlimit (0.012, 0.05, st.hatClosedDecay), dOpen = juce::jlimit (0.12, 0.8, st.hatOpenDecay);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = i / sr;
+                float acc = 0;
+                for (int k = 0; k < os; ++k)
+                {
+                    float sq = 0; for (int q = 0; q < 6; ++q) sq += square (ph[q], freqs[q] * ratio, osr);
+                    sq /= 6.0f;
+                    acc += lp2.process (lp1.process (hpf.process (bpA.process (sq) * 0.7f + bpB.process (sq))));
+                }
+                const float m = acc / (float) os;
+                const float e = open ? (float) std::exp (-t / dOpen) : (float) (std::exp (-t / dClosed) + 0.06 * std::exp (-t / 0.07));
+                const float att = (float) juce::jmin (1.0, t / 0.0006);
+                out[(size_t) i] = softclip ((m * 3.0f + air.process (noise (r)) * 0.1f) * e * att, 1.1f);
+            }
+            return finishHit (std::move (out));
+        }
+        if (index == 9)   // CRASH: a recorded cymbal
+            return finishHit (embeddedHit (BinaryData::hit_crash_a_wav, BinaryData::hit_crash_a_wavSize, sr, juce::jlimit (1.0, 1.6, st.crashDecay * 1.4)));
+        return {};
+    }
+
+    /** Sounds of a kit that changed since the kit was first written to disk: the kit folder keeps the revision it holds. */
+    inline int kitRevision (int kit) { return styleFor (kit).designed ? 2 : 1; }
+
     inline std::vector<float> synthesise (int kit, int index, double sr, int character = 0)
     {
         juce::Random r (1234 + index * 31 + kit * 977);
         Style st = styleFor (kit);
         applyCharacter (st, character);
+        if (st.designed) { auto hit = designedHit (st, index, sr, r); if (! hit.empty()) return hit; }
         double length = 1.6;
         const bool legacy = kit < 5 && character == 0;
         if (index == 11) length = legacy ? 2.6 : juce::jmax (2.6, st.subDecay * 3.2);                  // sub 808 rings out
@@ -566,6 +666,14 @@ namespace DrumKit
         dir.createDirectory();
         juce::Array<juce::File> files;
         const double sr = 44100.0;
+
+        // 2.63: a kit folder written by an older version holds the old sounds - write the changed ones again
+        const auto revFile = dir.getChildFile ("revision.txt");
+        if (kitRevision (kit) > juce::jmax (1, revFile.loadFileAsString().getIntValue()))
+        {
+            for (auto& old : dir.findChildFiles (juce::File::findFiles, false, "*.wav")) old.deleteFile();
+            revFile.replaceWithText (juce::String (kitRevision (kit)));
+        }
 
         for (int i = 0; i < numSounds; ++i)
         {

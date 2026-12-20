@@ -6,7 +6,7 @@ set (TARGET_NAME Squelchmoth)
 # Runs on macOS Big Sur (11.0) and newer, Intel and Apple Silicon.
 set (CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project (${TARGET_NAME} VERSION 2.62.0 LANGUAGES C CXX)
+project (${TARGET_NAME} VERSION 2.63.0 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 20)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,7 +21,7 @@ juce_add_gui_app (${TARGET_NAME}
     COMPANY_NAME "Rich Noise Audio"
     COMPANY_COPYRIGHT "Copyright (c) 2026 Rich Noise Audio. All rights reserved."
     BUNDLE_ID "com.richnoiseaudio.squelchmoth"
-    VERSION 2.62.0
+    VERSION 2.63.0
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon_1024.png"
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Squelchmoth needs the microphone/audio input to record."
@@ -34,6 +34,7 @@ juce_generate_juce_header (${TARGET_NAME})
 
 juce_add_binary_data (${TARGET_NAME}BinaryData SOURCES
     Resources/logo.svg
+    Resources/hits/hit_crash_a.wav
     Resources/welcome_banner.jpg
     Resources/fonts/ScoreFont.otf
     Resources/licence/keys3.bin

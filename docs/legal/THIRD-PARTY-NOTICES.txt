@@ -21,6 +21,8 @@ INCLUDED WITH TRACKTION ENGINE
 - choc (c) Julian Storer - ISC licence. crill (c) Timur Doumler - Boost Software Licence 1.0.
 - magic_enum (c) Daniil Goncharov - MIT. rpmalloc (c) Mattias Jansson - public domain / MIT.
 - rigtorp SPSCQueue / MPMCQueue (c) Erik Rigtorp - MIT. tl::expected (c) Sy Brand - CC0.
+- Drum recording: the crash cymbal of the Neon Trap kit is a recording placed in the public domain by its
+  author under Creative Commons Zero (CC0 1.0), from freesound.org (sound 100056).
 
 OTHER COMPONENTS
 - cpp-httplib (c) Yuji Hirose - MIT licence (the local server Claude connects to).
