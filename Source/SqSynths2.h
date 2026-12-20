@@ -670,7 +670,7 @@ namespace SqSynth
             specs.insert (specs.end(), rest.begin(), rest.end());
             jassert ((int) specs.size() == numParams);
             bank.create (*this, specs);
-            polyMode = 2; glideMode = 2; maxPoly = 1;
+            own (polyMode, 2); own (glideMode, 2); own (maxPoly, 1);
         }
         ~SqLarvaBassPlugin() override {}
         void resetProps (juce::UndoManager* um) override   { SynthPluginBase::resetProps (um); polyMode.setValue (2, um); glideMode.setValue (2, um); maxPoly.setValue (1, um); }
@@ -829,7 +829,7 @@ namespace SqSynth
                 { "ampDrive", "Amp Drive", 0, 1, 0.3f, 1, "", 2 }, { "ampTone", "Amp Tone", 500, 12000, 3500, 0.4f, " Hz", 0 }, { "slap", "Slap", 0, 1, 0, 1, "", 2 }, { "mute", "Palm Mute", 0, 1, 0, 1, "", 2 },
                 { "fretNoiseAmt", "Fret Noise", 0, 1, 0.3f, 1, "", 2 }, { "roundRobin", "Round Robin", 0, 1, 0.5f, 1, "", 2 }, { "velSens", "Velocity", 0, 1, 0.7f, 1, "", 2 }, { "glide", "Slide", 0, 1, 0.06f, 0.5f, " s", 3 },
                 { "fxChorus", "Chorus", 0, 1, 0, 1, "", 2 }, { "level", "Level", -24, 6, -4, 1, " dB", 1 } });
-            polyMode = 0; maxPoly = 4; glideMode = 2;
+            own (polyMode, 0); own (maxPoly, 4); own (glideMode, 2);
         }
         ~SqThornBassPlugin() override {}
         void resetProps (juce::UndoManager* um) override   { SynthPluginBase::resetProps (um); maxPoly.setValue (4, um); glideMode.setValue (2, um); }

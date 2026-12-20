@@ -405,7 +405,7 @@ namespace SqSynth
             zones = state.getOrCreateChildWithName ("ZONES", nullptr);
             bankName.referTo (state, "bankName", getUndoManager(), juce::String());
             state.addListener (&zoneListener);
-            quality = 0; defaultQuality = 0;   // samples are already band-limited: Eco plays them 1:1
+            own (quality, 0); defaultQuality = 0;   // samples are already band-limited: Eco plays them 1:1
             reloadAll();
         }
         ~SqChrysalis2Plugin() override   { state.removeListener (&zoneListener); }
@@ -701,7 +701,7 @@ namespace SqSynth
                 { "aReverseAll", "Deck A Reverse", 0, 1, 0, 1, "", 0 }, { "bReverseAll", "Deck B Reverse", 0, 1, 0, 1, "", 0 } });
             for (int d = 0; d < 2; ++d) decks[d] = state.getOrCreateChildWithName (d == 0 ? "DECK_A" : "DECK_B", nullptr);
             state.addListener (&deckListener);
-            quality = 0; defaultQuality = 0;   // slices play 1:1 in Eco (no resampling through the HD decimator)
+            own (quality, 0); defaultQuality = 0;   // slices play 1:1 in Eco (no resampling through the HD decimator)
             reloadAll();
         }
         ~SqMandiblePlugin() override   { state.removeListener (&deckListener); }

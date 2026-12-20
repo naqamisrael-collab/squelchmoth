@@ -8,6 +8,7 @@
 #include "PluginSkins.h"
 #include "CrashGuard.h"
 #include "SqOwnedWindow.h"
+#include "SqRescue.h"
 
 //==============================================================================
 /** Generic editor for plugins without their own GUI (the built-ins): one slider per parameter. */
@@ -291,6 +292,7 @@ public:
 class SquelchmothEngineBehaviour : public te::EngineBehaviour
 {
 public:
+    te::Plugin::Ptr createCustomPlugin (te::PluginCreationInfo info) override   { return SqRescue::hook() ? SqRescue::hook() (info) : te::Plugin::Ptr(); }      // 2.61, see SqRescue.h
    #if JUCE_MAC || JUCE_WINDOWS
     bool canScanPluginsOutOfProcess() override                       { return true; }
    #endif

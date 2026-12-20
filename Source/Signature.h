@@ -325,6 +325,7 @@ namespace Signature
         for (auto& pr : preset.props)
         {
             juce::Identifier id (pr.id);
+            if (id == te::IDs::type) id = "filterType";      // 2.61: "type" is what the plug-in IS; a preset may never write it (Speck Filter's presets did - see SqRescue.h)
             if (auto* sw = dynamic_cast<SqSynth::SqSwarmChoirPlugin*> (&p); sw != nullptr && id == juce::Identifier ("wordSet"))
             { sw->setLyrics (SqSynth::SqSylphPlugin::wordSets()[juce::jlimit (0, SqSynth::SqSylphPlugin::wordSets().size() - 1, (int) std::round (pr.value))]); continue; }
             if (auto* sy = dynamic_cast<SqSynth::SqSylphPlugin*> (&p); sy != nullptr && id == juce::Identifier ("wordSet"))

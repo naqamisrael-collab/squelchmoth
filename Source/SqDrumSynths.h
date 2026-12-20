@@ -478,8 +478,9 @@ namespace SqSynth
             specs.push_back ({ "level", "Level", -24, 6, -3, 1, " dB", 1 });
             jassert ((int) specs.size() == numParams);
             bank.create (*this, specs);
-            maxPoly = 2;
+            own (maxPoly, 2);
         }
+        void resetProps (juce::UndoManager* um) override   { SynthPluginBase<KickLiveVoice, 4>::resetProps (um); maxPoly.setValue (2, um); }      // 2.61: see Thump
         ~SqThumpLivePlugin() override {}
         bool patternOn() const   { return bank[patOn] > 0.5f; }
         int currentStep() const  { return patStepNow; }

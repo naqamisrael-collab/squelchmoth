@@ -83,7 +83,7 @@ namespace SqSynth
             specs.insert (specs.end(), rest.begin(), rest.end());
             jassert ((int) specs.size() == numParams);
             bank.create (*this, specs);
-            polyMode = 0; glideMode = 0; maxPoly = 12; quality = 0; defaultQuality = 0;
+            own (polyMode, 0); own (glideMode, 0); own (maxPoly, 12); own (quality, 0); defaultQuality = 0;
         }
         ~SqMimicPlugin() override {}
         void resetProps (juce::UndoManager* um) override   { SynthPluginBase::resetProps (um); quality.setValue (0, um); maxPoly.setValue (12, um); }

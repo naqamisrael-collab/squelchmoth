@@ -470,8 +470,11 @@ namespace SqSynth
                 { "decay", "Decay", 0.05f, 3, 0.6f, 0.4f, " s", 2 }, { "click", "Click", 0, 1, 0.3f, 1, "", 2 }, { "clickTone", "Click Tone", 500, 12000, 3000, 0.4f, " Hz", 0 },
                 { "body", "Body Harm", 0, 1, 0.3f, 1, "", 2 }, { "bodyRatio", "Body Ratio", 1, 4, 1.5f, 1, "", 2 }, { "bodyDecay", "Body Decay", 0.005f, 1, 0.1f, 0.4f, " s", 3 }, { "sub", "Sub Layer", 0, 1, 0.3f, 1, "", 2 },
                 { "drive", "Drive", 0, 1, 0.2f, 1, "", 2 }, { "driveType", "Drive Type", 0, 3, 0, 1, "", 0 }, { "tone", "Tone", 500, 20000, 8000, 0.3f, " Hz", 0 }, { "wave", "Wave", 0, 2, 0, 1, "", 0 }, { "velSens", "Velocity", 0, 1, 0.5f, 1, "", 2 }, { "level", "Level", -24, 6, -3, 1, " dB", 1 } });
-            polyMode = 0; maxPoly = 2;
+            own (polyMode, 0); own (maxPoly, 2);
         }
+        // 2.61: a preset keeps Thump at its own two voices (one kick cuts the one before the last), as the other instruments
+        // with settings of their own already did. Without this a preset left it at eight, until the session was reopened.
+        void resetProps (juce::UndoManager* um) override   { SynthPluginBase<KickVoice, 8>::resetProps (um); polyMode.setValue (0, um); maxPoly.setValue (2, um); }
         ~SqThumpPlugin() override {}
         void updateChunk (const ModValues&) override
         {

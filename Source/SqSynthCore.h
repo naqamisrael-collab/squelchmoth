@@ -448,6 +448,12 @@ namespace SqSynth
         juce::StringArray modDestinations() const override               { return { "pitch", "cutoff", "resonance", "pw", "amp", "pan", "fm" }; }
         SqDsp::ParamBank& synthBank() override                           { return bank; }
 
+        /** 2.61: an instrument's own starting value for one of the shared settings (Thump: two voices; Sylph: legato). It is
+            given only where the saved state has none. These used to be plain assignments in the constructors, which ran every
+            time a session was opened and wrote over what had been saved: Max Voices, Poly mode, Glide mode and Quality came
+            back as the instrument's defaults, so a Thump with a preset (eight voices) reopened with two and sounded different. */
+        void own (juce::CachedValue<int>& cv, int v)   { if (! this->state.hasProperty (cv.getPropertyID())) cv.setValue (v, nullptr); }
+
         void resetProps (juce::UndoManager* um) override
         {
             polyMode.setValue (0, um); glideMode.setValue (0, um); unisonVoices.setValue (1, um); bendRange.setValue (2, um); quality.setValue (defaultQuality, um); maxPoly.setValue (MaxVoices, um);
@@ -497,6 +503,11 @@ namespace SqSynth
             // sequence, started from the same place every time it is prepared - still different note to note and
             // instrument to instrument, and the same on every bounce.
             voiceRandom.setSeed ((juce::int64) (this->itemID.getRawID() * 0x9E3779B97F4A7C15ull + 0x5EEDull));
+            // 2.61: a voice with a noise source of its own (a kick's click) carried it on from wherever the last note left it,
+            // so what a bounce sounded like depended on what had been played before it: Thump and Thump Live came back from
+            // a saved session 24 and 28 dB under the mix away from the bounce made before saving. It starts from the same
+            // place every time the instrument is prepared.
+            if constexpr (requires (VoiceT& x) { x.rng; }) { const auto fresh = VoiceT().rng; for (auto& v : voices) v.rng = fresh; }
             prepared (sr);
             // 2.45: ...and the instrument reads its settings once before the first note. Notes are handed out before the
             // chunk's settings are read, so a note on the very first sample of a render was started with whatever the
