@@ -3745,6 +3745,22 @@ inline int runSelfTest()
                         for (auto& x : w) x.deleteFile();
                     }
                 }
+                // 2.63: the owner's ears on the trap kit - "the kicks, hats and crash are very shitty". The kit's kick is now short
+                // (it rang for most of a second), and a kit folder written by an older version is written again.
+                {
+                    const int trapKit = DrumKit::kitIndexFor ("Neon Trap");
+                    const auto kick = DrumKit::synthesise (trapKit, 0, 44100.0, 0);
+                    int last = 0; for (int i = 0; i < (int) kick.size(); ++i) if (std::abs (kick[(size_t) i]) > 0.0316f) last = i;
+                    check (last > 2000 && last < (int) (0.45 * 44100.0), "2.63 trap kick is over within 0.45 s: " + juce::String (last / 44100.0, 3) + " s");
+                    const auto crash = DrumKit::synthesise (trapKit, 9, 44100.0, 0);
+                    check (crash.size() > 30000, "2.63 trap crash is the recorded cymbal: " + juce::String ((int) crash.size()) + " samples");
+                    auto dir = DrumKit::getKitDir (*session, trapKit, 0); dir.createDirectory();
+                    dir.getChildFile ("revision.txt").deleteFile();
+                    const auto oldKick = dir.getChildFile ("01 Kick.wav"); oldKick.replaceWithData (juce::String::repeatedString ("old sound ", 400).toRawUTF8(), 4000);
+                    DrumKit::ensureKit (*session, trapKit, 0);
+                    check (oldKick.getSize() > 50000 && dir.getChildFile ("revision.txt").loadFileAsString().getIntValue() == 2, "2.63 an old kit folder gets the new sounds: kick file " + juce::String (oldKick.getSize()) + " bytes");
+                }
+
                 // 2.62: a whole built beat bounces the same before it is saved and after it is opened again. It did not: numbers in
                 // the session file were written with fifteen digits, a clip starting at 13.333333333333334 s came back a hair
                 // earlier, and the 808's notes that fall half way between two samples moved by one sample (-58 dBFS apart).
