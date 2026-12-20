@@ -3745,6 +3745,27 @@ inline int runSelfTest()
                         for (auto& x : w) x.deleteFile();
                     }
                 }
+                // 2.62: a whole built beat bounces the same before it is saved and after it is opened again. It did not: numbers in
+                // the session file were written with fifteen digits, a clip starting at 13.333333333333334 s came back a hair
+                // earlier, and the 808's notes that fall half way between two samples moved by one sample (-58 dBFS apart).
+                {
+                    auto tmp = [] (const juce::String& n) { auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (n); f.deleteFile(); return f; };
+                    auto q = [] (const juce::File& f) { return f.getFullPathName().replace ("\\", "/"); };
+                    call ("new_session", R"({"name":"Whole beat reopened"})");
+                    call ("build_beat", R"({"style":"trap","seed":3})");
+                    juce::File w[2]; w[0] = tmp ("sqm_whole_a.wav"); w[1] = tmp ("sqm_whole_b.wav");
+                    call ("bounce", R"({"path":")" + q (w[0]) + R"(","start_bar":9,"end_bar":25,"bit_depth":32,"dither":false})");
+                    call ("save_session", "{}"); const auto f = session->getFile();
+                    const auto text = f.loadFileAsString(); int longNumbers = 0;
+                    for (int at = text.indexOf ("start=\""); at >= 0 && longNumbers == 0; at = text.indexOf (at + 7, "start=\"")) { const auto v = text.substring (at + 7).upToFirstOccurrenceOf ("\"", false, false); if (v.retainCharacters ("0123456789").length() >= 16) ++longNumbers; }
+                    call ("new_session", R"({"name":"Elsewhere"})");
+                    call ("open_session", "{\"path\":\"" + q (f) + "\"}");
+                    call ("bounce", R"({"path":")" + q (w[1]) + R"(","start_bar":9,"end_bar":25,"bit_depth":32,"dither":false})");
+                    const auto d = compareAudioFiles (w[0], w[1]);
+                    check (d.length > 10000 && d.mixDb > -60.0 && d.differing == 0 && longNumbers > 0, "reopen: a built trap beat (mix, sixteen bars) bounces the same before saving and after reopening (" + juce::String (d.diffDb, 1)
+                             + " dBFS apart), and the file holds a clip start with sixteen or more digits");
+                    for (auto& x : w) x.deleteFile();
+                }
                 // 2.52: chance steps. A step at 50% was decided by the system's random generator each time the pattern was
                 // prepared, so a pattern with chance steps never bounced the same twice (-35 dBFS between two bounces). It is
                 // now decided by where the step is and the session's roll number: bars still differ, bounces do not.

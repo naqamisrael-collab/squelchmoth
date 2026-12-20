@@ -425,7 +425,7 @@ void registerArchitectTools()
          " Optional: bpm, key ('A', 'F#'...), minor (bool), bars (shorter form), seed (another number = another beat), start_bar (default 1), mix false = no starting mix chains (default: drum-bus glue and keys glue; master_glue true adds a gentle mix-bus glue - leave the master clean until mastering), preview true = return the plan without writing.\n"
          "After it: listen (analyze_mix or analyze_reference compare), then refine like a producer - swap sounds (instrument preset), rewrite a part (add_midi_notes replace), mix with the role chains, master.",
          R"json({"type":"object","properties":{"style":{"type":"string"},"from_reference":{"type":"boolean"},"reference_file":{"type":"string"},"reference_track":{"type":["string","integer"]},
-            "bpm":{"type":"number"},"key":{"type":"string"},"minor":{"type":"boolean"},"bars":{"type":"integer"},"seed":{"type":"integer"},"start_bar":{"type":"integer"},"mix":{"type":"boolean"},"master_glue":{"type":"boolean"},"preview":{"type":"boolean"},"rack":{"type":"boolean"},"show":{"type":"boolean"},"steps":{"type":"boolean"}}})json",
+            "bpm":{"type":"number"},"key":{"type":"string"},"minor":{"type":"boolean"},"bars":{"type":"integer"},"seed":{"type":"integer"},"start_bar":{"type":"integer"},"mix":{"type":"boolean"},"balance":{"type":"boolean"},"master_glue":{"type":"boolean"},"preview":{"type":"boolean"},"rack":{"type":"boolean"},"show":{"type":"boolean"},"steps":{"type":"boolean"}}})json",
          [this] (const juce::var& a) -> ToolResult
          {
              if (session.edit == nullptr) return ToolResult::error ("No session open (new_session first)");
@@ -583,6 +583,46 @@ void registerArchitectTools()
              {
                  bool has = false; for (auto pl : Session::getInserts (session.edit->getMasterPluginList(), nullptr)) { juce::ignoreUnused (pl); has = true; }
                  if (! has) { const auto chain = addRolePreset (session.edit->getMasterPluginList(), nullptr, { "Mix Bus | Gentle Glue", "Mix Bus Gentle" }); if (chain.isNotEmpty()) mixed.add ("Master: " + chain); }
+             }
+             // 2.62 (from the owner's listening test: every beat scored 1 to 3, "a big mess", "no harmony", "weak"): the faders
+             // are set by measuring what each part actually puts out. They were fixed numbers per part, written for
+             // instruments of ordinary level, and the instrument used for chords, pad and melody comes out 20 to 45 dB
+             // under the drums at those numbers: a built beat was drums and sub with the music all but inaudible (trap:
+             // drums -16 dBFS, chords -39, melody -44). Each part is now rendered alone over the first hook and its fader
+             // moved so that it sits a set distance under the drums.
+             if (flag (a, "mix", true) && flag (a, "balance", true))
+             {
+                 const Architect::Marker* sec = nullptr;
+                 for (auto& m : plan.sections) if (sec == nullptr && m.name.startsWithIgnoreCase ("Hook")) sec = &m;
+                 if (sec == nullptr && ! plan.sections.empty()) sec = &plan.sections[plan.sections.size() / 2];
+                 if (sec != nullptr)
+                 {
+                     const te::TimeRange range { session.barToTime ((double) (sec->bar + off)), session.barToTime ((double) (sec->bar + off + juce::jmin (8, sec->bars))) };
+                     auto trackNamed = [&] (const juce::String& n) { te::AudioTrack* found = nullptr; for (auto* t : te::getAudioTracks (*session.edit)) if (t->getName() == n) found = t; return found; };
+                     auto level = [&] (te::AudioTrack* t)
+                     {
+                         juce::Array<te::Track*> one; one.add (t);
+                         const auto st = te::Renderer::measureStatistics ("Balance", *session.edit, range, te::toBitSet (one), 512);
+                         return (double) juce::Decibels::gainToDecibels (st.average, -120.0f);
+                     };
+                     double drumsDb = -120.0;
+                     for (auto& tr : plan.tracks) if (tr.role == "drums") if (auto* t = trackNamed (tr.name)) drumsDb = level (t);
+                     juce::StringArray moved;
+                     if (drumsDb > -60.0)
+                         for (auto& tr : plan.tracks)
+                         {
+                             const double under = tr.role == "drums" ? 0.0 : (tr.role == "sub" || tr.role == "bass" || tr.role == "808") ? 3.0 : tr.role == "chords" ? 7.0 : tr.role == "melody" ? 8.0 : tr.role == "pad" ? 13.0 : 14.0;
+                             if (tr.role == "drums") continue;
+                             auto* t = trackNamed (tr.name); if (t == nullptr) continue;
+                             auto vp = t->getVolumePlugin(); if (vp == nullptr) continue;
+                             const double now = level (t); if (now < -100.0) continue;      // silent in the hook: left where it is
+                             const double was = vp->getVolumeDb(), want = juce::jlimit (-30.0, 6.0, was + (drumsDb - under) - now);
+                             if (std::abs (want - was) < 0.5) continue;
+                             vp->setVolumeDb ((float) want);
+                             moved.add (tr.name + " " + juce::String (was, 1) + " -> " + juce::String (want, 1) + " dB");
+                         }
+                     if (! moved.isEmpty()) mixed.add ("Balanced by measurement against the drums (" + moved.joinIntoString (", ") + ")");
+                 }
              }
              // headroom: the glue chains drive close to full scale, so a fresh session's master comes down 6 dB (left alone
              // when the user has already set it)
