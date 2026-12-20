@@ -227,7 +227,7 @@ namespace Atlas
                 r.card.bpmLo = 130; r.card.bpmHi = 150; r.card.halfTime = true; r.card.swing = 0.5;      // 2.63: straight, see burstHats
                 r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.5;
                 r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.35; r.card.octaveProb = 0.2;
-                r.card.minorKey = true; r.card.sevenths = false; r.card.chordRhythm = 1;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.chordRhythm = 0;      // 2.64: held strings under a bell figure, no stabs
                 r.card.lufs = -7.0;
                 r.traits.rollsPerEightBars = 3.0; r.traits.glidesPerLoop = 1.5; r.traits.chordsPerLoop = 3;
                 r.traits.lufs = -7.0; r.traits.truePeakDb = -1.0; r.traits.monoBelowHz = 100.0; r.traits.pumpDb = 3.0;
@@ -242,9 +242,9 @@ namespace Atlas
                                   "dark trap evil menacing hard sinister", "Modern Trap", "P12 s2 dark trap");
                 r.card.bpmLo = 130; r.card.bpmHi = 150; r.card.halfTime = true; r.card.swing = 0.5;
                 r.card.kicks = { "x.....x...x.....", "x.....x..x....x.", "x...x.....x..x.." };
-                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.55;
+                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.55;
                 r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.3; r.card.octaveProb = 0.15;
-                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 1;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 0;
                 r.card.chordPreset = "Dark Bell"; r.card.padPreset = "Warm Analog Pad Dark";
                 r.card.leadPreset = "Tight Pluck"; r.card.counterPreset = "Eerie Keys";
                 r.card.melodyDensity = 0.8; r.card.lufs = -7.0;

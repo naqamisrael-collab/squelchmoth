@@ -3476,11 +3476,11 @@ inline int runSelfTest()
                     int placed = 0, drumSteps = 0; const auto id = Rack::pattern (ed, 0) != nullptr ? Rack::patternId (*Rack::pattern (ed, 0)) : juce::String();
                     for (auto* t : chans) for (auto* c : t->getClips()) if (Rack::clipPatternId (*c) == id) { ++placed; if (dynamic_cast<te::StepClip*> (c) != nullptr) ++drumSteps; }
                     const auto lc = call ("list_clips", "{\"track\":\"" + (chans.isEmpty() ? juce::String ("1") : chans[0]->getName()) + "\"}");
-                    check (chans.size() == 5 && Rack::patternName (ed, 0).contains ("loop 5") && Rack::patternSteps (ed, 0) == 64 && placed == 15 && drumSteps == 3 && lp.contains ("In the Channel Rack as pattern") && lc.contains ("beat maker"),
-                           "loop in the rack: make_loop's five parts are rack channels, the loop is the pattern '" + Rack::patternName (ed, 0) + "' (64 steps) placed three times (" + juce::String (placed)
+                    check (chans.size() >= 5 && chans.size() <= 6 && Rack::patternName (ed, 0).contains ("loop 5") && Rack::patternSteps (ed, 0) == 64 && placed == chans.size() * 3 && drumSteps == 3 && lp.contains ("In the Channel Rack as pattern") && lc.contains ("beat maker"),
+                           "loop in the rack: make_loop's " + juce::String (chans.size()) + " parts are rack channels (five, or six since 2.64 gave the trap hook horn stabs), the loop is the pattern '" + Rack::patternName (ed, 0) + "' (64 steps) placed three times (" + juce::String (placed)
                              + " linked clips), its drums Beat Maker steps, and the clip list calls them that");
                     const auto plain = call ("make_loop", R"({"part":"melody","style":"trap","seed":6,"rack":false})");
-                    check (! plain.contains ("In the Channel Rack") && Rack::channels (ed).size() == 5, "loop in the rack: with rack false the loop is a plain clip on a plain track, as before");
+                    check (! plain.contains ("In the Channel Rack") && Rack::channels (ed).size() == chans.size(), "loop in the rack: with rack false the loop is a plain clip on a plain track, as before");
                 }
                 // 2.56: the note tools on a Beat Maker clip. They work on the notes its steps play and write the result back as
                 // steps; when the result no longer fits a step grid the section becomes a piano-roll clip, and says so.
@@ -3758,7 +3758,7 @@ inline int runSelfTest()
                     dir.getChildFile ("revision.txt").deleteFile();
                     const auto oldKick = dir.getChildFile ("01 Kick.wav"); oldKick.replaceWithData (juce::String::repeatedString ("old sound ", 400).toRawUTF8(), 4000);
                     DrumKit::ensureKit (*session, trapKit, 0);
-                    check (oldKick.getSize() > 50000 && dir.getChildFile ("revision.txt").loadFileAsString().getIntValue() == 2, "2.63 an old kit folder gets the new sounds: kick file " + juce::String (oldKick.getSize()) + " bytes");
+                    check (oldKick.getSize() > 50000 && dir.getChildFile ("revision.txt").loadFileAsString().getIntValue() == DrumKit::kitRevision (trapKit), "2.63 an old kit folder gets the new sounds: kick file " + juce::String (oldKick.getSize()) + " bytes");
                 }
 
                 // 2.62: a whole built beat bounces the same before it is saved and after it is opened again. It did not: numbers in

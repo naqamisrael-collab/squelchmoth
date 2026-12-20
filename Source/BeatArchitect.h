@@ -40,6 +40,9 @@ namespace Architect
                                            i_VII_VI_VII { { 0, true }, { 10, false }, { 8, false }, { 10, false } },
                                            i_VI_iv_V    { { 0, true }, { 8, false }, { 5, true }, { 7, false } },
                                            i_i_VI_VII   { { 0, true }, { 0, true }, { 8, false }, { 10, false } },
+                                           i_i_i_VI     { { 0, true }, { 0, true }, { 0, true }, { 8, false } },      // 2.64 trap: the tonic holds, one move at the end
+                                           i_i_VI_v     { { 0, true }, { 0, true }, { 8, false }, { 7, true } },
+                                           i_i_i_i      { { 0, true }, { 0, true }, { 0, true }, { 0, true } },
                                            iv_v_i_i     { { 5, true }, { 7, true }, { 0, true }, { 0, true } },
                                            I_V_vi_IV    { { 0, false }, { 7, false }, { 9, true }, { 5, false } },
                                            ii_V_I_vi    { { 2, true }, { 7, false }, { 0, false }, { 9, true } },
@@ -53,13 +56,13 @@ namespace Architect
             { "Modern Trap", "trap atlanta 808 dark hard", 130, 160, true, 0.5, "Neon Trap",
               { "x.....x...x.....", "x..x..x...x..x..", "x.....x..x....x.", "x...x.....x..x.." }, "........x.......", true, "................",
               8, false, 0.6, "..............x.", "................", true, true, 0.35, 0.25,
-              true, { i_VI_III_VII, i_iv_VI_v, i_VII_VI_VII, i_i_VI_VII }, false, false, 0,
-              "Dark Bell", "Dark Drone", "Trap Flute", "Plucked Guitar", 1.0, rapForm, -8.0, true },
-            { "Melodic Trap", "melodic emotional guitar sad pain", 130, 150, true, 0.5, "Chrome Trap",
+              true, { i_i_i_VI, i_i_VI_v, i_i_VI_VII, i_i_i_i }, false, false, 0,
+              "Strings Dark", "Dark Drone", "Dark Bell", "Horn Section", 1.0, rapForm, -8.0, true },
+            { "Melodic Trap", "melodic emotional guitar sad pain", 130, 150, true, 0.5, "Neon Trap",
               { "x.....x...x.....", "x......x..x.....", "x.....x......x.." }, "........x.......", true, "................",
-              16, false, 0.4, "......x.........", "................", true, true, 0.45, 0.15,
+              8, false, 0.4, "......x.........", "................", true, true, 0.45, 0.15,
               true, { i_VI_III_VII, i_VI_iv_V, i_iv_VI_v }, true, false, 2,
-              "Plucked Guitar", "Warm Analog Pad Dark", "Eerie Keys", "Glass Bell", 0.75, rapForm, -9.0 },
+              "Plucked Guitar", "Warm Analog Pad Dark", "Eerie Keys", "Glass Bell", 0.75, rapForm, -9.0, true },
             { "Drill", "drill uk ny brooklyn sliding", 138, 145, true, 0.5, "Drill Smoke",
               { "x.....x...x.....", "x..x......x..x..", "x.....x....x...." }, "........x.....x.", false, "...g......g.....",
               8, true, 0.3, "....x...........", "..x......x......", true, true, 0.7, 0.3,
@@ -347,7 +350,7 @@ namespace Architect
 
         // ---- the melody motif: 2 bars on the pentatonic, rhythm from the density, landing on chord tones
         const auto pen = penta (p.minor);
-        struct MNote { double start, len; int degree; };   // degree: index into an extended pentatonic ladder
+        struct MNote { double start, len; int degree; int semis = -100; };   // degree: index into an extended pentatonic ladder; semis: 2.64, semitones above the key root instead
         std::vector<MNote> motif;
         {
             const double grid = card.melodyDensity >= 1.0 ? 0.5 : 1.0; int deg = rng.range (5, 7); double t = 0;
@@ -359,6 +362,41 @@ namespace Architect
                 t += len;
             }
             if (motif.empty()) motif.push_back ({ 0, 2, 5 });
+        }
+        // 2.64 the trap motif. The owner on 2.63: "a halfway decent beat just doesnt sound like a trap beat". The melody
+        // above is a walk over the pentatonic with a new shape in every bar; what the sources describe is a short
+        // minor-key figure that repeats. So: one bar on the natural minor, an eighth-note rhythm from a small set, small
+        // steps around the fifth and the root with the flat sixth leaning on the fifth; bar two is bar one with an
+        // ending that comes home to the root. It is played as written over every chord.
+        const bool trapWriting = card.burstHats && ! card.sevenths && ref == nullptr && p.minor;   // the seventh-chord trap card keeps the older melody: its V7 has a note this figure does not
+        if (trapWriting)
+        {
+            static const char* const rhythms[] = { "x.xx.x..", "xx.x.xx.", "x..x..x.", "x.x.x.xx", "xxx.x.x.", "x.xx..x." };
+            static const int scale[] = { 0, 2, 3, 5, 7, 8, 10 };
+            auto semis = [&] (int d) { return scale[((d % 7) + 7) % 7] + 12 * (d >= 0 ? d / 7 : -1); };
+            const juce::String row = rhythms[rng.range (0, 5)];
+            std::vector<int> degs; int d = rng.chance (0.6) ? 4 : 7;                  // start on the fifth or the upper root
+            for (int i = 0; i < 8; ++i)
+            {
+                if (row[i] != 'x') continue;
+                degs.push_back (d);
+                if (d == 4 && rng.chance (0.35)) d = 5;                                // the flat sixth, leaning back on the fifth
+                else if (d == 5) d = 4;
+                else if (rng.chance (0.35)) {}                                         // the same note again
+                else if (rng.chance (0.7)) d = juce::jlimit (0, 8, d + (rng.chance (0.5) ? 1 : -1));
+                else { static const int home[] = { 0, 2, 4, 7 }; d = home[rng.range (0, 3)]; }
+            }
+            motif.clear();
+            std::vector<double> starts; for (int i = 0; i < 8; ++i) if (row[i] == 'x') starts.push_back (i * 0.5);
+            for (int bar = 0; bar < 2; ++bar)
+                for (size_t k = 0; k < starts.size(); ++k)
+                {
+                    const double st = starts[k], next = k + 1 < starts.size() ? starts[k + 1] : 4.0;
+                    int dd = degs[k];
+                    if (bar == 1 && k + 1 == starts.size()) dd = degs[0] >= 7 ? 7 : 0;                    // home
+                    if (bar == 1 && k + 2 == starts.size() && starts.size() > 2) dd = degs[0] >= 7 ? 8 : 1;   // the step above it
+                    motif.push_back ({ bar * 4.0 + st, juce::jmin (1.0, next - st), 0, semis (dd) });
+                }
         }
         auto ladder = [&] (int degree, int base) { const int n = (int) pen.size(); return base + p.keyRoot + 12 * (degree / n) + pen[(size_t) (degree % n)]; };
 
@@ -403,6 +441,8 @@ namespace Architect
                 if (hasDrums && (fullDrums || halfDrums))
                 {
                     if (b == 0 && (hook || verse)) dc.notes.push_back ({ nCrash, b0, 1.0, hook ? 110 : 92 });
+                    else if (card.burstHats && ref == nullptr && hook && b % 8 == 0) dc.notes.push_back ({ nCrash, b0, 1.0, 96 });      // 2.64: the downbeat of each eight
+                
                     for (int i = 0; i < 16; ++i)
                     {
                         const double t = b0 + stepBeat (i, p.swing);
@@ -435,19 +475,31 @@ namespace Architect
                         juce::Random hr ((juce::int64) p.seed * 7919 + (b % 2) * 131 + (hook ? 17 : verse ? 29 : 43));
                         int burstAt[2] = { -1, -1 }, burstKind[2] = { 0, 0 };
                         const int bursts = ! fullDrums ? 0 : (hr.nextFloat() < rollProb ? 2 : 1);
-                        static const int places[] = { 3, 5, 6, 7, 2 };          // which eighth of the bar opens up
-                        for (int q = 0; q < bursts; ++q) { burstAt[q] = places[hr.nextInt (5)]; burstKind[q] = hr.nextInt (3); }
+                        static const int places[] = { 3, 7, 3, 7, 5, 1 };       // which eighth of the bar opens up: into the snare, out of the bar, sometimes elsewhere
+                        for (int q = 0; q < bursts; ++q) { burstAt[q] = places[hr.nextInt (6)]; burstKind[q] = hr.nextInt (3); }
                         if (burstAt[1] == burstAt[0]) burstAt[1] = -1;
+                        // 2.64, after the owner on the eighth-note version: "somewhat decent, but it's not trap music". The
+                        // records he names tick in straight sixteenths - "faster hat patterns than the typical 1/16 notes" in
+                        // one guide's words - and the rolls are thirty-seconds, triplets and sixes, most often running into
+                        // the snare or out of the bar. Half-strength sections keep eighths.
                         for (int e = 0; e < 8; ++e)
                         {
                             if (rollHere && e >= rollBeat * 2) continue;
                             const double t = b0 + e * 0.5;
                             int kind = -1; for (int q = 0; q < 2; ++q) if (burstAt[q] == e) kind = burstKind[q];
-                            const int base = e % 2 == 0 ? 102 : 86;
-                            if (kind < 0) { dc.notes.push_back ({ nHat, t, 0.2, clampVel (base + rng.range (-4, 4)) }); continue; }
-                            const int n = kind == 0 ? 2 : kind == 1 ? 3 : 4; const bool up = hr.nextBool();
-                            for (int k = 0; k < n; ++k) dc.notes.push_back ({ nHat, t + k * (0.5 / n), 0.1, clampVel ((up ? 70 + k * (30 / n) : 104 - k * (30 / n)) + rng.range (-3, 3)) });
+                            const int base = e % 2 == 0 ? 104 : 88;
+                            if (kind < 0)
+                            {
+                                dc.notes.push_back ({ nHat, t, 0.2, clampVel (base + rng.range (-4, 4)) });
+                                if (fullDrums) dc.notes.push_back ({ nHat, t + 0.25, 0.2, clampVel (70 + rng.range (-5, 5)) });
+                                continue;
+                            }
+                            const int n = kind == 0 ? 4 : kind == 1 ? 3 : 6; const bool up = hr.nextBool();
+                            for (int k = 0; k < n; ++k) dc.notes.push_back ({ nHat, t + k * (0.5 / n), 0.08, clampVel ((up ? 66 + k * (36 / n) : 104 - k * (36 / n)) + rng.range (-3, 3)) });
                         }
+                        // the snare roll that turns the phrase: thirty-seconds through the last half beat, rising
+                        if (fullDrums && phraseEnd && ! lastBar && hr.nextFloat() < 0.6)
+                            for (int k = 0; k < 4; ++k) dc.notes.push_back ({ nSnare, b0 + 3.5 + k * 0.125, 0.1, clampVel (58 + k * 14) });
                     }
                     else
                         for (int i = 0; i < 16; i += hatRate == 16 ? 1 : 2)
@@ -538,7 +590,7 @@ namespace Architect
                             kc.notes.push_back ({ arp[(size_t) idx], b0 + k * 0.5, 0.9, clampVel (velBase - 4 + (k % 4 == 0 ? 10 : 0) + rng.range (-5, 5)) });
                         }
                     }
-                    if (hook || intro || bridge || outro)
+                    if ((hook && ! trapWriting) || intro || bridge || outro)   // 2.64: no pad under a trap hook - "too much clutter"
                     {
                         pc.notes.push_back ({ 36 + chord.rootPc + (chord.rootPc < 5 ? 12 : 0), b0, 3.95, 62 });
                         for (size_t k = 0; k < v.size() && k < 3; ++k) pc.notes.push_back ({ v[k] + (v[k] < 60 ? 12 : 0), b0, 3.95, 58 });
@@ -557,6 +609,11 @@ namespace Architect
                         {
                             if (m.start < mb * 4.0 || m.start >= (mb + 1) * 4.0) continue;
                             if (sparse && (std::fmod (m.start, 2.0) > 0.01)) continue;
+                            if (m.semis > -100)   // 2.64 trap: the figure as written, every time; the bell an octave up
+                            {
+                                into.notes.push_back ({ base + (base == 60 ? 12 : 0) + p.keyRoot + m.semis + lift, b0 + (m.start - mb * 4.0), juce::jmax (0.2, m.len * 0.92), clampVel (velBase + (std::fmod (m.start, 1.0) < 0.01 ? 4 : -6) + rng.range (-4, 4)) });
+                                continue;
+                            }
                             int deg = m.degree;
                             if (phrase == 1 && m.start >= 6.0) deg += 1;                    // A': a new ending
                             if (phrase == 3) deg = juce::jlimit (3, 10, m.degree + (mb == 1 ? -2 : 1));   // B: answer phrase
@@ -573,7 +630,14 @@ namespace Architect
                     };
                     if (melodyHere) place (lc, 60, hook ? 98 : 84, intro || outro);
                     if (verse && b >= 4) place (cc, 48, 76, true);
-                    if (hook && phrase == 3) place (cc, 72, 70, true);                      // a high answer at the end of each 8
+                    if (trapWriting && hook)
+                    {
+                        // 2.64: the counter line in a trap hook is stabs on the root, its fifth and the octave - not a second tune
+                        const int root = 48 + chord.rootPc;
+                        if (mb == 1 && phrase % 2 == 1) {   // once every four bars: more was clutter for (int n : { root, root + 7 }) cc.notes.push_back ({ n, b0 + 2.5, 0.4, clampVel (88 + rng.range (-4, 4)) });
+                                       for (int n : { root, root + 7, root + 12 }) cc.notes.push_back ({ n, b0 + 3.0, 0.9, clampVel (94 + rng.range (-4, 4)) }); }
+                    }
+                    else if (hook && phrase == 3) place (cc, 72, 70, true);                      // a high answer at the end of each 8
                 }
             }
             auto keep = [] (Track& t, Clip& c) { if (! c.notes.empty()) t.clips.push_back (std::move (c)); };

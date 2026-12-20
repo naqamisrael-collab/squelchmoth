@@ -127,7 +127,7 @@ namespace DrumKit
         switch (kit)
         {
             case 5: // Neon Trap
-                s.designed = true;
+                s.designed = true; s.room = 0.1f;   // 2.64: a little room on snare and clap (the kick, hats and crash are dry)
                 s.kickExtraClip = true; s.kickBase = 48; s.kickDecay = 0.5; s.kickDrive = 3.8f; s.clickAmt = 0.7f;
                 s.snareTone = 232; s.snareBp = 3800; s.wireDecay = 0.12; s.wireGain = 1.1f; s.snareDrive = 2.0f; s.rimFreq = 1850;
                 s.clapBp = 1600; s.clapTail = 0.13; s.hatRatio = 1.22; s.hatClosedDecay = 0.022; s.hatNoise = 0.3f; s.hatBp = 9000; s.hatHp = 7200;
@@ -440,7 +440,7 @@ namespace DrumKit
     }
 
     /** Sounds of a kit that changed since the kit was first written to disk: the kit folder keeps the revision it holds. */
-    inline int kitRevision (int kit) { return styleFor (kit).designed ? 2 : 1; }
+    inline int kitRevision (int kit) { return styleFor (kit).designed ? 3 : 1; }
 
     inline std::vector<float> synthesise (int kit, int index, double sr, int character = 0)
     {
