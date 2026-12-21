@@ -3745,6 +3745,28 @@ inline int runSelfTest()
                         for (auto& x : w) x.deleteFile();
                     }
                 }
+                // 2.66: a kick written out bar by bar is played as written, and so is the 808 line that goes with it.
+                {
+                    Architect::Request rq; rq.style = "trap"; rq.seed = 3; rq.kickPhrase = "x...............|x.......x......."; rq.subPhrase = "r...............|r.......O.......";
+                    const auto plan = Architect::generate (rq);
+                    int kicks = 0, subs = 0, octaves = 0, lowest = 127;
+                    for (auto& t : plan.tracks)
+                        for (auto& c : t.clips)
+                            if (c.name.startsWith ("Hook") && c.startBar == plan.sections[1].bar)
+                                for (auto& n : c.notes)
+                                {
+                                    if (n.start >= 8.0) continue;                       // the first two bars
+                                    if (t.role == "drums" && n.pitch == 36) ++kicks;
+                                    if (t.role == "808") { ++subs; lowest = juce::jmin (lowest, n.pitch); }
+                                }
+                    for (auto& t : plan.tracks) if (t.role == "808") for (auto& c : t.clips) if (c.name.startsWith ("Hook") && c.startBar == plan.sections[1].bar) for (auto& n : c.notes) if (n.start < 8.0 && n.pitch == lowest + 12) ++octaves;
+                    check (kicks == 3 && subs == 3 && octaves == 1, "2.66 kick_phrase and sub_phrase are played as written: " + juce::String (kicks) + " kicks and " + juce::String (subs) + " 808 notes in two bars, " + juce::String (octaves) + " an octave up");
+                    Architect::Request plain; plain.style = "trap"; plain.seed = 3;
+                    const auto p2 = Architect::generate (plain);
+                    int k2 = 0; for (auto& t : p2.tracks) if (t.role == "drums") for (auto& c : t.clips) if (c.name.startsWith ("Hook") && c.startBar == p2.sections[1].bar) for (auto& n : c.notes) if (n.start < 4.0 && n.pitch == 36) ++k2;
+                    check (k2 == 2, "2.66 a trap beat's kick comes from the card's grooves: " + juce::String (k2) + " kicks in the hook's first bar");
+                }
+
                 // 2.63: the owner's ears on the trap kit - "the kicks, hats and crash are very shitty". The kit's kick is now short
                 // (it rang for most of a second), and a kit folder written by an older version is written again.
                 {
