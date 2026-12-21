@@ -110,15 +110,15 @@ namespace Atlas
                 r.card.bpmLo = 140; r.card.bpmHi = 150; r.card.halfTime = true; r.card.swing = 0.5;
                 r.card.kit = "Drill Smoke";
                 r.card.kicks = { "x.....x...x.....", "x...x.....x..x..", "x.....x..x....x.", "x..x..x...x....." };
-                r.card.snare = "........x.......";            // beat 3; the displaced bar is the Architect's variation
-                r.card.clapLayer = false; r.card.rim = ".......g....g...";
+                r.card.snare = "........x.......";            // beat 3; the bar that moves to beat 4 is in the card's grooves (2.67)
+                r.card.clapLayer = false; r.card.rim = "................";
                 r.card.hatRate = 8; r.card.tripletHats = true; r.card.rollProb = 0.5;
-                r.card.openHat = "..............x."; r.card.perc = "....r.......r...";
+                r.card.openHat = "..............x."; r.card.perc = "................";
                 r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.55; r.card.octaveProb = 0.2;
-                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = false; r.card.chordRhythm = 2;
-                r.card.chordPreset = "Drill Piano Dark"; r.card.padPreset = "Drill Strings Low";
-                r.card.leadPreset = "Drill Bell"; r.card.counterPreset = "Drill Vox";
-                r.card.melodyDensity = 0.9;
+                r.card.minorKey = true; r.card.sevenths = false; r.card.ninths = false; r.card.chordRhythm = 0;   // 2.67: held piano under a short figure
+                r.card.chordPreset = "Drill Strings Low"; r.card.padPreset = "Drill Strings Low";
+                r.card.leadPreset = "Drill Piano Dark"; r.card.counterPreset = "Drill Vox";  // 2.67: a low piano leads, strings hold fifths
+                r.card.melodyDensity = 0.75;
                 r.card.form = { { "Intro", 4 }, { "Verse", 16 }, { "Hook", 8 }, { "Verse", 16 }, { "Hook", 8 }, { "Outro", 4 } };
                 r.card.lufs = -7.0;
                 r.traits.kickOffGridShare = 0.4;              // "at least 40 %" / "at least a third" - the stricter figure
@@ -158,6 +158,7 @@ namespace Atlas
                 // straighter hats. Written at the fast count so the half-time feel lands near 70.
                 auto r = basedOn ("drill-chicago", "drill", "2010s",
                                   "chicago drill chiraq early stark sparse", "Drill", "P12 s1 Chicago drill");
+                r.card.grooves.clear(); r.card.figure = false;   // 2.67: Chicago keeps the snare on three every bar - not the UK grooves
                 r.card.bpmLo = 130; r.card.bpmHi = 145; r.card.halfTime = true; r.card.swing = 0.5;
                 r.card.kit = "Drill Smoke";
                 r.card.kicks = { "x.....x...x.....", "x.....x...x..x.." };

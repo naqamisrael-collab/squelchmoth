@@ -134,6 +134,7 @@ namespace DrumKit
                 s.perc = Perc::block; s.subBase = 49.0; s.subDecay = 1.3; s.subDrive = 2.2f; s.subClip = 2.6f; s.subGlide = 0.7;
                 break;
             case 6: // Drill Smoke
+                s.designed = true; s.room = 0.1f;   // 2.67: the second engine's kick, hats and crash, as the trap kit got
                 s.kickExtraClip = true; s.kickBase = 50; s.kickDecay = 0.32; s.kickDrive = 3.0f; s.kickSweepRate = 34; s.clickAmt = 0.8f;
                 s.snareTone = 250; s.snareBp = 4200; s.wireDecay = 0.11; s.wireGain = 1.2f; s.snareDrive = 2.2f; s.rimFreq = 2100;
                 s.clapBp = 1800; s.clapTail = 0.1; s.hatRatio = 1.28; s.hatClosedDecay = 0.02; s.hatNoise = 0.32f; s.hatBp = 9500; s.hatHp = 7600;
