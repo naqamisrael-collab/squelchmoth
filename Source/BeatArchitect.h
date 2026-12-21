@@ -31,6 +31,7 @@ namespace Architect
         std::vector<SectionSpec> form;
         double lufs;
         bool burstHats = false;                                     // 2.63: eighth-note hats with short bursts inside the bar (trap) instead of a constant grid
+        std::vector<std::pair<const char*, const char*>> grooves;   // 2.66: kick phrases with the 808 line that goes with each (see Request::kickPhrase); one is picked by the seed
     };
 
     inline const std::vector<StyleCard>& cards()
@@ -57,7 +58,12 @@ namespace Architect
               { "x.....x...x.....", "x..x..x...x..x..", "x.....x..x....x.", "x...x.....x..x.." }, "........x.......", true, "................",
               8, false, 0.6, "..............x.", "................", true, true, 0.35, 0.25,
               true, { i_i_i_VI, i_i_VI_v, i_i_VI_VII, i_i_i_i }, false, false, 0,
-              "Strings Dark", "Dark Drone", "Dark Bell", "Horn Section", 1.0, rapForm, -8.0, true },
+              "Strings Dark", "Dark Drone", "Dark Bell", "Horn Section", 1.0, rapForm, -8.0, true,
+              // 2.66: of seven kick and 808 patterns the owner scored the barest one highest (4; the one-bar row above, 2):
+              // two kicks a bar, the phrase four bars long, long 808 notes with slides between them. Three of that kind.
+              { { "x.........x.....|x.............x.|x.........x.....|x.....x...x...x.", "r.........r.....|r.........O...R.|r.........r.....|r.....f...R...s." },
+                { "x.........x.....|x.....x.......x.|x.........x.....|x.........x.x...", "r.........r.....|r.....r...O...R.|r.........r.....|r.........t.S..." },
+                { "x.............x.|x.........x.....|x.............x.|x.....x...x.....", "r.............o.|R.........r.....|r.............f.|R.....r...S....." } } },
             { "Melodic Trap", "melodic emotional guitar sad pain", 130, 150, true, 0.5, "Neon Trap",
               { "x.....x...x.....", "x......x..x.....", "x.....x......x.." }, "........x.......", true, "................",
               8, false, 0.4, "......x.........", "................", true, true, 0.45, 0.15,
@@ -177,6 +183,7 @@ namespace Architect
     struct Request
     {
         juce::String style; double bpm = 0; int keyRoot = -1; int minor = -1; juce::uint32 seed = 1; int bars = 0;
+        juce::String kickPhrase, subPhrase;   // 2.66: the kick, and the 808 line, written out bar by bar (see build_beat kick_phrase / sub_phrase)
         int loopBars = 0;            // > 0: one full-energy section of this many bars that loops cleanly (no fill, no drop)
         const SqRef::Result* reference = nullptr;
         const StyleCard* card = nullptr;     // 1.96: play this card exactly (an Atlas style record); style is then ignored
@@ -332,6 +339,15 @@ namespace Architect
         // ---- drum grammar: pattern A and a variation; the reference's own typical rows as the skeleton when given
         juce::String kickA = card.kicks[(size_t) rng.range (0, (int) card.kicks.size() - 1)], kickB = kickA;
         for (int tries = 0; tries < 8 && kickB == kickA; ++tries) kickB = card.kicks[(size_t) rng.range (0, (int) card.kicks.size() - 1)];
+        // 2.66: a kick phrase of several bars ("x.....x...x.....|x.....x......xx.") and an 808 line of its own, given by the caller
+        juce::StringArray kickBars, subBars;
+        kickBars.addTokens (rq.kickPhrase, "|", ""); kickBars.trim(); kickBars.removeEmptyStrings();
+        subBars.addTokens (rq.subPhrase, "|", ""); subBars.trim(); subBars.removeEmptyStrings();
+        if (kickBars.isEmpty() && subBars.isEmpty() && ref == nullptr && ! card.grooves.empty())
+        {
+            const auto& g = card.grooves[(size_t) (rq.seed % (juce::uint32) card.grooves.size())];   // by the seed alone, so the rest of the beat is as it was
+            kickBars.addTokens (g.first, "|", ""); subBars.addTokens (g.second, "|", "");
+        }
         juce::String snareRow = card.snare; int hatRate = card.hatRate; double rollProb = card.rollProb, glideProb = card.glideProb;
         if (ref != nullptr)
         {
@@ -433,7 +449,7 @@ namespace Architect
                 const double b0 = b * 4.0;
                 const bool lastBar = b == sec.bars - 1, phraseEnd = b % 4 == 3, eighth = b % 8 == 7;
                 const Chord& chord = ch[(size_t) (b % (int) ch.size())];
-                const juce::String kick = phraseEnd ? kickB : kickA;
+                const juce::String kick = ! kickBars.isEmpty() ? kickBars[b % kickBars.size()] : (phraseEnd ? kickB : kickA);
                 const bool dropKick = lastBar && nextIsHook;                 // silence before the hook hits
                 const bool halfDrums = (intro && b >= sec.bars / 2) || (outro && b < sec.bars / 2) || bridge;
 
@@ -541,7 +557,26 @@ namespace Architect
                         bc.notes.push_back ({ approach, b0 + 3.5, 0.45, 88 });
                     }
                 }
-                if (useSub && fullDrums)
+                if (useSub && fullDrums && ! subBars.isEmpty())
+                {
+                    // 2.66: the 808 as written. One character a sixteenth: r root, o octave up, f fifth up, d fifth down, s a
+                    // tone below, x the flat sixth below, t the minor third up; a capital glides into the note; - stops the
+                    // note before it; anything else holds. Pitches are counted from the bar's chord root.
+                    int rootMidi = 24 + chord.rootPc; if (rootMidi < 29) rootMidi += 12;
+                    const juce::String row = subBars[b % subBars.size()];
+                    for (int i = 0; i < 16 && i < row.length(); ++i)
+                    {
+                        if (dropKick && i >= 8) break;
+                        const auto c = row[i]; const auto lc = juce::CharacterFunctions::toLowerCase (c);
+                        const int off = lc == 'r' ? 0 : lc == 'o' ? 12 : lc == 'f' ? 7 : lc == 'd' ? -5 : lc == 's' ? -2 : lc == 'x' ? -4 : lc == 't' ? 3 : 99;
+                        if (off == 99) continue;
+                        int end = 16; for (int k = i + 1; k < 16 && k < row.length(); ++k) { const auto n = juce::CharacterFunctions::toLowerCase (row[k]); if (n == '-' || juce::String ("rofdsxt").containsChar (n)) { end = k; break; } }
+                        const double t = b0 + i * 0.25, len = (end - i) * 0.25 - 0.03;
+                        if (c != lc && ! sc.notes.empty() && sc.notes.back().start < t) sc.notes.back().length = juce::jmax (sc.notes.back().length, t - sc.notes.back().start + 0.12);   // overlap = glide
+                        sc.notes.push_back ({ rootMidi + off, t, juce::jmax (0.2, len), clampVel ((i == 0 ? 114 : 108) + rng.range (-3, 3)) });
+                    }
+                }
+                else if (useSub && fullDrums)
                 {
                     int rootMidi = 24 + chord.rootPc; if (rootMidi < 29) rootMidi += 12;         // F1 .. E2
                     std::vector<int> hits; for (int i = 0; i < 16; ++i) if (on (kick, i) && ! (dropKick && i >= 8)) hits.push_back (i);
