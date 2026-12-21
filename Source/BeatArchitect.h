@@ -476,30 +476,31 @@ namespace Architect
                         int burstAt[2] = { -1, -1 }, burstKind[2] = { 0, 0 };
                         const int bursts = ! fullDrums ? 0 : (hr.nextFloat() < rollProb ? 2 : 1);
                         static const int places[] = { 3, 7, 3, 7, 5, 1 };       // which eighth of the bar opens up: into the snare, out of the bar, sometimes elsewhere
-                        for (int q = 0; q < bursts; ++q) { burstAt[q] = places[hr.nextInt (6)]; burstKind[q] = hr.nextInt (3); }
+                        for (int q = 0; q < bursts; ++q) { burstAt[q] = places[hr.nextInt (6)]; burstKind[q] = hr.nextInt (3); }   // no sixty-fourths: a Beat Maker step cannot hold them, and the drums of a built beat stay steps
                         if (burstAt[1] == burstAt[0]) burstAt[1] = -1;
-                        // 2.64, after the owner on the eighth-note version: "somewhat decent, but it's not trap music". The
-                        // records he names tick in straight sixteenths - "faster hat patterns than the typical 1/16 notes" in
-                        // one guide's words - and the rolls are thirty-seconds, triplets and sixes, most often running into
-                        // the snare or out of the bar. Half-strength sections keep eighths.
+                        // 2.65. The sixteenth-note version of 2.64 was a misreading and the owner scored it a point lower: the
+                        // guides that say "faster than sixteenths" count at 70; on this grid (140, sixteen steps to the bar)
+                        // the hats sit "on every second step with a fast roll at the end". So: eighths, and the rolls are fast -
+                        // four thirty-seconds, three or six triplets - into the snare
+                        // and out of the bar. Now and then one eighth is left empty.
+                        const int restAt = (fullDrums && hr.nextFloat() < 0.3) ? (hr.nextBool() ? 4 : 6) : -1;
                         for (int e = 0; e < 8; ++e)
                         {
                             if (rollHere && e >= rollBeat * 2) continue;
                             const double t = b0 + e * 0.5;
                             int kind = -1; for (int q = 0; q < 2; ++q) if (burstAt[q] == e) kind = burstKind[q];
-                            const int base = e % 2 == 0 ? 104 : 88;
-                            if (kind < 0)
-                            {
-                                dc.notes.push_back ({ nHat, t, 0.2, clampVel (base + rng.range (-4, 4)) });
-                                if (fullDrums) dc.notes.push_back ({ nHat, t + 0.25, 0.2, clampVel (70 + rng.range (-5, 5)) });
-                                continue;
-                            }
-                            const int n = kind == 0 ? 4 : kind == 1 ? 3 : 6; const bool up = hr.nextBool();
-                            for (int k = 0; k < n; ++k) dc.notes.push_back ({ nHat, t + k * (0.5 / n), 0.08, clampVel ((up ? 66 + k * (36 / n) : 104 - k * (36 / n)) + rng.range (-3, 3)) });
+                            if (kind < 0 && e == restAt) continue;
+                            const int base = e % 2 == 0 ? 104 : 84;
+                            if (kind < 0) { dc.notes.push_back ({ nHat, t, 0.2, clampVel (base + rng.range (-4, 4)) }); continue; }
+                            const int n = kind == 0 ? 4 : kind == 1 ? 3 : kind == 2 ? 6 : 8; const bool up = kind != 3 && hr.nextBool();
+                            for (int k = 0; k < n; ++k) dc.notes.push_back ({ nHat, t + k * (0.5 / n), 0.06, clampVel ((up ? 62 + k * (40 / n) : 106 - k * (40 / n)) + rng.range (-3, 3)) });
                         }
                         // the snare roll that turns the phrase: thirty-seconds through the last half beat, rising
                         if (fullDrums && phraseEnd && ! lastBar && hr.nextFloat() < 0.6)
-                            for (int k = 0; k < 4; ++k) dc.notes.push_back ({ nSnare, b0 + 3.5 + k * 0.125, 0.1, clampVel (58 + k * 14) });
+                        {
+                            if (eighth) for (int k = 0; k < 2; ++k) dc.notes.push_back ({ nSnare, b0 + 3.0 + k * 0.25, 0.1, clampVel (52 + k * 8) });   // the eight-bar turn starts a beat earlier
+                            for (int k = 0; k < 4; ++k) dc.notes.push_back ({ nSnare, b0 + 3.5 + k * 0.125, 0.1, clampVel (62 + k * 13) });
+                        }
                     }
                     else
                         for (int i = 0; i < 16; i += hatRate == 16 ? 1 : 2)
