@@ -611,7 +611,7 @@ void registerArchitectTools()
                      if (drumsDb > -60.0)
                          for (auto& tr : plan.tracks)
                          {
-                             const double under = tr.role == "drums" ? 0.0 : (tr.role == "sub" || tr.role == "bass" || tr.role == "808") ? 3.0 : tr.role == "chords" ? 7.0 : tr.role == "melody" ? 8.0 : tr.role == "pad" ? 13.0 : 14.0;
+                             const double under = tr.role == "drums" ? 0.0 : (tr.role == "sub" || tr.role == "bass" || tr.role == "808") ? (plan.style.containsIgnoreCase ("trap") ? 0.0 : 3.0) :   /* 2.65: in trap the 808 is as loud as the drums */ tr.role == "chords" ? 7.0 : tr.role == "melody" ? 8.0 : tr.role == "pad" ? 13.0 : 14.0;
                              if (tr.role == "drums") continue;
                              auto* t = trackNamed (tr.name); if (t == nullptr) continue;
                              auto vp = t->getVolumePlugin(); if (vp == nullptr) continue;
