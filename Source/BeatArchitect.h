@@ -31,7 +31,9 @@ namespace Architect
         std::vector<SectionSpec> form;
         double lufs;
         bool burstHats = false;                                     // 2.63: eighth-note hats with short bursts inside the bar (trap) instead of a constant grid
-        std::vector<std::pair<const char*, const char*>> grooves;   // 2.66: kick phrases with the 808 line that goes with each (see Request::kickPhrase); one is picked by the seed
+        struct Groove { const char* kick; const char* sub; const char* snare = nullptr; };
+        std::vector<Groove> grooves;   // 2.66: kick phrases with the 808 line that goes with each (see Request::kickPhrase); one is picked by the seed
+        bool figure = false;                                        // 2.67: the short repeating minor figure, held chords and stabs that trap got in 2.64, without trap's hats
     };
 
     inline const std::vector<StyleCard>& cards()
@@ -44,6 +46,8 @@ namespace Architect
                                            i_i_i_VI     { { 0, true }, { 0, true }, { 0, true }, { 8, false } },      // 2.64 trap: the tonic holds, one move at the end
                                            i_i_VI_v     { { 0, true }, { 0, true }, { 8, false }, { 7, true } },
                                            i_i_i_i      { { 0, true }, { 0, true }, { 0, true }, { 0, true } },
+                                           i_i_VI_VI    { { 0, true }, { 0, true }, { 8, false }, { 8, false } },
+                                           i_i_iv_iv    { { 0, true }, { 0, true }, { 5, true }, { 5, true } },
                                            iv_v_i_i     { { 5, true }, { 7, true }, { 0, true }, { 0, true } },
                                            I_V_vi_IV    { { 0, false }, { 7, false }, { 9, true }, { 5, false } },
                                            ii_V_I_vi    { { 2, true }, { 7, false }, { 0, false }, { 9, true } },
@@ -70,10 +74,16 @@ namespace Architect
               true, { i_VI_III_VII, i_VI_iv_V, i_iv_VI_v }, true, false, 2,
               "Plucked Guitar", "Warm Analog Pad Dark", "Eerie Keys", "Glass Bell", 0.75, rapForm, -9.0, true },
             { "Drill", "drill uk ny brooklyn sliding", 138, 145, true, 0.5, "Drill Smoke",
-              { "x.....x...x.....", "x..x......x..x..", "x.....x....x...." }, "........x.....x.", false, "...g......g.....",
-              8, true, 0.3, "....x...........", "..x......x......", true, true, 0.7, 0.3,
-              true, { i_VI_III_VII, i_iv_VI_v, iv_v_i_i }, false, false, 0,
-              "Drill Piano Dark", "Drill Strings Low", "Drill Bell", "Drill Vox", 0.75, rapForm, -8.0 },
+              { "x.....x...x.....", "x..x......x..x..", "x.....x....x...." }, "........x.......", false, "................",
+              8, true, 0.3, "....x...........", "................", true, true, 0.7, 0.3,
+              true, { i_i_VI_VI, i_i_iv_iv, i_i_VI_VII }, false, false, 0,
+              "Drill Strings Low", "Drill Strings Low", "Drill Piano Dark", "Drill Vox", 0.75, rapForm, -8.0, false,
+              // 2.67 drill, written the way trap was: looked up on the right grid, then phrases. Hats 3+3+2 (steps 1, 4, 7, 9,
+              // 12, 15); the snare on beat 3 of one bar and beat 4 of the next ("the lurch"); few kicks; an 808 that slides
+              // up an octave and back, or to a fifth below.
+              { { "x.........x.....|x.....x...x.....|x.........x.....|x.....x...x..x..", "r.........r.....|r.....r...O.R...|r.........r.....|x.....x...s..R..", "........x.......|............x..." },
+                { "x.............x.|x..x..x.......x.|x.............x.|x..x..x.....x.x.", "r.............r.|d..d..d.......O.|R.............r.|d..d..d.....o.R.", "........x.......|............x..." },
+                { "x.....x.........|x.........x..x..|x.....x.........|x..x......x.x...", "r.....r.........|r.........o..R..|r.....r.........|s..s......r.O...", "........x.......|............x..." } }, true },
             { "Boom Bap", "boom bap 90s east coast golden sample dusty", 84, 96, false, 0.58, "Boom Bap Crates",
               { "x.......x.x.....", "x......x..x.....", "x.x.....x.x.....", "x.......x..x...." }, "....x.......x...", false, ".......g.g......",
               8, false, 0.0, "..............x.", "................", false, false, 0.0, 0.0,
@@ -183,7 +193,7 @@ namespace Architect
     struct Request
     {
         juce::String style; double bpm = 0; int keyRoot = -1; int minor = -1; juce::uint32 seed = 1; int bars = 0;
-        juce::String kickPhrase, subPhrase;   // 2.66: the kick, and the 808 line, written out bar by bar (see build_beat kick_phrase / sub_phrase)
+        juce::String kickPhrase, subPhrase, snarePhrase;   // 2.66: the kick, and the 808 line, written out bar by bar (see build_beat kick_phrase / sub_phrase)
         int loopBars = 0;            // > 0: one full-energy section of this many bars that loops cleanly (no fill, no drop)
         const SqRef::Result* reference = nullptr;
         const StyleCard* card = nullptr;     // 1.96: play this card exactly (an Atlas style record); style is then ignored
@@ -340,13 +350,15 @@ namespace Architect
         juce::String kickA = card.kicks[(size_t) rng.range (0, (int) card.kicks.size() - 1)], kickB = kickA;
         for (int tries = 0; tries < 8 && kickB == kickA; ++tries) kickB = card.kicks[(size_t) rng.range (0, (int) card.kicks.size() - 1)];
         // 2.66: a kick phrase of several bars ("x.....x...x.....|x.....x......xx.") and an 808 line of its own, given by the caller
-        juce::StringArray kickBars, subBars;
+        juce::StringArray kickBars, subBars, snareBars;
+        snareBars.addTokens (rq.snarePhrase, "|", ""); snareBars.trim(); snareBars.removeEmptyStrings();
         kickBars.addTokens (rq.kickPhrase, "|", ""); kickBars.trim(); kickBars.removeEmptyStrings();
         subBars.addTokens (rq.subPhrase, "|", ""); subBars.trim(); subBars.removeEmptyStrings();
         if (kickBars.isEmpty() && subBars.isEmpty() && ref == nullptr && ! card.grooves.empty())
         {
             const auto& g = card.grooves[(size_t) (rq.seed % (juce::uint32) card.grooves.size())];   // by the seed alone, so the rest of the beat is as it was
-            kickBars.addTokens (g.first, "|", ""); subBars.addTokens (g.second, "|", "");
+            kickBars.addTokens (g.kick, "|", ""); subBars.addTokens (g.sub, "|", "");
+            if (g.snare != nullptr && snareBars.isEmpty()) snareBars.addTokens (g.snare, "|", "");
         }
         juce::String snareRow = card.snare; int hatRate = card.hatRate; double rollProb = card.rollProb, glideProb = card.glideProb;
         if (ref != nullptr)
@@ -384,10 +396,12 @@ namespace Architect
         // minor-key figure that repeats. So: one bar on the natural minor, an eighth-note rhythm from a small set, small
         // steps around the fifth and the root with the flat sixth leaning on the fifth; bar two is bar one with an
         // ending that comes home to the root. It is played as written over every chord.
-        const bool trapWriting = card.burstHats && ! card.sevenths && ref == nullptr && p.minor;   // the seventh-chord trap card keeps the older melody: its V7 has a note this figure does not
+        const bool trapWriting = (card.burstHats || card.figure) && ! card.sevenths && ref == nullptr && p.minor;   // the seventh-chord trap card keeps the older melody: its V7 has a note this figure does not
         if (trapWriting)
         {
-            static const char* const rhythms[] = { "x.xx.x..", "xx.x.xx.", "x..x..x.", "x.x.x.xx", "xxx.x.x.", "x.xx..x." };
+            static const char* const busy[] = { "x.xx.x..", "xx.x.xx.", "x..x..x.", "x.x.x.xx", "xxx.x.x.", "x.xx..x." };
+            static const char* const bare[] = { "x..x..x.", "x.....x.", "x..x....", "x.x...x.", "x...x.x.", "x..x.x.." };   // 2.67 drill: "three to five notes with gaps"
+            const auto* rhythms = card.melodyDensity < 0.8 ? bare : busy;
             static const int scale[] = { 0, 2, 3, 5, 7, 8, 10 };
             auto semis = [&] (int d) { return scale[((d % 7) + 7) % 7] + 12 * (d >= 0 ? d / 7 : -1); };
             const juce::String row = rhythms[rng.range (0, 5)];
@@ -412,6 +426,30 @@ namespace Architect
                     if (bar == 1 && k + 1 == starts.size()) dd = degs[0] >= 7 ? 7 : 0;                    // home
                     if (bar == 1 && k + 2 == starts.size() && starts.size() > 2) dd = degs[0] >= 7 ? 8 : 1;   // the step above it
                     motif.push_back ({ bar * 4.0 + st, juce::jmin (1.0, next - st), 0, semis (dd) });
+                }
+        }
+        // 2.67 drill's own tune. With trap's figure, held triads and stabs, the owner heard "the trap beat just with different
+        // drums". What is written down about the records he names: "sinister, piano-led"; strings "mostly in intervals of
+        // perfect fourths and fifths"; three to five notes with gaps; half-step moves for tension. So: a low piano in
+        // octaves on the hats' own rhythm (beats 1, 2-and, 4), a cell that leans a semitone - root to flat second, fifth to
+        // flat sixth, root to the note under it - answered in bar two and brought home; and under it strings holding bare
+        // fifths, no third.
+        const bool drillWriting = trapWriting && card.figure && ! card.burstHats;
+        if (drillWriting)
+        {
+            static const double places[4][4] = { { 0.0, 1.5, 3.0, -1 }, { 0.0, 1.5, -1, -1 }, { 0.0, 1.5, 3.0, 3.5 }, { 0.0, 3.0, -1, -1 } };
+            static const int cells[5][4] = { { 0, 1, 0, 1 }, { 7, 8, 7, 3 }, { 0, 3, 1, 0 }, { 0, -1, 0, 3 }, { 7, 3, 1, 0 } };
+            juce::Random dr ((juce::int64) rq.seed * 104729 + 11);
+            const auto& pl = places[dr.nextInt (4)]; const auto& ce = cells[dr.nextInt (5)];
+            motif.clear();
+            for (int bar = 0; bar < 2; ++bar)
+                for (int k = 0; k < 4 && pl[k] >= 0; ++k)
+                {
+                    const bool last = k == 3 || pl[k + 1] < 0;
+                    int sem = ce[k];
+                    if (bar == 1) sem = last ? 0 : (k == 0 ? (ce[0] >= 7 ? 3 : ce[0] + 3) : ce[k]);      // the answer starts a third away and ends on the root
+                    const double next = last ? 4.0 : pl[k + 1];
+                    motif.push_back ({ bar * 4.0 + pl[k], juce::jmin (1.4, next - pl[k]), 0, sem });
                 }
         }
         auto ladder = [&] (int degree, int base) { const int n = (int) pen.size(); return base + p.keyRoot + 12 * (degree / n) + pen[(size_t) (degree % n)]; };
@@ -464,7 +502,7 @@ namespace Architect
                         const double t = b0 + stepBeat (i, p.swing);
                         const bool fillZone = lastBar && i >= 12 && ! bridge;
                         if (fullDrums && on (kick, i) && ! (dropKick && i >= 8)) dc.notes.push_back ({ nKick, t, 0.25, clampVel ((i == 0 ? 118 : 104) + rng.range (-5, 5)) });
-                        if (fullDrums && on (snareRow, i) && ! fillZone)
+                        if (fullDrums && on (snareBars.isEmpty() ? snareRow : snareBars[b % snareBars.size()], i) && ! fillZone)
                         {
                             dc.notes.push_back ({ nSnare, t, 0.25, clampVel (112 + rng.range (-4, 4)) });
                             if (card.clapLayer || hook) dc.notes.push_back ({ nClap, t + 0.012, 0.25, clampVel (98 + rng.range (-5, 5)) });
@@ -609,7 +647,8 @@ namespace Architect
                     double sum = 0; for (int n : v) sum += n; voiceCentre = 0.7 * voiceCentre + 0.3 * (sum / (double) v.size());
                     const int rhythm = (intro || outro || bridge) ? 0 : card.chordRhythm;
                     const int velBase = hook ? 86 : 74;
-                    if (rhythm == 0) for (int n : v) kc.notes.push_back ({ n, b0, 3.9, clampVel (velBase + rng.range (-5, 5)) });
+                    if (rhythm == 0 && drillWriting) { const int r0 = 48 + chord.rootPc - (chord.rootPc > 6 ? 12 : 0); for (int n : { r0, r0 + 7, r0 + 12 }) kc.notes.push_back ({ n, b0, 3.9, clampVel (velBase - 6 + rng.range (-4, 4)) }); }   // bare fifths
+                    else if (rhythm == 0) for (int n : v) kc.notes.push_back ({ n, b0, 3.9, clampVel (velBase + rng.range (-5, 5)) });
                     else if (rhythm == 1)
                     {
                         static const double hitsA[] = { 0.0, 1.5, 2.5 }, hitsB[] = { 0.0, 0.75, 2.0, 3.5 };
@@ -647,7 +686,8 @@ namespace Architect
                             if (sparse && (std::fmod (m.start, 2.0) > 0.01)) continue;
                             if (m.semis > -100)   // 2.64 trap: the figure as written, every time; the bell an octave up
                             {
-                                into.notes.push_back ({ base + (base == 60 ? 12 : 0) + p.keyRoot + m.semis + lift, b0 + (m.start - mb * 4.0), juce::jmax (0.2, m.len * 0.92), clampVel (velBase + (std::fmod (m.start, 1.0) < 0.01 ? 4 : -6) + rng.range (-4, 4)) });
+                                if (drillWriting && base == 60) into.notes.push_back ({ 36 + p.keyRoot + m.semis + lift, b0 + (m.start - mb * 4.0), juce::jmax (0.2, m.len * 0.92), clampVel (velBase - 8 + rng.range (-4, 4)) });   // the piano's lower octave
+                                into.notes.push_back ({ base + (base == 60 ? (card.burstHats ? 12 : drillWriting ? -12 : 0) : 0) + p.keyRoot + m.semis + lift,   /* trap's bell sits an octave up; drill's low strings do not (2.67: the bell an octave up scored 1-2, the same notes on low strings 5) */ b0 + (m.start - mb * 4.0), juce::jmax (0.2, m.len * 0.92), clampVel (velBase + (std::fmod (m.start, 1.0) < 0.01 ? 4 : -6) + rng.range (-4, 4)) });
                                 continue;
                             }
                             int deg = m.degree;
