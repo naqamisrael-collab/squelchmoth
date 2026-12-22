@@ -183,6 +183,7 @@ namespace DrumKit
                 s.hatBp = 10000; s.hatHp = 7800; s.hatRatio = 1.12; s.hatNoise = 0.45f; s.perc = Perc::clave; s.rideDecay = 0.9;
                 break;
             case 15: // R&B Velvet
+                s.designed = true; s.room = 0.08f;   // 2.68: the second engine's kick, hats and crash; a little room on snare and clap
                 s.kickBase = 50; s.kickDecay = 0.5; s.kickDrive = 1.3f; s.clickAmt = 0.3f;
                 s.snareTone = 190; s.snareBp = 2600; s.wireDecay = 0.15; s.wireGain = 0.8f; s.rimFreq = 1100;
                 s.clapBp = 2000; s.clapTail = 0.06; s.hatNoise = 0.3f; s.hatRatio = 0.97; s.hatClosedDecay = 0.035;

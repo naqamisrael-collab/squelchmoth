@@ -110,11 +110,11 @@ void registerRackTools()
          " write - steps: 'x..xX.g.3...' on a channel (x hit, X accent, g ghost, ? 50% chance, 2-8 roll); append false (default) replaces the row.\n"
          " lane - get/set a whole Graph Editor lane: lane velocity|gate|chance|shift|repeat|note|release|pitch|pan|modx|mody, values array (one per step) or value for every step; omit values to read.\n"
          " fill (every 2/4/8, offset) / euclid (hits, of, rotate) / rotate (by) / clear / dice (density 0-1) / humanise (amount 0-1) / double / halve / length (steps: per-channel polymeter length) / copy / paste on a channel.\n"
-         " starter - Beat Starter: fill the kit channels of a pattern with a genre groove (genre) - channels named Kick/Snare/Clap/Hat... are recognised.\n"
+         " starter - Beat Starter: fill the kit channels of a pattern with one whole genre groove (genre; groove 1.. picks which, otherwise one is rolled). A groove is two or four bars written together - kick, 808, snare and hats - and the pattern takes its length. Trap and Drill hold the grooves that passed by ear. Channels named Kick/Snare/Clap/Hat... are recognised.\n"
          " to_piano_roll / to_steps - convert the channel's pattern content. burn_to_midi - play the channel's MIDI clips through its Channel Settings (arpeggiator, echo, gate, shift) and write the result as real notes (arp and echo then switch off). notes - piano-roll channel: notes [{pitch, start_beat, length_beats, velocity}] (replace true clears first; omit notes to read). audition - play the channel's root note once (velocity).\n"
          " open - show the Channel Rack window (or the Beat page with page true).",
          R"json({"type":"object","properties":{"action":{"type":"string","enum":["list","add","add_existing","remove","clone","move","set","step","write","lane","fill","euclid","rotate","clear","dice","humanise","double","halve","length","copy","paste","starter","to_piano_roll","to_steps","burn_to_midi","notes","audition","open"]},
-            "channel":{"type":["string","integer"]},"track":{"type":["string","integer"]},"pattern":{"type":["string","integer"]},"type":{"type":"string"},"what":{"type":"string"},"name":{"type":"string"},"colour":{"type":"string"},"count":{"type":"integer"},"to":{"type":"integer"},
+            "channel":{"type":["string","integer"]},"track":{"type":["string","integer"]},"pattern":{"type":["string","integer"]},"type":{"type":"string"},"what":{"type":"string"},"name":{"type":"string"},"colour":{"type":"string"},"count":{"type":"integer"},"groove":{"type":"integer"},"to":{"type":"integer"},
             "mute":{"type":"boolean"},"solo":{"type":"boolean"},"volume_db":{"type":"number"},"pan":{"type":"number"},"root_note":{"type":["string","integer"]},"zip":{"type":"boolean"},"group":{"type":"string"},
             "step":{"type":"integer"},"on":{"type":"boolean"},"velocity":{"type":"integer"},"gate":{"type":"number"},"chance":{"type":"number"},"shift":{"type":"number"},"repeat":{"type":"integer"},"note":{"type":["string","integer"]},"release":{"type":"number"},"pitch":{"type":"number"},"modx":{"type":"number"},"mody":{"type":"number"},
             "steps":{"type":["string","integer"]},"append":{"type":"boolean"},"notes":{"type":"array"},"replace":{"type":"boolean"},"lane":{"type":"string"},"values":{"type":"array"},"value":{"type":["number","string"]},"detail":{"type":"boolean"},
@@ -173,27 +173,29 @@ void registerRackTools()
                  if (g == nullptr) for (auto& gg : genres) if (juce::String (gg.name).containsIgnoreCase (str (a, "genre"))) { g = &gg; break; }
                  if (g == nullptr) g = &genres[(size_t) rnd.nextInt ((int) genres.size())];
                  juce::StringArray written;
+                 // 2.68: one whole groove (kick, 808, snare, hats written together) at its own length; "groove": 1.. picks one
+                 const int nG = BeatLab::numGrooves (*g);
+                 const int gi = has (a, "groove") ? juce::jlimit (0, nG - 1, (int) num (a, "groove", 1) - 1) : rnd.nextInt (nG);
+                 Rack::setPatternSteps (ed, pat, BeatLab::grooveSteps (*g, gi));
                  for (auto t : Rack::channels (ed))
                  {
                      const int soundIdx = t->state.hasProperty ("sqmKitSound") ? (int) t->state.getProperty ("sqmKitSound") : -1;
                      int rowIdx = soundIdx;
                      if (rowIdx < 0) { for (int k = 0; k < DrumKit::numSounds; ++k) if (t->getName().containsIgnoreCase (DrumKit::sounds[k].name)) { rowIdx = k; break; } }
                      if (rowIdx < 0) continue;
-                     for (auto& ri : g->rows)
-                     {
-                         if (ri.channel != rowIdx || ri.options.empty()) continue;
-                         auto sc = Rack::stepClip (*t, pat, true); if (! sc) break;
-                         auto p = sc->getPattern (0);
-                         BeatLab::clearRow (*sc, p, 0);
-                         BeatLab::writeGrooveString (*sc, p, 0, ri.options[(size_t) rnd.nextInt ((int) ri.options.size())], rnd);
-                         written.add (t->getName());
-                         break;
-                     }
+                     juce::String row;
+                     for (auto& ri : g->rows) if (ri.channel == rowIdx) { row = BeatLab::grooveRow (ri, gi); break; }
+                     auto sc = Rack::stepClip (*t, pat, true); if (! sc) continue;
+                     auto p = sc->getPattern (0);
+                     BeatLab::clearRow (*sc, p, 0);
+                     if (! row.containsAnyOf ("xXog2345678")) continue;      // a row the groove leaves empty is cleared, not reported as written
+                     BeatLab::writeGrooveString (*sc, p, 0, row, rnd, rowIdx == BeatLab::hat ? 92 : 104);
+                     written.add (t->getName());
                  }
                  Rack::setPatternSwing (ed, pat, g->swing);
                  Rack::syncPatternClips (ed, pat);
                  if (ui.onRackChanged) ui.onRackChanged();
-                 return ToolResult::ok (juce::String (g->name) + ": " + written.joinIntoString (", "));
+                 return ToolResult::ok (juce::String (g->name) + " (groove " + juce::String (gi + 1) + " of " + juce::String (nG) + ", " + juce::String (BeatLab::grooveSteps (*g, gi) / 16) + " bars): " + written.joinIntoString (", "));
              }
 
              auto t = rackChannelArg (a, err);

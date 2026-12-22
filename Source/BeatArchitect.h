@@ -31,9 +31,10 @@ namespace Architect
         std::vector<SectionSpec> form;
         double lufs;
         bool burstHats = false;                                     // 2.63: eighth-note hats with short bursts inside the bar (trap) instead of a constant grid
-        struct Groove { const char* kick; const char* sub; const char* snare = nullptr; };
+        struct Groove { const char* kick; const char* sub; const char* snare = nullptr; const char* hat = nullptr; const char* perc = nullptr; const char* rim = nullptr; const char* open = nullptr; };   // 2.68: the whole kit can be written out
         std::vector<Groove> grooves;   // 2.66: kick phrases with the 808 line that goes with each (see Request::kickPhrase); one is picked by the seed
         bool figure = false;                                        // 2.67: the short repeating minor figure, held chords and stabs that trap got in 2.64, without trap's hats
+        bool lick = false;                                          // 2.68 r&b: an empty bar, then a short guitar lick that answers the chords
     };
 
     inline const std::vector<StyleCard>& cards()
@@ -47,6 +48,10 @@ namespace Architect
                                            i_i_VI_v     { { 0, true }, { 0, true }, { 8, false }, { 7, true } },
                                            i_i_i_i      { { 0, true }, { 0, true }, { 0, true }, { 0, true } },
                                            i_i_VI_VI    { { 0, true }, { 0, true }, { 8, false }, { 8, false } },
+                                           IV_V_vi_vi   { { 5, false }, { 7, false }, { 9, true }, { 9, true } },      // 2.68 r&b: cycles of sevenths that keep moving
+                                           vi_V_iii_IV  { { 9, true }, { 7, false }, { 4, true }, { 5, false } },
+                                           iii_IV_ii_V  { { 4, true }, { 5, false }, { 2, true }, { 7, false } },
+                                           ii_iii_IV_V  { { 2, true }, { 4, true }, { 5, false }, { 7, false } },
                                            i_i_iv_iv    { { 0, true }, { 0, true }, { 5, true }, { 5, true } },
                                            iv_v_i_i     { { 5, true }, { 7, true }, { 0, true }, { 0, true } },
                                            I_V_vi_IV    { { 0, false }, { 7, false }, { 9, true }, { 5, false } },
@@ -99,11 +104,20 @@ namespace Architect
               8, false, 0.0, "......x.......x.", "..x...x...x...x.", false, false, 0.0, 0.0,
               true, { i_VII_VI_VII, i_iv_VI_v }, true, false, 1,
               "Funk Keys", "Synth Strings 80s", "Lead Synth", "Synth Brass Soft", 0.75, rapForm, -9.0 },
-            { "R&B", "rnb r&b contemporary slow smooth soul", 60, 80, false, 0.56, "R&B Velvet",
-              { "x.........x.....", "x......x..x.....", "x.....x...x....." }, "....x.......x...", false, ".......g.......g",
+            { "R&B", "rnb r&b contemporary slow smooth soul", 60, 80, false, 0.56, "Neon Trap - Tight",   /* round four: the same pattern scored best on these drums, not on R&B Velvet */
+              { "x.........x.....", "x......x..x.....", "x.....x...x....." }, "....x.......x...", true, "................",
               16, false, 0.15, "..............x.", "................", true, true, 0.3, 0.1,
-              false, { ii_V_I_vi, IV_V_iii_vi, vi_IV_I_V, I_vi_ii_V }, true, true, 0,
-              "Electric Piano Bell", "Warm Analog Pad Wide", "Glass Bell Long", "Vox Pad", 0.5, rnbForm, -10.0 },
+              false, { IV_V_vi_vi, vi_V_iii_IV, iii_IV_ii_V, ii_iii_IV_V }, true, true, 3,
+              "Electric Piano Bell", "Warm Analog Pad Wide", "Glass Bell Long", "Vox Pad", 0.5, rnbForm, -10.0, false,
+              // 2.68 r&b, written the way trap and drill were. Counted at 60-80 with sixteen steps to the bar: backbeat on 2
+              // and 4 with a clap under it, swung sixteenth hats, a soft sparse kick, an 808 tuned to the chord that slides
+              // to the fifth or drops an octave. Minor, ninths, two chords held two bars each, rolled on an electric piano.
+              // The tune is not a figure: a bar of nothing, then a muted-guitar lick in the gap.
+              // Round four (the owner, six drum patterns under one piece of music, all scored 3): the bare slow jam on the
+              // short dry trap drums "is probably the best ive heard of all of them"; the bounce with a rim click "not too
+              // bad"; the busy trap bounce counted slow "sucks". The busy grooves of rounds one and two (1 and 2) are gone.
+              { { "x.........x.....|x.......x.x.....", "r.........r.....|r.......r.f.....", nullptr, "x.x.x.x.x.x.x.x.", "................", "................", "..............x.|................" },
+                { "x..x....x.x.....|x..x....x.x...x.", "r..r....r.r.....|r..r....r.r...S.", nullptr, "XxxxXxxxXxxxXxxx", "................", ".......x........|.......x......x.", "................" } }, false, true },
             { "Neo-Soul", "neo soul neosoul live gospel jazzy", 70, 95, false, 0.62, "Neo-Soul Dust",
               { "x.......x.x.....", "x..x....x.......", "x.......x..x...." }, "....x.......x...", false, "..g....g..g.....",
               8, false, 0.0, "..............x.", "................", false, false, 0.0, 0.0,
@@ -193,7 +207,7 @@ namespace Architect
     struct Request
     {
         juce::String style; double bpm = 0; int keyRoot = -1; int minor = -1; juce::uint32 seed = 1; int bars = 0;
-        juce::String kickPhrase, subPhrase, snarePhrase;   // 2.66: the kick, and the 808 line, written out bar by bar (see build_beat kick_phrase / sub_phrase)
+        juce::String kickPhrase, subPhrase, snarePhrase, hatPhrase, percPhrase, rimPhrase, openPhrase; int chordRhythm = -1;   // 2.66: the kick, and the 808 line, written out bar by bar (see build_beat kick_phrase / sub_phrase)
         int loopBars = 0;            // > 0: one full-energy section of this many bars that loops cleanly (no fill, no drop)
         const SqRef::Result* reference = nullptr;
         const StyleCard* card = nullptr;     // 1.96: play this card exactly (an Atlas style record); style is then ignored
@@ -350,7 +364,9 @@ namespace Architect
         juce::String kickA = card.kicks[(size_t) rng.range (0, (int) card.kicks.size() - 1)], kickB = kickA;
         for (int tries = 0; tries < 8 && kickB == kickA; ++tries) kickB = card.kicks[(size_t) rng.range (0, (int) card.kicks.size() - 1)];
         // 2.66: a kick phrase of several bars ("x.....x...x.....|x.....x......xx.") and an 808 line of its own, given by the caller
-        juce::StringArray kickBars, subBars, snareBars;
+        juce::StringArray kickBars, subBars, snareBars, hatBars, percBars, rimBars, openBars;
+        auto bars = [] (juce::StringArray& into, const juce::String& phrase) { into.addTokens (phrase, "|", ""); into.trim(); into.removeEmptyStrings(); };
+        bars (hatBars, rq.hatPhrase); bars (percBars, rq.percPhrase); bars (rimBars, rq.rimPhrase); bars (openBars, rq.openPhrase);
         snareBars.addTokens (rq.snarePhrase, "|", ""); snareBars.trim(); snareBars.removeEmptyStrings();
         kickBars.addTokens (rq.kickPhrase, "|", ""); kickBars.trim(); kickBars.removeEmptyStrings();
         subBars.addTokens (rq.subPhrase, "|", ""); subBars.trim(); subBars.removeEmptyStrings();
@@ -359,6 +375,10 @@ namespace Architect
             const auto& g = card.grooves[(size_t) (rq.seed % (juce::uint32) card.grooves.size())];   // by the seed alone, so the rest of the beat is as it was
             kickBars.addTokens (g.kick, "|", ""); subBars.addTokens (g.sub, "|", "");
             if (g.snare != nullptr && snareBars.isEmpty()) snareBars.addTokens (g.snare, "|", "");
+            if (g.hat != nullptr && hatBars.isEmpty()) bars (hatBars, g.hat);
+            if (g.perc != nullptr && percBars.isEmpty()) bars (percBars, g.perc);
+            if (g.rim != nullptr && rimBars.isEmpty()) bars (rimBars, g.rim);
+            if (g.open != nullptr && openBars.isEmpty()) bars (openBars, g.open);
         }
         juce::String snareRow = card.snare; int hatRate = card.hatRate; double rollProb = card.rollProb, glideProb = card.glideProb;
         if (ref != nullptr)
@@ -434,6 +454,29 @@ namespace Architect
         // octaves on the hats' own rhythm (beats 1, 2-and, 4), a cell that leans a semitone - root to flat second, fifth to
         // flat sixth, root to the note under it - answered in bar two and brought home; and under it strings holding bare
         // fifths, no third.
+        // 2.68 r&b's own tune: "a single sparse lead ... An empty bar can be more powerful than a busy one." Bar one is
+        // empty; bar two is four or five notes of the minor pentatonic falling from high up, off the beat, the last one
+        // held on the fifth or the root.
+        const bool rnbWriting = card.lick && ref == nullptr;
+        if (rnbWriting)
+        {
+            static const double places[4][5] = { { 0.5, 1.0, 1.75, 2.5, -1 }, { 0.0, 0.75, 1.5, 2.0, 3.0 }, { 1.0, 1.5, 2.25, 3.0, -1 }, { 0.5, 1.25, 2.0, 2.75, 3.5 } };
+            static const int pentMinor[] = { 0, 3, 5, 7, 10, 12, 15 }, pentMajor[] = { 0, 2, 4, 7, 9, 12, 14 };
+            const int* pent = p.minor ? pentMinor : pentMajor;
+            juce::Random lr ((juce::int64) rq.seed * 15485863 + 7);
+            const auto& pl = places[lr.nextInt (4)];
+            int count = 0; while (count < 5 && pl[count] >= 0) ++count;
+            int idx = 4 + lr.nextInt (3);
+            motif.clear();
+            for (int k = 0; k < count; ++k)
+            {
+                const bool last = k + 1 == count;
+                if (last) idx = lr.nextBool() ? 3 : (idx >= 4 ? 5 : 0);
+                motif.push_back ({ 4.0 + pl[k], last ? juce::jmin (1.5, 4.0 - pl[k]) : juce::jmin (0.75, pl[k + 1] - pl[k]), 0, pent[idx] });
+                const int step = lr.nextInt (4);                                   // down, down, stay, up
+                idx = juce::jlimit (0, 6, idx + (step < 2 ? -1 : step == 2 ? 0 : 1));
+            }
+        }
         const bool drillWriting = trapWriting && card.figure && ! card.burstHats;
         if (drillWriting)
         {
@@ -507,15 +550,32 @@ namespace Architect
                             dc.notes.push_back ({ nSnare, t, 0.25, clampVel (112 + rng.range (-4, 4)) });
                             if (card.clapLayer || hook) dc.notes.push_back ({ nClap, t + 0.012, 0.25, clampVel (98 + rng.range (-5, 5)) });
                         }
-                        if (fullDrums && i < (int) juce::String (card.rim).length() && card.rim[i] == 'g' && rng.chance (0.7)) dc.notes.push_back ({ nSnare, t, 0.2, clampVel (38 + rng.range (-8, 8)) });
-                        if (fullDrums && i < (int) juce::String (card.rim).length() && card.rim[i] == 'x' && (hook || rng.chance (0.6))) dc.notes.push_back ({ nRim, t, 0.2, clampVel (80 + rng.range (-8, 8)) });
-                        if ((hook || (verse && b >= sec.bars / 2)) && on (card.perc, i)) dc.notes.push_back ({ nPerc, t, 0.2, clampVel (74 + rng.range (-10, 10)) });
-                        if ((hook || verse) && on (card.openHat, i) && (hook || phraseEnd)) dc.notes.push_back ({ nOpen, t, 0.5, clampVel (88 + rng.range (-6, 6)) });
+                        // 2.68: a rim, percussion or open-hat row written out by the caller or the groove is played as written
+                        const juce::String rimRow = rimBars.isEmpty() ? juce::String (card.rim) : rimBars[b % rimBars.size()];
+                        if (fullDrums && i < rimRow.length() && rimRow[i] == 'g' && rng.chance (0.7)) dc.notes.push_back ({ nSnare, t, 0.2, clampVel (38 + rng.range (-8, 8)) });
+                        if (fullDrums && i < rimRow.length() && rimRow[i] == 'x' && (! rimBars.isEmpty() || hook || rng.chance (0.6))) dc.notes.push_back ({ nRim, t, 0.2, clampVel (80 + rng.range (-8, 8)) });
+                        if (! percBars.isEmpty()) { if (fullDrums && on (percBars[b % percBars.size()], i)) dc.notes.push_back ({ nPerc, t, 0.2, clampVel (66 + rng.range (-8, 8)) }); }
+                        else if ((hook || (verse && b >= sec.bars / 2)) && on (card.perc, i)) dc.notes.push_back ({ nPerc, t, 0.2, clampVel (74 + rng.range (-10, 10)) });
+                        if (! openBars.isEmpty()) { if (fullDrums && on (openBars[b % openBars.size()], i)) dc.notes.push_back ({ nOpen, t, 0.5, clampVel (86 + rng.range (-6, 6)) }); }
+                        else if ((hook || verse) && on (card.openHat, i) && (hook || phraseEnd)) dc.notes.push_back ({ nOpen, t, 0.5, clampVel (88 + rng.range (-6, 6)) });
                     }
                     // hats: the rate's grid with accent motion; triplet-feel grouping (3 + 3 + 2) for drill; rolls on phrase ends
                     const bool rollHere = phraseEnd && ! lastBar && rng.chance (rollProb) && fullDrums;
                     const int rollBeat = 3;
-                    if (card.tripletHats)
+                    if (! hatBars.isEmpty())
+                    {
+                        // 2.68: hats as written. X an accent, x a hit, g a ghost, r two thirty-seconds in the step.
+                        const juce::String row = hatBars[b % hatBars.size()];
+                        for (int i = 0; i < 16 && i < row.length(); ++i)
+                        {
+                            const auto c = row[i]; if (c != 'X' && c != 'x' && c != 'g' && c != 'r') continue;
+                            if (! fullDrums && i % 4 != 0) continue;                                  // half-strength sections: the beats only
+                            const double t = b0 + stepBeat (i, p.swing);
+                            if (c == 'r') { dc.notes.push_back ({ nHat, b0 + i * 0.25, 0.08, clampVel (84 + rng.range (-4, 4)) }); dc.notes.push_back ({ nHat, b0 + i * 0.25 + 0.125, 0.08, clampVel (68 + rng.range (-4, 4)) }); continue; }
+                            dc.notes.push_back ({ nHat, t, 0.2, clampVel ((c == 'X' ? 104 : c == 'x' ? 84 : 56) + rng.range (-5, 5)) });
+                        }
+                    }
+                    else if (card.tripletHats)
                     {
                         static const int pat[] = { 0, 3, 6, 8, 11, 14 };
                         for (int i : pat) if (! (rollHere && i >= rollBeat * 4)) dc.notes.push_back ({ nHat, b0 + i * 0.25, 0.2, clampVel ((i % 8 == 0 ? 104 : 84) + rng.range (-6, 6)) });
@@ -645,10 +705,27 @@ namespace Architect
                 {
                     auto v = voice (chord, voiceCentre);
                     double sum = 0; for (int n : v) sum += n; voiceCentre = 0.7 * voiceCentre + 0.3 * (sum / (double) v.size());
-                    const int rhythm = (intro || outro || bridge) ? 0 : card.chordRhythm;
+                    const int rhythm = (intro || outro || bridge) ? 0 : (rq.chordRhythm >= 0 ? rq.chordRhythm : card.chordRhythm);
                     const int velBase = hook ? 86 : 74;
                     if (rhythm == 0 && drillWriting) { const int r0 = 48 + chord.rootPc - (chord.rootPc > 6 ? 12 : 0); for (int n : { r0, r0 + 7, r0 + 12 }) kc.notes.push_back ({ n, b0, 3.9, clampVel (velBase - 6 + rng.range (-4, 4)) }); }   // bare fifths
                     else if (rhythm == 0) for (int n : v) kc.notes.push_back ({ n, b0, 3.9, clampVel (velBase + rng.range (-5, 5)) });
+                    else if (rhythm == 3)
+                    {
+                        // 2.68 r&b: the chord rolled from the bottom up, the top note the loudest, held; its top two notes touched
+                        // again late in the bar. "Roll the notes slightly, let the top note be louder."
+                        for (size_t k = 0; k < v.size(); ++k)
+                            kc.notes.push_back ({ v[k], b0 + (double) k * 0.045, 3.7 - (double) k * 0.045, clampVel (velBase - 8 + (k + 1 == v.size() ? 14 : (int) k * 2) + rng.range (-4, 4)) });
+                        if (b % 2 == 1 && v.size() >= 2)
+                            for (size_t k = v.size() - 2; k < v.size(); ++k) kc.notes.push_back ({ v[k], b0 + 2.5 + (double) (k + 2 - v.size()) * 0.04, 0.9, clampVel (velBase - 14 + rng.range (-4, 4)) });
+                        // the push: the next bar's chord arrives an eighth early, short and quiet, when the chord is about to change
+                        const Chord& nx = ch[(size_t) ((b + 1) % (int) ch.size())];
+                        if (nx.rootPc != chord.rootPc && ! lastBar)
+                        {
+                            const auto nv = voice (nx, voiceCentre);
+                            for (size_t k = nv.size() > 3 ? nv.size() - 3 : 0; k < nv.size(); ++k) kc.notes.push_back ({ nv[k], b0 + 3.5, 0.42, clampVel (velBase - 12 + rng.range (-4, 4)) });
+                            for (auto& n : kc.notes) if (n.start >= b0 && n.start < b0 + 0.5 && n.start + n.length > b0 + 3.45) n.length = b0 + 3.45 - n.start;   // the held chord lets go for it
+                        }
+                    }
                     else if (rhythm == 1)
                     {
                         static const double hitsA[] = { 0.0, 1.5, 2.5 }, hitsB[] = { 0.0, 0.75, 2.0, 3.5 };

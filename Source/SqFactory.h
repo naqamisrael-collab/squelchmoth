@@ -290,13 +290,15 @@ namespace SqFactory
             const auto kitName = item.upToLastOccurrenceOf (" Loop", false, false);
             const int kit = kitIndex (kitName); if (kit < 0) return false;
             auto a = loopHook() (cat, kit, 0); if (a == juce::File()) return false;
-            m->loadFile (0, a, 0, 0.5f, 2);
+            // 2.68: a factory loop is two or four bars long and says so in its name
+            auto barsOf = [] (const juce::File& f) { const auto n = f.getFileNameWithoutExtension(); const int at = n.indexOf (" bars"); const int b = at > 0 ? n.substring (0, at).fromLastOccurrenceOf (" ", false, false).getIntValue() : 2; return b > 0 ? b : 2; };
+            m->loadFile (0, a, 0, 0.5f, barsOf (a));
             if (m->numDecks() > 1)
             {
                 // deck B: the same groove's second variation on the genre's next kit - crossfade or play both
                 int kitB = kit;
                 for (auto& row : mandibleTable()) if (cat == row.genre) for (int i = 0; i < 3; ++i) if (kitName == row.kits[i]) kitB = kitIndex (row.kits[(i + 1) % 3]);
-                if (auto b = loopHook() (cat, juce::jmax (0, kitB), 1); b != juce::File()) m->loadFile (1, b, 0, 0.5f, 2);
+                if (auto b = loopHook() (cat, juce::jmax (0, kitB), 1); b != juce::File()) m->loadFile (1, b, 0, 0.5f, barsOf (b));
             }
             return true;
         }

@@ -2228,6 +2228,31 @@ inline int runSelfTest()
                 if (sq.getNumEvents() > 8) ++genresOk;
             }
             check (BeatLab::genres().size() == 17 && genresOk == 17, "Beat Starter writes a groove in all " + juce::String (genresOk) + " genres");
+            {
+                // 2.68: a starter is one whole groove - the rows that are rolled together were written together
+                const int tg = BeatLab::genreIndex ("Trap"); const auto& trapG = BeatLab::genres()[(size_t) tg];
+                juce::Random r2 (3);
+                BeatLab::starter (*clip, tg, r2);
+                auto pp = BeatLab::pattern (*clip);
+                const int g1 = (int) clip->state.getProperty ("sqmGroove", -1);
+                bool rowsMatch = pp.getNumNotes() == 64 && juce::isPositiveAndBelow (g1, 3);
+                for (auto& ri : trapG.rows)
+                {
+                    if (ri.channel >= clip->getChannels().size()) continue;
+                    const auto row = BeatLab::grooveRow (ri, juce::jmax (0, g1));
+                    for (int i = 0; i < pp.getNumNotes() && rowsMatch; ++i) if (pp.getNote (ri.channel, i) != (row[i % row.length()] != '.')) rowsMatch = false;
+                }
+                int kicksUnderSub = 0, subs = 0;
+                if (BeatLab::sub < clip->getChannels().size()) for (int i = 0; i < pp.getNumNotes(); ++i) if (pp.getNote (BeatLab::kick, i)) { ++subs; if (pp.getNote (BeatLab::sub, i)) ++kicksUnderSub; }
+                check (BeatLab::numGrooves (trapG) == 3 && rowsMatch && subs >= 8 && kicksUnderSub == subs,
+                       "Beat Starter rolls one whole groove: trap is four bars, every row from groove " + juce::String (g1 + 1) + ", an 808 under every kick (" + juce::String (kicksUnderSub) + " of " + juce::String (subs) + ")");
+                BeatLab::starter (*clip, tg, r2);
+                const int g2 = (int) clip->state.getProperty ("sqmGroove", -1);
+                bool noChance = true;
+                for (auto& gg : BeatLab::genres()) for (auto& ri : gg.rows) for (auto* o : ri.options) if (juce::String (o).containsChar ('?')) noChance = false;
+                check (g2 != g1 && noChance, "rolling again gives another groove, and no starter step is left to chance");
+                BeatLab::setNumSteps (*clip, 16);
+            }
             auto get = call ("beat_lab", R"({"track":"BL","action":"get"})");
             auto notesBefore = clip->generateMidiSequence (te::MidiList::TimeBase::beats).getNumEvents() / 2;
             call ("beat_lab", R"({"track":"BL","action":"to_piano_roll"})");
@@ -8097,6 +8122,38 @@ inline int runSelfTest()
 
     // ===================================================================== 1.15 Beat Intelligence L1: the Reference Listener
     {
+        std::cout << "\n-- 2.68 The Ear (listen): Squelchmoth hears its own work --\n";
+        {
+            // the measure itself: a 1 kHz tone at -20 dBFS in both channels is -20 LUFS, and sounds all the time
+            const double fs = 44100.0; juce::AudioBuffer<float> tone (2, (int) (fs * 4));
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < tone.getNumSamples(); ++i) tone.setSample (c, i, 0.1f * (float) std::sin (juce::MathConstants<double>::twoPi * 1000.0 * i / fs));
+            const auto h = SqEar::hear (tone, fs);
+            check (std::abs (h.loud - (-20.0)) < 0.4 && h.on > 0.95 && h.region (2) > -1.0, "the Ear's loudness: a 1 kHz tone at -20 dBFS reads " + juce::String (h.loud, 2) + " LUFS, sounding " + juce::String (juce::roundToInt (h.on * 100)) + " % of the time, energy in the middle");
+            // the judgement: a chord part level with the drums and never resting is "too loud", by about 9 dB in r&b
+            SqEar::Heard drums = h, keys = h; drums.name = "Drums"; drums.role = "drums"; keys.name = "Chords"; keys.role = "chords";
+            auto v1 = SqEar::judge ({ drums, keys }, nullptr, "r&b");
+            keys.loud -= 9.0;
+            auto v2 = SqEar::judge ({ drums, keys }, nullptr, "r&b");
+            bool tooLoud = false; double move = 0; for (auto& f : v1.findings) if (f.part == 1 && f.text.contains ("too loud")) { tooLoud = true; move = f.moveDb; }
+            bool levelFine = true; for (auto& f : v2.findings) if (f.part == 1) levelFine = false;
+            check (tooLoud && std::abs (move + 9.0) < 0.2 && levelFine, "a chord part as loud as the drums is heard as too loud (move " + juce::String (move, 1) + " dB), and 9 under them as in place");
+            // a built r&b beat is placed by ear, and listening to it again finds no part out of place
+            call ("new_session", R"({"name":"Ear"})");
+            const auto built = call ("build_beat", R"({"style":"r&b","seed":6,"rack":false,"steps":false})");
+            const auto again = call ("listen", R"({"start_bar":25,"end_bar":33,"style":"r&b"})");
+            check (built.contains ("LISTENED") && built.contains ("Whole mix:") && again.contains ("Whole mix:") && ! again.contains ("is too loud") && ! again.contains ("is too quiet"),
+                   "build_beat listens to its own hook and places every part against the drums; listening again finds none too loud or too quiet");
+            // the faults the owner named in round four are heard when they are put back: the chords 10 dB up
+            call ("update_track", R"({"track":"Chords","volume_db":-7})");
+            const auto loudKeys = call ("listen", R"({"start_bar":25,"end_bar":33,"style":"r&b"})");
+            const auto fixed = call ("listen", R"({"start_bar":25,"end_bar":33,"style":"r&b","apply":true})");
+            check (loudKeys.contains ("Chords is too loud") && fixed.contains ("Put right: Chords"), "with the chords pushed up the Ear says so in words, and apply moves the fader back");
+            // trap passed the owner's ear at the balance it has: the Ear reports on it and moves nothing
+            call ("new_session", R"({"name":"Ear trap"})");
+            const auto trapBuilt = call ("build_beat", R"({"style":"trap","seed":3,"rack":false,"steps":false})");
+            check (trapBuilt.contains ("LISTENED") && trapBuilt.contains ("nothing was moved") && ! trapBuilt.contains ("Balanced by ear"), "a trap beat is listened to and left as it passed");
+        }
+
         std::cout << "\n-- 1.15 Reference Listener (analyze_reference) --\n";
         const double startedAt = juce::Time::getMillisecondCounterHiRes();
         call ("new_session", R"({"name":"Selftest Reference"})");

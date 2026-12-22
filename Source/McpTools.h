@@ -52,6 +52,7 @@
 #include "VideoLane.h"
 #include "SqAdvisor.h"
 #include "SqHearing.h"
+#include "SqEar.h"
 #include "SqVinyl.h"
 #include "PtImport.h"
 #include "CaptureStore.h"
