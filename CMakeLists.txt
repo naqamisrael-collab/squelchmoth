@@ -35,6 +35,16 @@ juce_generate_juce_header (${TARGET_NAME})
 juce_add_binary_data (${TARGET_NAME}BinaryData SOURCES
     Resources/logo.svg
     Resources/hits/hit_crash_a.wav
+    Resources/textures/gated_signal_a.flac
+    Resources/textures/gated_signal_b.flac
+    Resources/textures/signal_cluster.flac
+    Resources/textures/signal_flutter.flac
+    Resources/textures/signal_ping.flac
+    Resources/textures/signal_riser.flac
+    Resources/textures/signal_sweep_up.flac
+    Resources/textures/space_bed_a.flac
+    Resources/textures/space_bed_b.flac
+    Resources/textures/space_drone.flac
     Resources/welcome_banner.jpg
     Resources/fonts/ScoreFont.otf
     Resources/licence/keys3.bin

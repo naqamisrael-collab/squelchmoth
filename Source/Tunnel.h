@@ -63,6 +63,12 @@ public:
     /** The path (secret) the control server listens on, so the reachability test can hit /health. */
     juce::String healthPath { "/health" };
 
+    /** True when the link's address stays the same every time (so a connector is added once). */
+    static bool addressIsPermanent (const juce::String& provider, const juce::String& ngrokToken)
+    {
+        return provider == "ngrok" && ngrokToken.trim().isNotEmpty();
+    }
+
     static juce::File getToolsDir()
     {
         return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
@@ -423,7 +429,7 @@ private:
         auto token = Prefs::ngrokToken().trim();
         if (token.isEmpty())
         {
-            setState (Stage::failed, "ngrok needs a free authtoken: sign up at ngrok.com, copy the authtoken from the dashboard into Preferences > Claude, then press Connect again.", {});
+            setState (Stage::failed, "The permanent link needs its free token: press MAKE THE LINK PERMANENT in the Claude panel and follow the three steps.", {});
             juce::Thread::sleep (500);
             signalThreadShouldExit();
             return false;

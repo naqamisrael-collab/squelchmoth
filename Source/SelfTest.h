@@ -3,6 +3,8 @@
 // exactly the way Claude does, and checks the results. Run:  Squelchmoth --selftest
 
 #include "McpServer.h"
+#include "Tunnel.h"
+#include "LocalLink.h"
 #include "Behaviours.h"
 #include "Licence.h"
 #include "ChatPanel.h"
@@ -534,6 +536,7 @@ inline int runSelfTest()
                     const int w = (int) st.getProperty ("w", 1500), h = (int) st.getProperty ("h", 700); juce::Image snap;
                     auto snapOf = [&] (juce::Component& c) { c.setSize (w, h); juce::MessageManager::getInstance()->runDispatchLoopUntil (400); snap = c.createComponentSnapshot (c.getLocalBounds(), true, 1.0f); };
                     if (st["shot"].toString() == "rack") { ChannelRackComponent rc (*session); rc.refresh(); snapOf (rc); }
+                    else if (st["shot"].toString() == "claude") { Tunnel tn; ClaudePanel cp (*session, server, tn, props); snapOf (cp); }
                     else
                     {
                         te::StepClip* sc = nullptr;
@@ -5390,6 +5393,101 @@ inline int runSelfTest()
             int good = 0;
             for (int k = 17; k < DrumKit::numKits; ++k) { auto files = DrumKit::ensureKit (*session, k); int ok = 0; for (auto& f : files) if (peakOf (f) > 0.05f) ++ok; if (ok == DrumKit::numSounds) ++good; }
             check (DrumKit::numKits == 27 && good == 10, "kits: " + juce::String (DrumKit::numKits) + " kits, the ten new ones render all twelve sounds (" + juce::String (good) + "/10)");
+            // 2.68: the recorded textures unpack from inside the app, play, and load in the slicer as they are (not stretched to the song)
+            {
+                int texOk = 0;
+                for (auto& r : SqFactory::recordedTable()) { auto f = SqFactory::recordedFile (r); if (f.existsAsFile() && peakOf (f) > 0.05f && juce::String (r.category) == "Texture" && r.bars == 0) ++texOk; }
+                check (texOk == (int) SqFactory::recordedTable().size() && texOk == 10, "recorded factory content: " + juce::String (texOk) + " textures unpack from inside the app and play");
+                call ("add_track", R"({"kind":"instrument","name":"TX","instrument":"Mandible"})");
+                const auto tx = call ("instrument", R"({"action":"preset","track":"TX","name":"Texture | Signal Riser"})");
+                check (! tx.containsIgnoreCase ("unknown") && ! tx.containsIgnoreCase ("not found") && ! tx.containsIgnoreCase ("No preset") && ! tx.startsWithIgnoreCase ("error") && tx.isNotEmpty(), "a texture loads in the slicer by name: " + tx.substring (0, 70));
+                call ("delete_track", R"({"track":"TX"})");
+            }
+        }
+
+        // 2.68 The direct line to the Claude desktop app, and the permanent address for claude.ai
+        {
+            std::cout << "-- 2.68 Claude: the direct line (desktop app) and the permanent address\n";
+            check (Tunnel::addressIsPermanent ("ngrok", "tok") && ! Tunnel::addressIsPermanent ("ngrok", "  ") && ! Tunnel::addressIsPermanent ("cloudflare", "tok") && ! Tunnel::addressIsPermanent ("pinggy", "tok"),
+                   "only the fixed-address provider with its token counts as a permanent link");
+
+            // registering keeps everything else in the Claude desktop app's settings file
+            auto cd = dir.getChildFile ("claude-desktop-test"); cd.deleteRecursively(); cd.createDirectory();
+            auto cfg = cd.getChildFile ("claude_desktop_config.json");
+            cfg.replaceWithText (R"({"globalShortcut":"Alt+Space","mcpServers":{"other":{"command":"npx","args":["-y","something"]}}})");
+            auto why = LocalLink::addTo (cfg, LocalLink::entry());
+            auto after = juce::JSON::parse (cfg.loadFileAsString());
+            const auto mine = after["mcpServers"][LocalLink::entryName];
+            check (why.isEmpty() && after["globalShortcut"].toString() == "Alt+Space" && after["mcpServers"]["other"]["command"].toString() == "npx" && after["mcpServers"]["other"]["args"].size() == 2
+                   && mine["command"].toString() == LocalLink::helper().getFullPathName() && mine["args"].size() == 4 && mine["args"][0].toString() == "--link-file" && mine["args"][2].toString() == "--app",
+                   "adding Squelchmoth to the Claude desktop app keeps its other settings and servers, and points at the bridge and the address file");
+            check (cfg.getSiblingFile ("claude_desktop_config.json.before-squelchmoth").existsAsFile(), "the settings file as it was is kept beside it before the first change");
+            LocalLink::addTo (cfg, LocalLink::entry());
+            auto twice = juce::JSON::parse (cfg.loadFileAsString());
+            check (twice["mcpServers"].getDynamicObject() != nullptr && twice["mcpServers"].getDynamicObject()->getProperties().size() == 2, "adding it twice leaves one entry, not two");
+            LocalLink::removeFrom (cfg);
+            auto gone = juce::JSON::parse (cfg.loadFileAsString());
+            check (gone["mcpServers"][LocalLink::entryName].isVoid() && gone["mcpServers"]["other"]["command"].toString() == "npx" && gone["globalShortcut"].toString() == "Alt+Space", "removing it takes out only Squelchmoth");
+            auto broken = cd.getChildFile ("broken.json"); broken.replaceWithText ("{ this is not json");
+            check (LocalLink::addTo (broken, LocalLink::entry()).isNotEmpty() && broken.loadFileAsString() == "{ this is not json", "a settings file that cannot be read is left exactly as it is");
+            auto fresh = cd.getChildFile ("fresh.json");
+            check (LocalLink::addTo (fresh, LocalLink::entry()).isEmpty() && juce::JSON::parse (fresh.loadFileAsString())["mcpServers"][LocalLink::entryName]["command"].toString().isNotEmpty(), "with no settings file yet, one is made holding just Squelchmoth");
+
+           #if ! JUCE_WINDOWS
+            // the bridge itself: what the Claude desktop app would send, through the bridge, to this app and back
+            if (LocalLink::helper().existsAsFile())
+            {
+                const bool wasRunning = server.isRunning();
+                if (! wasRunning) server.start();
+                auto lf = cd.getChildFile ("link.txt"); lf.replaceWithText (server.getLocalUrl() + "\n");
+                auto in = cd.getChildFile ("in.txt"), out = cd.getChildFile ("out.txt");
+                in.replaceWithText (juce::String (R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"selftest","version":"1"}}})") + "\n"
+                                    + R"({"jsonrpc":"2.0","method":"notifications/initialized"})" + "\n"
+                                    + R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})" + "\n"
+                                    + R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_session","arguments":{}}})" + "\n");
+                auto runBridge = [&] (const juce::File& linkFileToUse)
+                {
+                    out.deleteFile();
+                    juce::ChildProcess p;
+                    const auto cmd = "(cat " + in.getFullPathName().quoted() + "; sleep 4) | " + LocalLink::helper().getFullPathName().quoted() + " --link-file " + linkFileToUse.getFullPathName().quoted()
+                                     + " --app /nonexistent > " + out.getFullPathName().quoted();
+                    if (p.start (juce::StringArray { "/bin/sh", "-c", cmd }))
+                    {
+                        // tools run on the message thread, which is this one: keep it turning while the bridge works, as the open app does
+                        const auto t0 = juce::Time::getMillisecondCounter();
+                        while (p.isRunning() && juce::Time::getMillisecondCounter() - t0 < 30000) juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+                    }
+                    juce::StringArray lines; lines.addLines (out.loadFileAsString()); lines.removeEmptyStrings();
+                    return lines;
+                };
+                auto lines = runBridge (lf);
+                int nTools = 0; bool init = false, sess = false, oneLineEach = true;
+                for (auto& l : lines)
+                {
+                    auto j = juce::JSON::parse (l); if (! j.isObject()) { oneLineEach = false; continue; }
+                    if ((int) j["id"] == 1) init = j["result"]["serverInfo"]["name"].toString().containsIgnoreCase ("squelchmoth") && j["result"]["instructions"].toString().length() > 200;
+                    if ((int) j["id"] == 2) nTools = j["result"]["tools"].size();
+                    if ((int) j["id"] == 3) sess = j["result"]["content"][0]["text"].toString().isNotEmpty() && ! (bool) j["result"]["isError"];
+                }
+                check (lines.size() == 3 && oneLineEach && init && nTools == (int) tools.getTools().size() && nTools > 150 && sess,
+                       "through the bridge: the handshake, all " + juce::String (nTools) + " tools and a real call come back, one message per line (" + juce::String (lines.size()) + " answers)");
+
+                // the app closed: the bridge answers alone with the one tool that opens it
+                auto nowhere = cd.getChildFile ("nowhere.txt"); nowhere.replaceWithText ("http://127.0.0.1:1/mcp/none\n");
+                auto alone = runBridge (nowhere);
+                juce::String only; bool told = false, initAlone = false;
+                for (auto& l : alone)
+                {
+                    auto j = juce::JSON::parse (l);
+                    if ((int) j["id"] == 1) initAlone = (bool) j["result"]["capabilities"]["tools"]["listChanged"];
+                    if ((int) j["id"] == 2 && j["result"]["tools"].size() == 1) only = j["result"]["tools"][0]["name"].toString();
+                    if ((int) j["id"] == 3) told = (bool) j["result"]["isError"] && j["result"]["content"][0]["text"].toString().contains ("open_squelchmoth");
+                }
+                check (alone.size() == 3 && initAlone && only == "open_squelchmoth" && told, "with the app closed the bridge still answers: one tool, open_squelchmoth, and a plain message for anything else");
+                if (! wasRunning) server.stop();
+            }
+            else std::cout << "   (the bridge program is not beside this build - its end-to-end check was skipped)\n";
+           #endif
         }
 
         // 5b. Burn to MIDI: an arpeggiated chord becomes real notes that sound exactly the same with the arpeggiator off

@@ -315,6 +315,7 @@ void register17Tools()
                  "To uninstall: Help > Uninstall Squelchmoth... in the app, or open \"Uninstall Squelchmoth\" in Applications. It asks for your Mac password once, then removes "
                  "Squelchmoth.app, the uninstaller, the installer receipt, preferences, caches, logs and the licence file. Your sessions, recordings, "
                  "Session File Backups and presets in Documents/Squelchmoth are KEPT unless you tick \"Also delete my sessions\". "
+                 "If Squelchmoth was added to the Claude desktop app, take it out first: CLAUDE panel > IN THE CLAUDE DESKTOP APP (REMOVE). "
                  "Claude can't run the uninstaller - you have to choose it yourself."));
          });
 
