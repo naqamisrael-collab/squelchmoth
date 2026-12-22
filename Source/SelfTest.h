@@ -3485,7 +3485,7 @@ inline int runSelfTest()
                 // are steps too - r&b went from 2 of 6 sections to all of them. And a loop from make_loop is a rack pattern.
                 {
                     call ("new_session", R"({"name":"Doubled hits"})");
-                    const auto rb = call ("build_beat", R"({"style":"r&b","seed":3,"mix":false})");
+                    const auto rb = call ("build_beat", R"({"style":"r&b","seed":3,"mix":false,"reference":false})");
                     int stepC = 0, midiC = 0, second = 0;
                     for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Drums") for (auto* c : t->getClips())
                     {
@@ -3627,7 +3627,7 @@ inline int runSelfTest()
                         for (int k = 0; k < 2; ++k)
                         {
                             call ("new_session", R"({"name":"Steps or notes"})");
-                            call ("build_beat", "{\"style\":\"" + juce::String (cs.style) + "\",\"seed\":" + juce::String (cs.seed) + ",\"mix\":false,\"steps\":" + (k == 0 ? "true" : "false") + "}");
+                            call ("build_beat", "{\"style\":\"" + juce::String (cs.style) + "\",\"seed\":" + juce::String (cs.seed) + ",\"mix\":false,\"reference\":false,\"steps\":" + (k == 0 ? "true" : "false") + "}");
                             w[k] = tmp ("sqm_sn_" + juce::String (k) + ".wav");
                             call ("bounce", R"({"path":")" + q (w[k]) + R"(","tracks":["Drums"],"start_bar":)" + juce::String (cs.bar) + R"(,"end_bar":)" + juce::String (cs.bar + 8) + R"(,"bit_depth":32,"dither":false})");
                             if (k == 0 && drums() != nullptr)
@@ -8237,7 +8237,7 @@ inline int runSelfTest()
             check (tooLoud && std::abs (move + 9.0) < 0.2 && levelFine, "a chord part as loud as the drums is heard as too loud (move " + juce::String (move, 1) + " dB), and 9 under them as in place");
             // a built r&b beat is placed by ear, and listening to it again finds no part out of place
             call ("new_session", R"({"name":"Ear"})");
-            const auto built = call ("build_beat", R"({"style":"r&b","seed":6,"rack":false,"steps":false})");
+            const auto built = call ("build_beat", R"({"style":"r&b","seed":6,"rack":false,"steps":false,"reference":false})");
             const auto again = call ("listen", R"({"start_bar":25,"end_bar":33,"style":"r&b"})");
             check (built.contains ("LISTENED") && built.contains ("Whole mix:") && again.contains ("Whole mix:") && ! again.contains ("is too loud") && ! again.contains ("is too quiet"),
                    "build_beat listens to its own hook and places every part against the drums; listening again finds none too loud or too quiet");
@@ -8250,6 +8250,57 @@ inline int runSelfTest()
             call ("new_session", R"({"name":"Ear trap"})");
             const auto trapBuilt = call ("build_beat", R"({"style":"trap","seed":3,"rack":false,"steps":false})");
             check (trapBuilt.contains ("LISTENED") && trapBuilt.contains ("nothing was moved") && ! trapBuilt.contains ("Balanced by ear"), "a trap beat is listened to and left as it passed");
+        }
+
+        // 2.69 building from the reference bank, and a room for the music
+        {
+            std::cout << "\n-- 2.69 The reference bank (build_beat by word) and the room --\n";
+            bool rowsFine = ! RefBank::table().empty(); int groups = 0; juce::StringArray seen;
+            for (auto& r : RefBank::table())
+            {
+                seen.addIfNotAlreadyThere (r.group);
+                if (r.bpm < 58 || r.bpm > 180 || juce::String (r.kick).isEmpty() || juce::String (r.snare).isEmpty()) rowsFine = false;
+                for (auto* row : { r.kick, r.snare, r.hat, r.sub })
+                    for (auto bar : juce::StringArray::fromTokens (juce::String (row), "|", ""))
+                        if (bar.length() != 16 || ! bar.containsOnly ("xXgro.-")) rowsFine = false;
+            }
+            groups = seen.size();
+            check (rowsFine && groups >= 4 && RefBank::table().size() >= 10, "the reference bank: " + juce::String ((int) RefBank::table().size()) + " references in " + juce::String (groups) + " styles, every row whole bars of sixteen steps");
+            check (RefBank::groupFor ("r&b slow jam") == "r&b" && RefBank::groupFor ("trap").isEmpty() && RefBank::groupFor ("uk drill").isEmpty() && RefBank::groupFor ("house").isEmpty() && RefBank::groupFor ("west coast bounce") == "west coast",
+                   "the bank answers for the styles it has heard and stays out of plain trap and drill");
+
+            call ("new_session", R"({"name":"Bank"})");
+            const auto pv = call ("build_beat", R"({"style":"r&b","seed":1,"preview":true})");
+            const auto pvOff = call ("build_beat", R"({"style":"r&b","seed":1,"preview":true,"reference":false})");
+            const auto pvOwn = call ("build_beat", R"({"style":"r&b","seed":1,"preview":true,"kick_phrase":"x.......x......."})");
+            const auto pvTrap = call ("build_beat", R"({"style":"trap","seed":1,"preview":true})");
+            const auto pvRec = call ("build_beat", R"({"style":"trap-soul","seed":1,"preview":true})");
+            const juce::String mark = "Built on a reference heard part by part";
+            check (pv.contains (mark) && ! pvOff.contains (mark) && ! pvOwn.contains (mark) && ! pvTrap.contains (mark) && ! pvRec.contains (mark),
+                   "build_beat by word builds on a reference; reference false, drums written out, plain trap and a record asked for by id do not");
+            const auto rb = RefBank::forGroup ("r&b");
+            const auto pv2 = call ("build_beat", R"({"style":"r&b","seed":1,"preview":true,"reference_pick":2})");
+            check (rb.size() >= 2 && pv.contains (juce::String (rb[0]->bpm, 1) + " BPM") && pv2.contains ("2 of " + juce::String ((int) rb.size())) && pv2.contains (juce::String (rb[1]->bpm, 1) + " BPM"),
+                   "the reference follows the seed, and reference_pick chooses another: " + pv.upToFirstOccurrenceOf (":", false, false).substring (0, 90));
+
+            const auto built = call ("build_beat", R"({"style":"r&b","seed":1,"rack":false,"steps":false})");
+            const double builtBpm = session->edit->tempoSequence.getTempo (0)->getBpm();
+            te::AudioTrack* room = nullptr; for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Room") room = t;
+            bool verb = false; if (room != nullptr) for (auto* pl : room->pluginList) if (pl->getName().containsIgnoreCase ("Atrium")) verb = true;
+            check (built.contains (mark) && std::abs (builtBpm - rb[0]->bpm) < 0.2 && room != nullptr && verb && built.contains ("Room: a plate on a bus") && ! built.contains ("Problems:"),
+                   "an r&b beat by word is built at the reference's tempo (" + juce::String (builtBpm, 1) + " BPM) with the music sent to a plate on a Room bus");
+            const bool remembered = session->edit->state.hasProperty ("sqmRefMusicUnder") || session->edit->state.hasProperty ("sqmRefBassUnder");
+            const auto again = call ("listen", R"({"start_bar":25,"end_bar":33,"style":"r&b"})");
+            check (remembered && again.contains ("Whole mix:") && ! again.contains ("is too loud:") && ! again.contains ("is too quiet:") && ! again.contains (" too loud: ") && ! again.contains (" too quiet: "),
+                   "the session remembers the reference's levels, and listening again finds the bass and the music where the reference has them");
+            call ("update_track", R"({"track":"Chords","volume_db":3})");
+            const auto pushed = call ("listen", R"({"start_bar":25,"end_bar":33,"style":"r&b"})");
+            check (pushed.contains ("The music as a whole is too loud"), "with the chords pushed up, the Ear says the music is above where the reference has it");
+
+            call ("new_session", R"({"name":"Bank trap"})");
+            const auto trapB = call ("build_beat", R"({"style":"trap","seed":3,"rack":false,"steps":false})");
+            bool trapRoom = false; for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Room") trapRoom = true;
+            check (! trapB.contains (mark) && ! trapRoom && ! session->edit->state.hasProperty ("sqmRefMusicUnder"), "trap is built as it passed: no reference, no room, no remembered levels");
         }
 
         std::cout << "\n-- 1.15 Reference Listener (analyze_reference) --\n";

@@ -785,6 +785,23 @@ In the MIDI Editor (double-click a MIDI clip, or **PIANO ROLL** in the rack):
 - Claude: `chords` (genres, list, preview, generate, stamp, nudge, detect, labels). Chord Track (a session-wide chord lane
   with Follow per channel) comes in 1.8.2.
 
+## F8. Beats built on references (2.69)
+
+Ask Claude for a beat by style ("an r&b beat", "west coast", "a Detroit beat", "Memphis", "melodic trap", "boom bap")
+and Squelchmoth builds it on one reference of that style from its **reference bank**: beats that were listened to
+part by part (drums, bass, music) and written down as numbers. From the reference come the tempo and key (unless you
+name your own), the drum rows that recur in it, where its 808 lands, how its chords move, and how the mix is balanced.
+The instruments, the chords' voicing and the tune are written fresh every time. The bank holds no audio and no names.
+
+- **Another reference**: another `seed`, or `reference_pick` (1, 2, 3...). **None**: `reference false` builds from the
+  style record alone. Writing a drum row or the chords yourself, or giving your own audio, also switches it off.
+- **Plain trap and drill** are built as before; they are not taken from the bank.
+- **Balance**: the bass and the music are set against the drums as the reference has them, then the whole mix is
+  compared with the reference's own middle (200 Hz to 3 kHz) and the music is moved, within limits, until it matches.
+  The session remembers those levels: `listen` judges the beat against them from then on.
+- **Room**: the chords, pad and tunes are sent to one plate reverb on a bus called Room; drums and 808 stay dry.
+  `reverb false` leaves it out (trap and drill have none unless you ask with `reverb true`).
+
 ## G. What Claude can do (143 tools + every menu command)
 
 Session: get_session, new_session, open_session, save_session, list_sessions, undo
