@@ -209,9 +209,30 @@ namespace Architect
         juce::String style; double bpm = 0; int keyRoot = -1; int minor = -1; juce::uint32 seed = 1; int bars = 0;
         juce::String kickPhrase, subPhrase, snarePhrase, hatPhrase, percPhrase, rimPhrase, openPhrase; int chordRhythm = -1;   // 2.66: the kick, and the 808 line, written out bar by bar (see build_beat kick_phrase / sub_phrase)
         int loopBars = 0;            // > 0: one full-energy section of this many bars that loops cleanly (no fill, no drop)
+        std::vector<ChordDeg> progression;   // 2.68: the chords to play, as steps of the key (from a reference heard part by part, or by hand)
         const SqRef::Result* reference = nullptr;
         const StyleCard* card = nullptr;     // 1.96: play this card exactly (an Atlas style record); style is then ignored
     };
+
+    /** "i - VI - III - VII" or "IV V vi vi" as steps of the key: capitals major, small letters minor, b and # move a step.
+        In a minor key III, VI and VII are the flat ones the key holds (3, 8 and 10 semitones up). */
+    inline std::vector<ChordDeg> progressionFrom (const juce::String& text, bool minorKey)
+    {
+        std::vector<ChordDeg> out;
+        for (auto tok : juce::StringArray::fromTokens (text.replaceCharacters ("-,|", "   "), " ", ""))
+        {
+            tok = tok.trim(); if (tok.isEmpty()) continue;
+            int shift = 0; while (tok.startsWithChar ('b') || tok.startsWithChar ('#')) { shift += tok.startsWithChar ('b') ? -1 : 1; tok = tok.substring (1); }
+            juce::String num; for (auto c : tok) { if (juce::String ("ivIV").containsChar (c)) num << c; else break; }
+            if (num.isEmpty()) continue;
+            const auto up = num.toUpperCase();
+            const int deg = up == "I" ? 0 : up == "II" ? 1 : up == "III" ? 2 : up == "IV" ? 3 : up == "V" ? 4 : up == "VI" ? 5 : up == "VII" ? 6 : -1;
+            if (deg < 0) continue;
+            static const int maj[] = { 0, 2, 4, 5, 7, 9, 11 }, min[] = { 0, 2, 3, 5, 7, 8, 10 };
+            out.push_back ({ (((minorKey ? min : maj)[deg] + shift) % 12 + 12) % 12, num == num.toLowerCase() });
+        }
+        return out;
+    }
 
     namespace detail
     {
@@ -297,7 +318,7 @@ namespace Architect
             const bool isSoft = n == "Lo-Fi" || n == "R&B" || n == "Boom Bap", isLive = n == "Neo-Soul" || n == "West Coast" || n == "Afrobeats", isClub = n == "House" || n == "Jersey Club" || n == "Amapiano" || n == "Reggaeton";
             const char* const* set = isSoft ? soft : isLive ? live : isClub ? club : hard;
             const juce::String ch = set[(rq.seed - 1) % 5];
-            if (ch.isNotEmpty()) p.kit = juce::String (card.kit) + " - " + ch;
+            if (ch.isNotEmpty() && ! juce::String (card.kit).contains (" - ")) p.kit = juce::String (card.kit) + " - " + ch;   // a card that already names a character keeps it
         } p.lufs = card.lufs; p.fromReference = ref != nullptr;
         p.bpm = rq.bpm > 0 ? rq.bpm : ref != nullptr ? std::round (ref->bpm) : (double) rng.range (card.bpmLo, card.bpmHi);
         p.swing = ref != nullptr ? juce::jlimit (0.5, 0.68, ref->swing < 0.53 ? 0.5 : ref->swing) : card.swing;
@@ -320,6 +341,8 @@ namespace Architect
         // ---- harmony: one progression for the song (the reference's chord functions when there is one), a second
         //      for a bridge
         std::vector<ChordDeg> prog = card.progressions[(size_t) rng.range (0, (int) card.progressions.size() - 1)];
+        const bool progGiven = rq.progression.size() >= 1;
+        if (progGiven) { prog = rq.progression; while (prog.size() < 4) prog.push_back (prog[prog.size() % rq.progression.size()]); if (prog.size() > 4) prog.resize (4); }
         if (ref != nullptr)
         {
             // the most common section's chord roots, as scale-degree functions in the reference key
@@ -341,7 +364,7 @@ namespace Architect
         // minor can hold a progression written in the major (IV - V - iii - vi); the chords were then built in the major while
         // the melody, the pad and the 808 were written in the minor scale on the same note, a third of the notes a semitone
         // apart from the chords under them (r&b, pluggnb, boom-bap). The mode is now read from the progression itself.
-        if (rq.minor < 0 && ref == nullptr)
+        if (rq.minor < 0 && ref == nullptr && ! progGiven)
         {
             auto fit = [&] (bool asMinor)
             {
