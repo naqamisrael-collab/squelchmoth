@@ -86,6 +86,7 @@ for a in amd64 arm64; do cp "$CFX/cf-$a" "$CFX/cf-$a-stripped"; done   # (llvm-s
 lipo -create "$CFX/cf-amd64" "$CFX/cf-arm64" -output "$CFX/cf-universal"
 
 bash scripts/build_ptread.sh >/dev/null 2>&1 || { echo "sqptread build failed"; exit 1; }
+bash scripts/build_mcp.sh >/dev/null 2>&1 || { echo "sqmcp build failed"; exit 1; }
 finish_bundle () {   # $1 = app path, $2 = cloudflared binary to bundle
     local APP="$1"
     rm -rf "$APP/Contents/_CodeSignature"
@@ -94,6 +95,10 @@ finish_bundle () {   # $1 = app path, $2 = cloudflared binary to bundle
     local PT=dist/.helpers/sqptread-mac-universal; case "$2" in *amd64*) PT=dist/.helpers/sqptread-mac-x86_64;; *arm64*) PT=dist/.helpers/sqptread-mac-arm64;; esac
     cp "$PT" "$APP/Contents/Resources/sqptread"; chmod +x "$APP/Contents/Resources/sqptread"; cp dist/.helpers/sqptread-source.zip "$APP/Contents/Resources/"; cp ThirdParty/ptformat/COPYING.LESSER "$APP/Contents/Resources/LGPL-2.1.txt"
     rcodesign sign "$APP/Contents/Resources/sqptread" >/dev/null
+    # the direct line to the Claude desktop app (a separate small program the Claude desktop app starts)
+    local MC=dist/.helpers/sqmcp-mac-universal; case "$2" in *amd64*) MC=dist/.helpers/sqmcp-mac-x86_64;; *arm64*) MC=dist/.helpers/sqmcp-mac-arm64;; esac
+    cp "$MC" "$APP/Contents/Resources/sqmcp"; chmod +x "$APP/Contents/Resources/sqmcp"
+    rcodesign sign "$APP/Contents/Resources/sqmcp" >/dev/null
     cp "${DOCS[@]}" "${LEGAL[@]}" scripts/uninstaller/uninstall.sh "$APP/Contents/Resources/"
     rcodesign sign "$APP/Contents/Resources/cloudflared" >/dev/null
     rcodesign sign "$APP" >/dev/null

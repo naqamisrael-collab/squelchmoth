@@ -77,8 +77,17 @@ CONTROL ROOM, BINS AND FAVOURITES
   a bin. Click a bin's name to fold it open or shut.
 - Favourites: in any insert's menu choose "Add to Favourites". It then sits at the top of every plug-in menu.
 
-CONNECT CLAUDE (use Squelchmoth from claude.ai instead)
-1. Click CLAUDE (top right). Five status lights show each step.
+CONNECT CLAUDE (set up once; no API key and no Claude Console needed)
+
+THE CLAUDE DESKTOP APP, DIRECT (simplest: nothing to paste, nothing that ever changes)
+1. Click CLAUDE (top right), then ADD TO CLAUDE DESKTOP APP.
+2. Quit the Claude desktop app completely and open it again (one time).
+3. Ask Claude: "Use Squelchmoth: what is in my session?"
+Claude talks to Squelchmoth straight on this computer. When Squelchmoth is closed, Claude can open it.
+
+CLAUDE.AI IN A BROWSER OR ON A PHONE (one permanent address)
+1. Click CLAUDE, then MAKE THE LINK PERMANENT and follow its three steps (a free ngrok account).
+   The address then stays the same every time, so the connector is added once and never again.
 2. Click CONNECT CLAUDE. Wait until the fourth light is green ("verified: the internet can
    reach Squelchmoth").
 3. Click COPY LINK.
@@ -88,14 +97,13 @@ CONNECT CLAUDE (use Squelchmoth from claude.ai instead)
 
 IF IT DOES NOT CONNECT
 - Claude menu > Run connection self-test tells you which stage failed.
-- If the public link never verifies, your network blocks Cloudflare (port 7844): change the
-  "Link provider" menu in the CLAUDE panel to ngrok (free account, works everywhere, fixed
-  address) or Pinggy (no account). Then press CONNECT CLAUDE again and copy the new link.
+- The panel says "Temporary address" in amber: the link works, but its address changes each time
+  you connect. Press MAKE THE LINK PERMANENT so the connector never needs a new link.
 - Claude menu > Copy diagnostics for support, then paste into your Claude chat for exact help.
 - Custom connectors need a Claude Pro, Max, Team or Enterprise plan.
 
-The Cloudflare / Pinggy link changes every time you connect. After restarting Squelchmoth, edit
-the Squelchmoth connector on claude.ai and paste the new link (ngrok with a static domain never changes).
+The chat panel inside Squelchmoth is a third way. It is the only one that uses an API key (yours,
+from the Claude Console or OpenAI), and it is optional.
 
 MAKE A BEAT IN 60 SECONDS (the FL Studio way, 1.8)
 1. File > Make a Beat (or the Quick Start window's "Make a Beat" button). You get a new session, a kit in the

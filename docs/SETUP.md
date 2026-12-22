@@ -35,9 +35,32 @@ the Claude link waits quietly (status bar: *Offline*) and connects by itself whe
    own yet load as *Locked* panels that keep their settings; after unlocking, click **Reopen session to unlock**.
    Buy at squelchmoth.com, or from the Buy buttons in the same window.
 
-## B. Connect Claude (about one minute)
+## B. Connect Claude (set up once)
 
-1. Click **CLAUDE** at the top right. The panel shows five status lights.
+There are three ways. The first two use your normal Claude sign-in: **no API key and no Claude Console**.
+
+### B1. The Claude desktop app, direct (the simplest: nothing to paste, nothing that ever changes)
+
+1. Click **CLAUDE** at the top right, then **ADD TO CLAUDE DESKTOP APP**.
+2. Quit the Claude desktop app completely and open it again (one time).
+3. Ask Claude: *"Use Squelchmoth: what is in my session?"*
+
+Claude now talks to Squelchmoth straight on this computer. There is no public link, no account and no
+address that changes, and it works without an internet link between the two. When Squelchmoth is closed,
+Claude sees one tool, *open Squelchmoth*; it starts the app and the full set of tools appears.
+The button writes one entry (`squelchmoth`) into the Claude desktop app's own settings file and keeps
+everything else in that file; press it again to take the entry out. If you move Squelchmoth to another
+folder, it corrects the entry by itself the next time it opens. No Claude desktop app yet? It is free at
+claude.ai/download.
+
+### B2. claude.ai in a browser or on a phone (one permanent address)
+
+claude.ai reaches Squelchmoth over the internet, so it needs a link. Make that link permanent first and
+the connector is added once and never again:
+
+1. Click **CLAUDE**, then **MAKE THE LINK PERMANENT**. It opens ngrok (a free account, no card), you copy
+   **Your Authtoken** from its dashboard and paste it into Squelchmoth. From then on the address is the same
+   every time Squelchmoth opens.
 2. Click **CONNECT CLAUDE**. The lights go green one by one: control server → link tool →
    public link created → *verified: the internet can reach Squelchmoth* (5–20 seconds).
 3. Click **COPY LINK**.
@@ -48,24 +71,34 @@ the Claude link waits quietly (status bar: *Offline*) and connects by itself whe
    *"Use Squelchmoth: make a 92 BPM lo-fi beat with the Velvet Lo-Fi kit, keys and bass, send the keys
    to a Nebula Verb bus and bounce it at −14 LUFS."*  The fifth light turns green the first time Claude calls in.
 
-**Link providers.** The default link is a Cloudflare quick tunnel; the tunnel program is now **bundled
-inside the app** (nothing to download) and it falls back from QUIC to HTTP/2 automatically. If the
-fourth light stays amber/red, your network blocks Cloudflare's port 7844. Open the **Link provider**
-menu in the CLAUDE panel (or **Setup → Preferences → Claude**) and choose:
+The panel says which kind of link you have: **Permanent address** (green) or **Temporary address** (amber).
+The free ngrok plan gives one permanent address and carries 20,000 requests and 1 GB a month, which is
+plenty for one studio. Connectors left on claude.ai from earlier, temporary addresses can be deleted there.
+**Connect automatically at launch** (default on) has the link ready whenever the app opens.
+Custom connectors require a Claude Pro, Max, Team or Enterprise plan.
 
-- **ngrok** — free account at ngrok.com, paste the authtoken when asked. Uses the normal web port (443),
-  works on strict networks, and can keep a **fixed address** (claim the free static domain in the ngrok
-  dashboard and enter it in Preferences → Claude), so you never re-paste the link on claude.ai.
+Without step 1 everything still works, but the address is temporary: it changes each time you connect, and
+the connector on claude.ai has to be given the new one.
+
+### B3. Squelchmoth Chat, inside the app (optional: the only way that uses an API key)
+
+The chat panel in the app has a CLAUDE / CHATGPT switch. It uses your own API key (from the Claude Console
+or from OpenAI) and is billed per use. Choose it if you prefer that to using your Claude plan.
+
+**Link providers.** The **Link provider** menu in the CLAUDE panel (or **Setup → Preferences → Claude**) offers:
+
+- **ngrok** — the permanent address (what MAKE THE LINK PERMANENT sets up). Uses the normal web port (443),
+  so it also works on strict networks.
+- **Cloudflare quick tunnel** — no account, temporary address. The tunnel program is bundled inside the app
+  and falls back from QUIC to HTTP/2 automatically. If the fourth light stays amber/red, your network
+  blocks Cloudflare's port 7844: use ngrok or Pinggy.
 - **Pinggy** — no account, runs over SSH on port 443; the link changes every 60 minutes.
 
-**Self-test and diagnostics.** **Claude → Run connection self-test** checks every stage on your Mac.
+**Self-test and diagnostics.** **Claude → Run connection self-test** checks every stage on your computer.
 **Claude → Copy diagnostics for support** copies a report you can paste into your Claude chat — it will
-tell you exactly what to fix. Custom connectors require a Claude Pro, Max, Team or Enterprise plan.
+tell you exactly what to fix.
 
-With Cloudflare or Pinggy the link address changes each time you connect, so after restarting Squelchmoth
-edit the connector on claude.ai and paste the new link, or tick **Connect automatically at launch** (default on)
-so it is ready when the app opens. Claude Desktop / Claude Code on the same Mac can use the **Local link**
-shown in the panel with no internet link at all.
+Claude Code on the same computer can use the address shown at the bottom of the panel directly, with no link at all.
 
 ## C. The Edit window (Pro Tools layout)
 
@@ -303,6 +336,8 @@ channel per sound or instrument, patterns, the Graph Editor, Channel Settings - 
 1. **Track > New > Drum Track** (or right-click empty space > Drum Track). Pick a kit at the top right - 17 kits:
    Mothwing 808, Hive 909, Chrome Trap, Velvet Lo-Fi, Dust Acoustic, Neon Trap, Drill Smoke, Afro Sun, Amapiano Log,
    Dembow Heat, Jersey Bounce, Phonk Cowbell, Boom Bap Crates, House Silk, Techno Steel, R&B Velvet, Rock Room.
+   (There are 27 kits now, each in 12 characters. The slicer also has **Texture** presets: sweeps, risers, pings,
+   drones and gated signals.)
 2. **Beat Starter**: choose a genre (Trap, Drill, Boom Bap, Lo-Fi, R&B, Afrobeats, Amapiano, Reggaeton, Jersey Club,
    House, Techno, Phonk, Pop, Drum & Bass, Dancehall, Rock, Funk / Neo-Soul) and click **Roll beat**. Tick **Set tempo**
    to get the genre's usual BPM too. Roll again for a new variation; press **L** on a row to lock it first.

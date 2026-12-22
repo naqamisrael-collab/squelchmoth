@@ -5,6 +5,7 @@
 
 #include "McpServer.h"
 #include "Tunnel.h"
+#include "LocalLink.h"
 #include "Theme.h"
 
 class ClaudePanel : public juce::Component,
@@ -39,25 +40,37 @@ public:
         steps.setColour (juce::TextEditor::backgroundColourId, Theme::panel());
         steps.setColour (juce::TextEditor::outlineColourId, Theme::line());
         steps.setText (
-            "HOW TO CONNECT (one time)\n"
-            "1. Press  CONNECT CLAUDE  and wait for the lights above to turn green (5-20 seconds).\n"
-            "2. Press  COPY LINK.\n"
-            "3. Press  OPEN CLAUDE CONNECTORS  - it opens claude.ai > Settings > Connectors in your browser.\n"
-            "4. Click  Add custom connector.  Name: Squelchmoth.  Paste the link in the URL field. No sign-in / OAuth. Click Add.\n"
-            "5. In a chat, click the  +  (or tools) button, open Connectors, switch Squelchmoth on and ask:\n"
-            "    \"Use Squelchmoth: make a 92 BPM lo-fi beat with keys, bass and drums, then bounce it.\"\n\n"
-            "Keep Squelchmoth open while Claude works. With Cloudflare or Pinggy the link address changes each time you\n"
-            "connect, so after a restart edit the connector on claude.ai and paste the new link (ngrok keeps a fixed address).\n"
-            "Custom connectors need a Claude Pro, Max, Team or Enterprise plan.\n\n"
-            "CHATGPT INSTEAD (same link, same full control)\n"
-            "1. Do steps 1 and 2 above (connect, copy the link).\n"
+            "THREE WAYS TO LET CLAUDE RUN SQUELCHMOTH. Pick one. A and B use your normal Claude sign-in:\n"
+            "no API key and no Claude Console.\n\n"
+            "A. THE CLAUDE DESKTOP APP, DIRECT  (set up once, for good - nothing to paste, nothing that changes)\n"
+            "1. Press  ADD TO CLAUDE DESKTOP APP.\n"
+            "2. Quit the Claude desktop app completely and open it again (one time).\n"
+            "3. Ask Claude: \"Use Squelchmoth: what is in my session?\"\n"
+            "    Claude talks to Squelchmoth straight on this computer: no public link, no account, no internet link needed.\n"
+            "    When Squelchmoth is closed, Claude can open it. (No Claude desktop app yet? It is free at claude.ai/download.)\n\n"
+            "B. CLAUDE.AI IN A BROWSER OR ON A PHONE  (set up once with a permanent address)\n"
+            "1. Press  MAKE THE LINK PERMANENT  and follow its three steps (a free ngrok account). The address then stays\n"
+            "    the same every time Squelchmoth opens, so the connector is added to claude.ai once and never again.\n"
+            "2. Press  CONNECT CLAUDE  and wait for the lights above to turn green, then press  COPY LINK.\n"
+            "3. Press  OPEN CLAUDE CONNECTORS  (claude.ai > Settings > Connectors), click  Add custom connector.\n"
+            "    Name: Squelchmoth.  Paste the link in the URL field. No sign-in / OAuth. Click Add.\n"
+            "4. In a chat, click the  +  (or tools) button, open Connectors, switch Squelchmoth on and ask:\n"
+            "    \"Use Squelchmoth: make a 92 BPM lo-fi beat with keys, bass and drums, then bounce it.\"\n"
+            "Keep Squelchmoth open while Claude works. Without step 1 the link still works, but its address changes each\n"
+            "time you connect and the connector has to be given the new one. The free ngrok plan carries 20,000 requests\n"
+            "and 1 GB a month, which is plenty for one studio. Custom connectors need a Claude Pro, Max, Team or\n"
+            "Enterprise plan. Old connectors on claude.ai that point at earlier addresses can be deleted.\n\n"
+            "C. SQUELCHMOTH CHAT, INSIDE THIS APP  (optional - the only way that uses an API key)\n"
+            "The chat panel has a CLAUDE / CHATGPT switch: same tools, with your own API key from the Claude Console\n"
+            "or from OpenAI. Use it if you would rather pay per use than use your Claude plan.\n\n"
+            "CHATGPT INSTEAD OF CLAUDE.AI (same link as B, same full control)\n"
+            "1. Do steps 1 and 2 of B (permanent link, connect, copy the link).\n"
             "2. Press  OPEN CHATGPT GUIDE  - OpenAI's page on adding your own MCP server to ChatGPT (it needs Developer mode,\n"
             "    on a paid ChatGPT plan, on the web).\n"
             "3. Following that page, turn Developer mode on and create a new app / connector: Name: Squelchmoth, MCP server URL: the\n"
             "    link you copied, authentication: none. Save it.\n"
             "4. In a new ChatGPT chat, open the  +  menu, choose Developer mode and select Squelchmoth, then ask what you want.\n"
-            "    ChatGPT asks you to approve actions that change the session before it runs them.\n"
-            "Inside the app, Squelchmoth Chat (the chat panel) has a CLAUDE / CHATGPT switch: same tools, your own API key for each.");
+            "    ChatGPT asks you to approve actions that change the session before it runs them.");
         addAndMakeVisible (steps);
 
         connectBtn.setColour (juce::TextButton::buttonColourId, Theme::violet());
@@ -85,8 +98,8 @@ public:
         gptBtn.onClick = [] { juce::URL ("https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt").launchInDefaultBrowser(); };
         addAndMakeVisible (gptBtn);
 
-        provider.addItem ("Cloudflare quick tunnel (default, no account)", 1);
-        provider.addItem ("ngrok (free account, fixed address, strict networks)", 2);
+        provider.addItem ("Cloudflare quick tunnel (no account, address changes)", 1);
+        provider.addItem ("ngrok (free account, PERMANENT address, strict networks)", 2);
         provider.addItem ("Pinggy via SSH on port 443 (no account, 60 min)", 3);
         auto prov = Prefs::tunnelProvider();
         provider.setSelectedId (prov == "ngrok" ? 2 : prov == "pinggy" ? 3 : 1, juce::dontSendNotification);
@@ -94,11 +107,42 @@ public:
         {
             const char* keys[] = { "cloudflare", "ngrok", "pinggy" };
             Prefs::set ("cl_provider", keys[juce::jlimit (0, 2, provider.getSelectedId() - 1)]);
-            if (provider.getSelectedId() == 2 && Prefs::ngrokToken().isEmpty()) askNgrokToken();
+            if (provider.getSelectedId() == 2 && Prefs::ngrokToken().isEmpty()) { askNgrokToken(); return; }   // the dialog switches over once it has the token
             if (tunnel.isActive()) { tunnel.stopTunnel(); tunnel.startTunnel (server.getPort()); }
             update();
         };
         addAndMakeVisible (provider);
+
+        desktopBtn.setTooltip ("Registers Squelchmoth in the Claude desktop app on this computer, once. Claude then reaches Squelchmoth directly: no public link, no account, no API key.");
+        desktopBtn.onClick = [this]
+        {
+            if (LocalLink::registered())
+            {
+                for (auto& d : LocalLink::claudeFolders()) LocalLink::removeFrom (d.getChildFile ("claude_desktop_config.json"));
+                session.log.add ("Squelchmoth", "Removed from the Claude desktop app. Quit and reopen the Claude desktop app to finish.");
+                Ui::message (juce::MessageBoxIconType::InfoIcon, "Claude desktop app", "Squelchmoth was taken out of the Claude desktop app's settings.\n\nQuit the Claude desktop app completely and open it again to finish.");
+            }
+            else
+            {
+                LocalLink::writeLinkFile (server.getLocalUrl());
+                bool ok = false;
+                auto words = LocalLink::registerWithClaudeDesktop (ok);
+                session.log.add ("Squelchmoth", ok ? "Added to the Claude desktop app (direct, permanent). Quit and reopen the Claude desktop app once." : words.replace ("\n", " "), ok);
+                Ui::message (ok ? juce::MessageBoxIconType::InfoIcon : juce::MessageBoxIconType::WarningIcon, "Claude desktop app", words);
+                if (! ok && ! LocalLink::claudeDesktopInstalled()) juce::URL ("https://claude.ai/download").launchInDefaultBrowser();
+            }
+            slowTick = 0;
+            update();
+        };
+        addAndMakeVisible (desktopBtn);
+
+        permanentBtn.setTooltip ("Gives the link for claude.ai an address that never changes, so the connector is added once and never again (a free ngrok account).");
+        permanentBtn.onClick = [this] { askNgrokToken(); };
+        addAndMakeVisible (permanentBtn);
+
+        linkKind.setFont (Theme::font (12.5f, true));
+        addAndMakeVisible (linkKind);
+
         providerLabel.setText ("Link provider:", juce::dontSendNotification);
         providerLabel.setFont (Theme::font (12.0f));
         providerLabel.setColour (juce::Label::textColourId, Theme::dim());
@@ -109,6 +153,7 @@ public:
             server.regenerateToken();
             server.stop();
             server.start();
+            LocalLink::writeLinkFile (server.getLocalUrl());
             session.log.add ("Squelchmoth", "New secret created. Old Claude links no longer work; copy the new one.");
             update();
         };
@@ -126,7 +171,7 @@ public:
         localUrl.setReadOnly (true);
         localUrl.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
         addAndMakeVisible (localUrl);
-        localLabel.setText ("Local link (Claude Desktop / Claude Code on this Mac - no internet link needed):", juce::dontSendNotification);
+        localLabel.setText ("This computer's own address (what the Claude desktop app uses through the direct line; also works in Claude Code):", juce::dontSendNotification);
         localLabel.setColour (juce::Label::textColourId, Theme::dim());
         localLabel.setFont (Theme::font (11.5f));
         addAndMakeVisible (localLabel);
@@ -141,6 +186,10 @@ public:
         log.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
         log.setColour (juce::TextEditor::backgroundColourId, Theme::bg());
         addAndMakeVisible (log);
+
+        // the direct line: keep the address file current, and follow the app if it was moved since it was registered
+        LocalLink::writeLinkFile (server.getLocalUrl());
+        LocalLink::refreshIfMoved();
 
         tunnel.addChangeListener (this);
         session.log.addChangeListener (this);
@@ -236,6 +285,12 @@ public:
         openBtn.setBounds (row.removeFromLeft (230)); row.removeFromLeft (8);
         testBtn.setBounds (row.removeFromLeft (110));
         left.removeFromTop (8);
+        auto row2 = left.removeFromTop (30);
+        desktopBtn.setBounds (row2.removeFromLeft (290)); row2.removeFromLeft (8);
+        permanentBtn.setBounds (row2.removeFromLeft (270));
+        left.removeFromTop (6);
+        linkKind.setBounds (left.removeFromTop (20));
+        left.removeFromTop (2);
         urlBox.setBounds (left.removeFromTop (32));
         left.removeFromTop (8);
         auto prow = left.removeFromTop (26);
@@ -259,6 +314,7 @@ public:
 
     void update()
     {
+        if (slowTick++ % 6 == 0) desktopKnown = LocalLink::registered();      // a file read: every 3 seconds is plenty
         bool srv = server.isRunning();
         auto stage = tunnel.getStage();
         auto url = getConnectorUrl();
@@ -289,6 +345,14 @@ public:
         urlBox.setText (url.isNotEmpty() ? url : juce::String ("(press CONNECT CLAUDE - the link appears here)"), false);
         localUrl.setText (server.getLocalUrl(), false);
 
+        const bool permanent = Tunnel::addressIsPermanent (Prefs::tunnelProvider(), Prefs::ngrokToken());
+        permanentBtn.setButtonText (permanent ? "LINK IS PERMANENT (CHANGE TOKEN)" : "MAKE THE LINK PERMANENT");
+        linkKind.setText (permanent ? (url.isNotEmpty() ? "Link for claude.ai: PERMANENT address. Add it to claude.ai once; it never changes."
+                                                        : "Link for claude.ai: PERMANENT address. Press CONNECT CLAUDE to bring it up.")
+                                    : "Link for claude.ai: TEMPORARY address (it changes each time you connect). Press MAKE THE LINK PERMANENT to fix it for good.", juce::dontSendNotification);
+        linkKind.setColour (juce::Label::textColourId, permanent ? Theme::mint() : Theme::amber());
+        desktopBtn.setButtonText (desktopKnown ? "IN THE CLAUDE DESKTOP APP (REMOVE)" : "ADD TO CLAUDE DESKTOP APP");
+
         auto st = tunnel.getState();
         if (onStatus) onStatus (stage == Tunnel::Stage::reachable ? "Claude link live" : st, stage == Tunnel::Stage::reachable || stage == Tunnel::Stage::registered);
         repaint();
@@ -305,22 +369,55 @@ private:
     juce::TextEditor steps, urlBox, localUrl, log;
     juce::TextButton connectBtn { "CONNECT CLAUDE" }, copyBtn { "COPY LINK" }, openBtn { "OPEN CLAUDE CONNECTORS" }, testBtn { "SELF-TEST" }, diagBtn { "COPY DIAGNOSTICS" }, gptBtn { "OPEN CHATGPT GUIDE" }, newSecretBtn { "New secret (revoke old links)" };
     juce::ComboBox provider;
+    juce::TextButton desktopBtn { "ADD TO CLAUDE DESKTOP APP" }, permanentBtn { "MAKE THE LINK PERMANENT" };
+    juce::Label linkKind;
+    int slowTick = 0;
+    bool desktopKnown = false;
     juce::ToggleButton autoConnect { "Connect automatically at launch" };
     size_t lastLogCount = 0;
 
+    /** The three steps that give the claude.ai link an address that never changes. */
     void askNgrokToken()
     {
-        auto aw = std::make_shared<juce::AlertWindow> ("ngrok authtoken", "1. Create a free account at https://ngrok.com\n2. Dashboard > Your Authtoken > copy\n3. Paste it here. (Optional: also claim your free static domain and enter it in Preferences > Claude.)", juce::MessageBoxIconType::NoIcon);
+        const bool had = Prefs::ngrokToken().isNotEmpty();
+        auto aw = std::make_shared<juce::AlertWindow> ("Make the link permanent",
+            "The link for claude.ai gets one address that never changes, so the connector is added once and never again.\n\n"
+            "1. Press  Open ngrok  and create a free account (no card needed).\n"
+            "2. On its dashboard open  Your Authtoken  and press Copy.\n"
+            "3. Paste it below and press  Make permanent.\n\n"
+            "The token stays on this computer. Free plan: one permanent address, 20,000 requests and 1 GB a month."
+            + juce::String (had ? "\n\nA token is already saved. Leave the box empty to keep it." : ""),
+            juce::MessageBoxIconType::NoIcon);
         aw->addTextEditor ("tok", "", "Authtoken");
-        aw->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
-        aw->addButton ("Open ngrok.com", 2);
+        aw->addButton ("Make permanent", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        aw->addButton ("Open ngrok", 2);
         aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-        aw->enterModalState (true, juce::ModalCallbackFunction::create ([aw] (int r)
+        juce::Component::SafePointer<ClaudePanel> safe (this);
+        aw->enterModalState (true, juce::ModalCallbackFunction::create ([aw, safe, had] (int r)
         {
             aw->setVisible (false);
-            if (r == 2) juce::URL ("https://dashboard.ngrok.com/get-started/your-authtoken").launchInDefaultBrowser();
-            if (r == 1) Prefs::set ("cl_ngrokToken", aw->getTextEditorContents ("tok").trim());
+            if (r == 2) { juce::URL ("https://dashboard.ngrok.com/get-started/your-authtoken").launchInDefaultBrowser(); if (safe != nullptr) juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->askNgrokToken(); }); return; }
+            if (r != 1 || safe == nullptr) { if (safe != nullptr) safe->syncProvider(); return; }
+            auto tok = aw->getTextEditorContents ("tok").trim().removeCharacters (" \t\r\n\"'");
+            if (tok.isEmpty() && ! had) { Ui::message (juce::MessageBoxIconType::WarningIcon, "Make the link permanent", "No token was pasted, so nothing changed. The link still works, with an address that changes each time."); safe->syncProvider(); return; }
+            if (tok.isNotEmpty()) Prefs::set ("cl_ngrokToken", tok);
+            Prefs::set ("cl_provider", "ngrok");
+            Prefs::set ("cl_autoConnect", true);
+            safe->autoConnect.setToggleState (true, juce::dontSendNotification);
+            safe->syncProvider();
+            safe->tunnel.stopTunnel();
+            safe->tunnel.startTunnel (safe->server.getPort());
+            safe->session.log.add ("Squelchmoth", "The link is being made permanent. When the lights turn green, press COPY LINK and add it to claude.ai one last time.");
+            safe->update();
         }));
+    }
+
+    /** Puts the provider menu back in step with what is saved (a cancelled dialog leaves ngrok without a token). */
+    void syncProvider()
+    {
+        auto prov = Prefs::tunnelProvider();
+        if (prov == "ngrok" && Prefs::ngrokToken().isEmpty()) { Prefs::set ("cl_provider", "cloudflare"); prov = "cloudflare"; }
+        provider.setSelectedId (prov == "ngrok" ? 2 : prov == "pinggy" ? 3 : 1, juce::dontSendNotification);
     }
 
     void changeListenerCallback (juce::ChangeBroadcaster* b) override

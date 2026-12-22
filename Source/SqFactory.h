@@ -206,6 +206,48 @@ namespace SqFactory
     }
 
     //==========================================================================
+    // 2.68: recorded factory content: the owner's own synthesis studies, cut into textures, sweeps and beds. Kept
+    // losslessly inside the app and written out as files on first use. (bars > 0 marks a loop in tempo; none ship yet.)
+    struct Recorded { const char* category; const char* name; const char* data; int size; int bars; };   // bars 0: not in tempo (a texture)
+    inline const std::vector<Recorded>& recordedTable()
+    {
+        static const std::vector<Recorded> t {
+            { "Texture", "Signal Sweep Up", BinaryData::signal_sweep_up_flac,        BinaryData::signal_sweep_up_flacSize,        0 },
+            { "Texture", "Signal Cluster",  BinaryData::signal_cluster_flac,         BinaryData::signal_cluster_flacSize,         0 },
+            { "Texture", "Signal Riser",    BinaryData::signal_riser_flac,           BinaryData::signal_riser_flacSize,           0 },
+            { "Texture", "Signal Ping",     BinaryData::signal_ping_flac,            BinaryData::signal_ping_flacSize,            0 },
+            { "Texture", "Signal Flutter",  BinaryData::signal_flutter_flac,         BinaryData::signal_flutter_flacSize,         0 },
+            { "Texture", "Space Bed A",     BinaryData::space_bed_a_flac,            BinaryData::space_bed_a_flacSize,            0 },
+            { "Texture", "Space Bed B",     BinaryData::space_bed_b_flac,            BinaryData::space_bed_b_flacSize,            0 },
+            { "Texture", "Space Drone",     BinaryData::space_drone_flac,            BinaryData::space_drone_flacSize,            0 },
+            { "Texture", "Gated Signal A",  BinaryData::gated_signal_a_flac,         BinaryData::gated_signal_a_flacSize,         0 },
+            { "Texture", "Gated Signal B",  BinaryData::gated_signal_b_flac,         BinaryData::gated_signal_b_flacSize,         0 } };
+        return t;
+    }
+    /** Factory/Loops/Recorded/<category> - <name>.wav, written from the copy inside the app the first time it is asked for. */
+    inline juce::File recordedFile (const Recorded& r)
+    {
+        auto out = root().getChildFile ("Loops").getChildFile ("Recorded").getChildFile (juce::String (r.category) + " - " + r.name + ".wav");
+        if (out.existsAsFile() && out.getSize() > 1000) return out;
+        out.getParentDirectory().createDirectory();
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        if (auto reader = std::unique_ptr<juce::AudioFormatReader> (fm.createReaderFor (std::make_unique<juce::MemoryInputStream> (r.data, (size_t) r.size, false))))
+        {
+            juce::AudioBuffer<float> b ((int) reader->numChannels, (int) reader->lengthInSamples);
+            reader->read (&b, 0, b.getNumSamples(), 0, true, true);
+            juce::WavAudioFormat wav; out.deleteFile();
+            if (auto stream = std::unique_ptr<juce::FileOutputStream> (out.createOutputStream()))
+                if (auto writer = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (stream.release(), reader->sampleRate, (unsigned int) b.getNumChannels(), 16, {}, 0)))
+                    writer->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        }
+        return out.existsAsFile() ? out : juce::File();
+    }
+    inline const Recorded* recordedNamed (const juce::String& category, const juce::String& name)
+    {
+        for (auto& r : recordedTable()) if (category == r.category && name == r.name) return &r;
+        return nullptr;
+    }
+
     // Preset names (stable C strings for the Signature preset lists)
     struct Mandible { const char* genre; const char* kits[3]; };
     inline const std::vector<Mandible>& mandibleTable()
@@ -246,6 +288,8 @@ namespace SqFactory
             for (auto& m : mandibleTable())
                 for (int i = 0; i < 3; ++i)
                     P (juce::String (m.genre) + " | " + m.kits[i] + " Loop", { { "aStretch", 1.0f, false }, { "bStretch", 1.0f, false } }, i > 0);
+            // recorded loops follow the song's tempo; textures play as they are
+            for (auto& r : recordedTable()) P (juce::String (r.category) + " | " + r.name, { { "aStretch", r.bars > 0 ? 1.0f : 0.0f, false }, { "bStretch", 0.0f, false } }, false);
         }
         return out;
     }
@@ -286,6 +330,11 @@ namespace SqFactory
         }
         if (auto m = dynamic_cast<SqSynth::SqMandiblePlugin*> (&p))
         {
+            if (auto* rec = recordedNamed (cat, item))
+            {
+                auto f = recordedFile (*rec); if (f == juce::File()) return false;
+                return m->loadFile (0, f, 0, 0.5f, rec->bars > 0 ? rec->bars : 1);
+            }
             if (! loopHook()) return false;
             const auto kitName = item.upToLastOccurrenceOf (" Loop", false, false);
             const int kit = kitIndex (kitName); if (kit < 0) return false;
