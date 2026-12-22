@@ -400,8 +400,13 @@ namespace BeatLab
     }
 
     //==========================================================================
-    // Beat Starter: genre grooves. Row strings use 16th steps:
-    //   . rest   x hit   X accent   g ghost (soft)   ? 50% chance   2-8 a roll of that many hits
+    // Beat Starter: genre grooves. Row strings use 16th steps, bars separated by '|':
+    //   . rest   x hit   X accent   o soft   g ghost (softer)   2-8 a roll of that many hits inside the step
+    // 2.68: a genre is a list of WHOLE grooves. Every row lists either one string (used in every groove) or one string
+    // per groove, in the same order - so the kick, the 808 and the hats that are rolled together were written together.
+    // Before this each row was rolled on its own and the bar looped: the kick came from one idea, the 808 from another,
+    // and steps fired by chance. The owner on the result: "all of the patterns for the beat start absolutely suck".
+    // Trap and Drill are the grooves the owner scored 5 by ear (2.66, 2.67), four bars long.
     struct RowIdeas { int channel; std::vector<const char*> options; };
     struct Genre
     {
@@ -416,99 +421,146 @@ namespace BeatLab
     inline const std::vector<Genre>& genres()
     {
         static const std::vector<Genre> g {
-            { "Trap", 130, 150, 0.0f, 16, 2, {
-                { kick, { "x......x..x.....", "x.....x...x..x..", "x..x......x.....", "x......x.x....x.", "x.........xx...." } },
-                { snare, { "........x......." } }, { clap, { "........x.......", "........x......g" } },
-                { hat, { "x.x.x.x.x.x.x.x.", "x.x.x.x.x.x.3.x.", "x.xxx.x.x.x.4.x.", "x.x.x.3.x.x.x.6.", "xxxxx.x.x.xxx.3.", "x.x.x.x.3...x.4." } },
-                { openHat, { "................", "..............x.", "......x........." } },
-                { perc, { "................", "...x......x.....", ".......?.......?" } },
-                { sub, { "x......x..x.....", "x.....x...x..x..", "x..x......x....." } } }, "Half-time snare on 3, rolling hats, 808 on the kick" },
-            { "Drill", 138, 146, 0.0f, 16, 2, {
-                { kick, { "x.........x.....", "x......x..x.....", "x.....x.......x." } },
-                { snare, { "........x....x..", "........x.....x.", "....x.......x..x" } },
-                { hat, { "x..x..x.x..x..x.", "x..x..x.x.3x..x.", "x.x..x.x..x.x..x", "x..x..3.x..x.4.." } },
-                { perc, { "................", "..x.......x....." } },
-                { sub, { "x.........x.....", "x......x..x....." } } }, "Sliding 808s, syncopated snares, 3-3-2 hats" },
-            { "Boom Bap", 84, 96, 0.35f, 16, 3, {
-                { kick, { "x.......x.x.....", "x......xx.......", "x.x.......x..x..", "x......x..x....." } },
-                { snare, { "....x.......x...", "....x..g....x..." } },
-                { hat, { "x.x.x.x.x.x.x.x.", "x.x.x.x.x.x.x.xx", "xgxgxgxgxgxgxgxg" } },
-                { openHat, { "................", "..............x." } },
-                { rim, { "................", "...........g...." } } }, "Swung 16ths, hard snare on 2 and 4" },
-            { "Lo-Fi", 70, 90, 0.45f, 16, 3, {
-                { kick, { "x......x..x.....", "x.......x.x.....", "x..x......x....." } },
-                { snare, { "....x.......x...", "....x..g....x..g" } },
-                { rim, { "....x.......x...", "................" } },
-                { hat, { "x.x.x.x.x.x.x.x.", "x?x?x?x?x?x?x?x?", "x.xgx.xgx.xgx.xg" } },
-                { perc, { "................", "......g.......g." } } }, "Lazy swing, ghost notes, soft hats" },
-            { "R&B", 60, 78, 0.25f, 16, 0, {
-                { kick, { "x......x..x.....", "x.....x...x..x..", "x......x.x......" } },
-                { snare, { "....x.......x...", "....x.......x..g" } },
-                { clap, { "....x.......x...", "................" } },
-                { rim, { "......x.......x.", "..g.....g.....g." } },
-                { hat, { "xgxgxgxgxgxgxgxg", "x.x.x.x.x.x.3.x.", "xxxxxxxxxxxxxxxx" } },
-                { sub, { "x......x..x.....", "x.....x...x..x.." } } }, "Smooth half-time, ghosted 16th hats, rim clicks" },
-            { "Afrobeats", 98, 112, 0.1f, 16, 1, {
-                { kick, { "x...x...x...x...", "x..x..x...x.....", "x.....x...x....." } },
-                { snare, { "....x.......x...", "................" } }, { clap, { "....x.......x...", "....x.......x..." } },
-                { rim, { "..x..x....x..x..", "...x..x....x..x.", "x..x..x...x..x.." } },
-                { hat, { "xgxgxgxgxgxgxgxg", "xxxxxxxxxxxxxxxx" } },
-                { perc, { "..x...x...x.x...", "...x..x...x..x..", ".x..x..x.x..x..." } },
-                { lowTom, { "................", "......x.......x." } } }, "Tresillo rims, shaker 16ths, bouncing percussion" },
-            { "Amapiano", 108, 116, 0.15f, 16, 1, {
-                { kick, { "x...x...x...x...", "x.......x......." } },
-                { clap, { "....x.......x...", "........x......." } },
-                { rim, { "...x..x....x..x.", "..x...x...x..x.." } },
-                { hat, { "xgxgxgxgxgxgxgxg" } }, { openHat, { "..x...x...x...x." } },
-                { perc, { ".x...x...x.x..x.", "...x.x...x...x.x" } },
-                { sub, { "x..x..x...x..x..", "x...x.x..x..x...", "..x..x..x...x..." } } }, "Four on the floor, log-drum bass, shaker 16ths" },
-            { "Reggaeton", 88, 100, 0.0f, 16, 1, {
-                { kick, { "x...x...x...x..." } },
-                { snare, { "...x..x....x..x.", "...x..x.x..x..x." } },
-                { hat, { "x.x.x.x.x.x.x.x.", "x.xxx.xxx.xxx.xx" } },
-                { perc, { "................", "..x.......x....." } } }, "The dembow: 3-3-2 snare over a straight kick" },
-            { "Jersey Club", 135, 145, 0.0f, 16, 1, {
-                { kick, { "x...x...x.x...x.", "x...x...x.x.x...", "x..x..x.x.x....." } },
-                { clap, { "....x.......x...", "....x.......x.x." } },
-                { hat, { "x.x.x.x.x.x.x.x." } },
-                { perc, { "......x.......x.", "..x...x...x...x." } } }, "Bouncing triplet-feel kicks, claps on 2 and 4" },
-            { "House", 120, 128, 0.1f, 16, 1, {
-                { kick, { "x...x...x...x..." } }, { clap, { "....x.......x..." } },
-                { hat, { "..x...x...x...x.", "xgxgxgxgxgxgxgxg" } }, { openHat, { "..x...x...x...x." } },
-                { perc, { "................", "...x......x....." } } }, "Four on the floor, offbeat open hats" },
-            { "Techno", 126, 136, 0.0f, 16, 1, {
-                { kick, { "x...x...x...x..." } }, { rim, { "...x..x...x..x..", "..x...x...x..x.." } },
-                { hat, { "..x...x...x...x.", "x.x.x.x.x.x.x.x." } }, { openHat, { "..x...x...x...x." } },
-                { ride, { "x.x.x.x.x.x.x.x.", "................" } }, { clap, { "....x.......x...", "................" } } }, "Driving kick, offbeat hats, rim syncopation" },
-            { "Phonk", 130, 160, 0.0f, 16, 0, {
-                { kick, { "x.....x.x.......", "x......x..x....." } }, { clap, { "........x......." } },
-                { hat, { "x.x.x.x.x.x.3.x.", "xxx.x.x.xxx.x.x." } },
-                { perc, { "x..x..x...x..x..", "x.x..x..x.x..x..", "x..x..x.x..x..x." } },
-                { sub, { "x.....x.x.......", "x......x..x....." } } }, "Memphis cowbell melody over half-time drums" },
-            { "Pop", 100, 124, 0.0f, 16, 1, {
-                { kick, { "x.......x.x.....", "x...x...x...x...", "x......x..x....." } },
-                { snare, { "....x.......x..." } }, { clap, { "....x.......x...", "................" } },
-                { hat, { "x.x.x.x.x.x.x.x.", "xxxxxxxxxxxxxxxx" } }, { openHat, { "................", "..............x." } },
-                { crash, { "x..............." } } }, "Clean backbeat built for a hook" },
-            { "Drum & Bass", 170, 176, 0.0f, 16, 1, {
-                { kick, { "x.........x.....", "x.........x..x..", "x.x.......x....." } },
-                { snare, { "....x.......x...", "....x.......x..g" } },
-                { hat, { "x.x.x.x.x.x.x.x.", "xxxxxxxxxxxxxxxx" } }, { ride, { "................", "x.x.x.x.x.x.x.x." } } }, "Two-step break at 174" },
-            { "Dancehall", 90, 104, 0.05f, 16, 0, {
-                { kick, { "x.....x.x.......", "x..x....x..x...." } },
-                { rim, { "...x..x....x..x.", "...x..x....x...." } }, { snare, { "........x......." } },
-                { hat, { "x.x.x.x.x.x.x.x." } }, { perc, { "..x.......x.....", "................" } } }, "One-drop and riddim syncopation" },
-            { "Rock", 100, 140, 0.0f, 16, 4, {
-                { kick, { "x.....x.x.......", "x.......x.x.....", "x.x.....x......." } },
-                { snare, { "....x.......x...", "....x.......x.gx" } },
-                { hat, { "x.x.x.x.x.x.x.x." } }, { crash, { "x..............." } },
-                { lowTom, { "................", "............xx.." } }, { highTom, { "................", "............xx.." } } }, "Straight eighths and a big backbeat" },
-            { "Funk / Neo-Soul", 88, 104, 0.3f, 16, 4, {
-                { kick, { "x..x...x..x..x..", "x.x....x..x....." } },
+            { "Trap", 130, 150, 0.0f, 64, 5, {
+                { kick, { "x.........x.....|x.............x.|x.........x.....|x.....x...x...x.",
+                          "x.........x.....|x.....x.......x.|x.........x.....|x.........x.x...",
+                          "x.............x.|x.........x.....|x.............x.|x.....x...x....." } },
+                { sub,  { "x.........x.....|x.........x...x.|x.........x.....|x.....x...x...x.",
+                          "x.........x.....|x.....x...x...x.|x.........x.....|x.........x.x...",
+                          "x.............x.|x.........x.....|x.............x.|x.....x...x....." } },
+                { snare, { "........x......." } }, { clap, { "........x......." } },
+                { hat,  { "x.o.x.o.x.o.x.o.|x.o.x.22x.o.x.o.|x.o.x.o.x.o.x.o.|x.o.x.o.x.o.x.33",
+                          "x.o.x.o.x.o.x.o.|x.o.x.o.x.o.x.22|x.o.x.o.x.o.x.o.|x.o.x.33x.o.x.o.",
+                          "x.o.x.o.x.o.x.o.|x.o.x.33x.o.x.o.|x.o.x.o.x.o...o.|x.o.x.22x.o.x.22" } },
+                { openHat, { "................|..............x.|................|................",
+                             "................|................|..............x.|................",
+                             "................|................|................|................" } } },
+              "Two kicks a bar, snare on 3, eighth hats that open into fast rolls, a long 808 under the kick" },
+            { "Drill", 138, 146, 0.0f, 64, 6, {
+                { kick, { "x.........x.....|x.....x...x.....|x.........x.....|x.....x...x..x..",
+                          "x.............x.|x..x..x.......x.|x.............x.|x..x..x.....x.x.",
+                          "x.....x.........|x.........x..x..|x.....x.........|x..x......x.x..." } },
+                { sub,  { "x.........x.....|x.....x...x.x...|x.........x.....|x.....x...x..x..",
+                          "x.............x.|x..x..x.......x.|x.............x.|x..x..x.....x.x.",
+                          "x.....x.........|x.........x..x..|x.....x.........|x..x......x.x..." } },
+                { snare, { "........x.......|............x...|........x.......|............x..." } },
+                { hat,  { "x..o..o.x..o..o.|x..o..o.x..o..o.|x..o..o.x..o..o.|x..o..o.x..o..3.",
+                          "x..o..o.x..o..o.|x..o..o.x..o..3.|x..o..o.x..o..o.|x..o..o.x..o..o.",
+                          "x..o..o.x..o..o.|x..o..o.x..o..o.|x..o..o.x..o..o.|x..o..3.x..o..o." } } },
+              "Hats in 3+3+2, the snare on 3 then on 4, few kicks, an 808 that follows them" },
+            { "Boom Bap", 84, 96, 0.35f, 32, 12, {
+                { kick,  { "x.......x.x.....|x......x..x.....", "x......xx.......|x......x..x..x..", "x.x.......x..x..|x.x.....x.x....." } },
+                { snare, { "....x.......x...", "....x..g....x...", "....x.......x...|....x.......x..g" } },
+                { hat,   { "x.o.x.o.x.o.x.o.", "x.o.x.o.x.o.x.o.", "x.o.x.o.x.o.x.ox" } },
+                { openHat, { "................|..............x.", "................", "................" } } },
+              "Swung eighths, hard snare on 2 and 4" },
+            { "Lo-Fi", 70, 90, 0.45f, 32, 3, {
+                { kick,  { "x.......x.x.....|x......x..x.....", "x..x......x.....|x.......x.x....." } },
+                { snare, { "....x.......x...", "................" } },
+                { rim,   { "................", "....x.......x..." } },
+                { hat,   { "x.o.x.o.x.o.x.o.", "x.ogx.ogx.ogx.og" } } },
+              "Lazy swing, a soft backbeat, quiet hats" },
+            { "R&B", 60, 78, 0.2f, 32, 15, {
+                { kick,  { "x.........x.....|x.......x.x.....", "x..x....x.x.....|x..x....x.x...x." } },
+                { sub,   { "x.........x.....|x.......x.x.....", "x..x....x.x.....|x..x....x.x...x." } },
+                { snare, { "....x.......x..." } }, { clap, { "....x.......x..." } },
+                { rim,   { "................", ".......x........|.......x......x." } },
+                { hat,   { "x.o.x.o.x.o.x.o.", "xgogxgogxgogxgog" } },
+                { openHat, { "..............x.|................", "................" } } },
+              "Slow backbeat with a clap under it, a soft sparse kick, the 808 on the kick" },
+            { "Afrobeats", 98, 112, 0.1f, 32, 7, {
+                { kick,  { "x..x..x...x.....", "x.....x...x.....|x.....x...x..x.." } },
+                { snare, { "................", "....x.......x..." } },
+                { clap,  { "....x.......x...", "................" } },
+                { rim,   { "..x..x....x..x..", "...x..x....x..x." } },
+                { hat,   { "xgogxgogxgogxgog" } },
+                { perc,  { "..x...x...x.x...", "...x..x...x..x.." } },
+                { lowTom, { "................", "................|......x.......x." } } },
+              "Tresillo rims, shaker sixteenths, bouncing percussion" },
+            { "Amapiano", 108, 116, 0.15f, 32, 8, {
+                { kick,  { "x...x...x...x...", "x.......x......." } },
+                { clap,  { "....x.......x...", "........x......." } },
+                { rim,   { "...x..x....x..x.", "..x...x...x..x.." } },
+                { hat,   { "xgogxgogxgogxgog" } }, { openHat, { "..x...x...x...x." } },
+                { perc,  { ".x...x...x.x..x.", "...x.x...x...x.x" } },
+                { sub,   { "x..x..x...x..x..|x...x.x..x..x...", "..x..x..x...x...|x..x..x...x..x.." } } },
+              "Log-drum bass, shaker sixteenths, offbeat open hats" },
+            { "Reggaeton", 88, 100, 0.0f, 32, 9, {
+                { kick,  { "x...x...x...x..." } },
+                { snare, { "...x..x....x..x.", "...x..x....x..x.|...x..x.x..x..x." } },
+                { hat,   { "x.o.x.o.x.o.x.o.", "x.oxx.oxx.oxx.ox" } },
+                { perc,  { "................", "..x.......x....." } } },
+              "The dembow: 3-3-2 snare over a straight kick" },
+            { "Jersey Club", 135, 145, 0.0f, 32, 10, {
+                { kick,  { "x...x...x.x...x.", "x...x...x.x.x...|x...x...x.x...x." } },
+                { clap,  { "....x.......x...", "....x.......x...|....x.......x.x." } },
+                { hat,   { "x.o.x.o.x.o.x.o." } },
+                { perc,  { "......x.......x.", "..x...x...x...x." } } },
+              "Five kicks a bar, the last three bouncing, claps on 2 and 4" },
+            { "House", 120, 128, 0.1f, 32, 13, {
+                { kick,  { "x...x...x...x..." } }, { clap, { "....x.......x..." } },
+                { hat,   { "xgogxgogxgogxgog", "................" } }, { openHat, { "..x...x...x...x." } },
+                { perc,  { "................", "...x......x.....|...x......x..x.." } } },
+              "Four on the floor, offbeat open hats" },
+            { "Techno", 126, 136, 0.0f, 16, 14, {
+                { kick,  { "x...x...x...x..." } }, { rim, { "...x..x...x..x..", "..x...x...x..x.." } },
+                { hat,   { "................", "x.o.x.o.x.o.x.o." } }, { openHat, { "..x...x...x...x." } },
+                { ride,  { "................", "x.x.x.x.x.x.x.x." } }, { clap, { "....x.......x...", "................" } } },
+              "Driving kick, offbeat hats, rim syncopation" },
+            { "Phonk", 130, 160, 0.0f, 32, 11, {
+                { kick,  { "x.....x.x.......", "x......x..x....." } }, { clap, { "........x......." } },
+                { hat,   { "x.o.x.o.x.o.3.o.", "x.o.x.o.x.o.x.o.|x.o.x.o.x.o.22o." } },
+                { perc,  { "x..x..x...x..x..", "x..x..x.x..x..x." } },
+                { sub,   { "x.....x.x.......", "x......x..x....." } } },
+              "Memphis cowbell over half-time drums" },
+            { "Pop", 100, 124, 0.0f, 32, 1, {
+                { kick,  { "x.......x.x.....", "x...x...x...x..." } },
+                { snare, { "....x.......x...", "................" } }, { clap, { "....x.......x..." } },
+                { hat,   { "x.o.x.o.x.o.x.o.", "xgogxgogxgogxgog" } },
+                { openHat, { "................|..............x.", "................" } } },
+              "Clean backbeat built for a hook" },
+            { "Drum & Bass", 170, 176, 0.0f, 32, 1, {
+                { kick,  { "x.........x.....", "x.........x..x..|x.x.......x....." } },
+                { snare, { "....x.......x...", "....x.......x...|....x.......x..g" } },
+                { hat,   { "x.o.x.o.x.o.x.o." } }, { ride, { "................", "x.x.x.x.x.x.x.x." } } },
+              "Two-step break at 174" },
+            { "Dancehall", 90, 104, 0.05f, 16, 9, {
+                { kick,  { "x.....x.x.......", "x..x....x..x...." } },
+                { rim,   { "...x..x....x..x.", "...x..x....x...." } }, { snare, { "........x......." } },
+                { hat,   { "x.o.x.o.x.o.x.o." } }, { perc, { "................", "..x.......x....." } } },
+              "One-drop and riddim syncopation" },
+            { "Rock", 100, 140, 0.0f, 64, 16, {
+                { kick,  { "x.....x.x.......", "x.......x.x.....|x.x.....x......." } },
+                { snare, { "....x.......x...", "....x.......x...|....x.......x...|....x.......x...|....x.......x.gx" } },
+                { hat,   { "x.x.x.x.x.x.x.x." } },
+                { crash, { "x...............|................|................|................" } },
+                { lowTom,  { "................", "................|................|................|..............xx" } },
+                { highTom, { "................", "................|................|................|............xx.." } } },
+              "Straight eighths and a big backbeat" },
+            { "Funk / Neo-Soul", 88, 104, 0.3f, 16, 26, {
+                { kick,  { "x..x...x..x..x..", "x.x....x..x....." } },
                 { snare, { "....x..g.g..x..g", "....x.g.....x.g." } },
-                { hat, { "xgxgxgxgxgxgxgxg", "x.x.x.x.x.x.x.x." } }, { openHat, { "......x.......x." } },
-                { rim, { "................", "..g.......g....." } } }, "Ghost-note snares and a pocket that swings" } };
+                { hat,   { "xgogxgogxgogxgog", "x.o.x.o.x.o.x.o." } },
+                { openHat, { "..............x.", "................" } },
+                { rim,   { "................", "..g.......g....." } } },
+              "Ghost-note snares and a pocket that swings" } };
         return g;
+    }
+
+    /** How many whole grooves a genre holds, one row of one of them (bars joined), and how many steps that groove runs. */
+    inline int numGrooves (const Genre& g) { size_t m = 1; for (auto& r : g.rows) m = juce::jmax (m, r.options.size()); return (int) m; }
+    inline juce::String grooveRow (const RowIdeas& r, int groove)
+    {
+        if (r.options.empty()) return {};
+        return juce::String (r.options[r.options.size() == 1 ? (size_t) 0 : (size_t) (juce::jmax (0, groove) % (int) r.options.size())]).removeCharacters ("|");
+    }
+    inline int grooveSteps (const Genre& g, int groove) { int m = 16; for (auto& r : g.rows) m = juce::jmax (m, grooveRow (r, groove).length()); return m; }
+    /** A groove other than the last one rolled, when the genre has more than one. */
+    inline int nextGroove (const Genre& g, int last, juce::Random& rnd)
+    {
+        const int n = numGrooves (g); if (n <= 1) return 0;
+        int gi = rnd.nextInt (n); if (gi == last) gi = (gi + 1 + rnd.nextInt (n - 1)) % n;
+        return gi;
     }
 
     inline int genreIndex (const juce::String& name)
@@ -537,6 +589,7 @@ namespace BeatLab
             float prob = 1.0f;
             int rep = 1;
             if (c == 'X') vel = 127;
+            else if (c == 'o') vel = baseVel - 18;
             else if (c == 'g') vel = 58;
             else if (c == '?') prob = 0.5f;
             else if (c >= '2' && c <= '8') { rep = c - '0'; vel = 92; }
@@ -546,45 +599,47 @@ namespace BeatLab
         }
     }
 
-    /** Rolls a genre groove into the edited pattern. Locked rows are kept; rowOnly >= 0 re-rolls just that row. */
+    /** Rolls one whole groove of a genre into the edited pattern (the pattern takes the groove's length). Locked rows are
+        kept; rowOnly >= 0 re-rolls just that row from another groove of the genre - and the 808 with the kick, or the
+        kick with the 808, because one is written to the other. */
     inline juce::String starter (te::StepClip& clip, int genre, juce::Random& rnd, int rowOnly = -1, bool setTempo = false)
     {
         auto& gs = genres();
         if (! juce::isPositiveAndBelow (genre, (int) gs.size())) return {};
         auto& g = gs[(size_t) genre];
         auto p = pattern (clip);
+        const bool sameGenre = clip.state.getProperty ("sqmGenre").toString() == juce::String (g.name);
+        const int last = sameGenre ? (int) clip.state.getProperty ("sqmGroove", -1) : -1;
+        const int gi = nextGroove (g, last, rnd);
         if (rowOnly < 0)
         {
             p.setNoteLength (te::BeatDuration::fromBeats (0.25));
-            if (p.getNumNotes() % 16 != 0) p.setNumNotes (16);
+            p.setNumNotes (grooveSteps (g, gi));
         }
+        auto rowOf = [&g] (int ch) -> const RowIdeas* { for (auto& r : g.rows) if (r.channel == ch) return &r; return nullptr; };
+        const int pair = rowOnly == kick ? (int) sub : rowOnly == sub ? (int) kick : -1;
         juce::StringArray written;
         for (int ch = 0; ch < clip.getChannels().size(); ++ch)
         {
-            if (rowOnly >= 0 && ch != rowOnly) continue;
+            if (rowOnly >= 0 && ch != rowOnly && ! (ch == pair && ! isLocked (clip, ch) && rowOf (ch) != nullptr)) continue;
             if (rowOnly < 0 && isLocked (clip, ch)) continue;
-            const RowIdeas* idea = nullptr;
-            for (auto& r : g.rows) if (r.channel == ch) idea = &r;
-            if (idea == nullptr) { if (rowOnly < 0) clearRow (clip, p, ch); continue; }
-            auto opt = juce::String (idea->options[(size_t) rnd.nextInt ((int) idea->options.size())]);
-            // repeat the bar, occasionally varying the last bar with another option for movement
-            juce::String full;
-            for (int bar = 0; bar < p.getNumNotes() / 16; ++bar)
-                full << ((bar > 0 && bar == p.getNumNotes() / 16 - 1 && idea->options.size() > 1 && rnd.nextFloat() < 0.5f)
-                            ? juce::String (idea->options[(size_t) rnd.nextInt ((int) idea->options.size())]) : opt);
-            writeGrooveString (clip, p, ch, full.isEmpty() ? opt : full, rnd, ch == hat ? 92 : 104);
+            const RowIdeas* idea = rowOf (ch);
+            const auto row = idea != nullptr ? grooveRow (*idea, gi) : juce::String();
+            if (! row.containsAnyOf ("xXog2345678")) { if (rowOnly < 0 || idea != nullptr) clearRow (clip, p, ch); continue; }
+            writeGrooveString (clip, p, ch, row, rnd, ch == hat ? 92 : 104);
             written.add (clip.getChannels()[ch]->name.get());
         }
         if (rowOnly < 0)
         {
             setSwing (clip, g.swing);
             clip.state.setProperty ("sqmGenre", g.name, nullptr);
+            clip.state.setProperty ("sqmGroove", gi, nullptr);
             if (setTempo)
                 if (auto ts = clip.edit.tempoSequence.getTempo (0))
                     ts->setBpm (g.bpmLo + rnd.nextInt (juce::jmax (1, g.bpmHi - g.bpmLo + 1)));
         }
         rebuildSequence (clip);
-        return g.name + juce::String (": ") + written.joinIntoString (", ");
+        return g.name + juce::String (" (groove ") + juce::String (gi + 1) + " of " + juce::String (numGrooves (g)) + ", " + juce::String (p.getNumNotes() / 16) + " bars): " + written.joinIntoString (", ");
     }
 
     //==========================================================================

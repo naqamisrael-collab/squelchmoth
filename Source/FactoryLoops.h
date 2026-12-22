@@ -14,39 +14,37 @@ namespace FactoryLoops
         if (gi < 0 || kit < 0 || kit >= DrumKit::numKits) return {};
         const auto& g = gs[(size_t) gi];
         const int bpm = (int) std::lround ((g.bpmLo + g.bpmHi) * 0.5);
-        auto out = SqFactory::root().getChildFile ("Loops").getChildFile (juce::File::createLegalFileName (juce::String (g.name) + " - " + DrumKit::kits[kit].name + " - " + juce::String (variant + 1) + " - " + juce::String (bpm) + " BPM.wav"));
+        // 2.68: a loop is one whole groove of the genre at its own length (two or four bars). The loops made before this
+        // mixed rows from different ideas; their files had no bar count in the name and are removed as the new ones are made.
+        const int gv = variant % BeatLab::numGrooves (g);
+        const int steps = juce::jmax (32, BeatLab::grooveSteps (g, gv));
+        // the tempo stays last in the name: the slicer reads it from there
+        const auto stem = juce::String (g.name) + " - " + DrumKit::kits[kit].name + " - " + juce::String (variant + 1);
+        auto out = SqFactory::root().getChildFile ("Loops").getChildFile (juce::File::createLegalFileName (stem + " - " + juce::String (steps / 16) + " bars - " + juce::String (bpm) + " BPM.wav"));
+        SqFactory::root().getChildFile ("Loops").getChildFile (juce::File::createLegalFileName (stem + " - " + juce::String (bpm) + " BPM.wav")).deleteFile();
         if (out.existsAsFile() && out.getSize() > 1000) return out;
         out.getParentDirectory().createDirectory();
 
         auto files = SqFactory::kitFiles (kit); if (files.size() < DrumKit::numSounds) return {};
         std::array<juce::AudioBuffer<float>, DrumKit::numSounds> snd; double sr = 44100;
         for (int i = 0; i < DrumKit::numSounds; ++i) { double r = 44100; snd[(size_t) i] = SqFactory::readFile (files[i], r); sr = r; }
-        const double stepLen = 60.0 / bpm / 4.0 * sr; const int steps = 32; const int total = (int) std::lround (stepLen * steps);
+        const double stepLen = 60.0 / bpm / 4.0 * sr; const int total = (int) std::lround (stepLen * steps);
         juce::AudioBuffer<float> mix (2, total); mix.clear();
-        juce::Random rnd (4321 + gi * 97 + kit * 13 + variant * 7);
 
         // per channel: a list of (start sample, gain); chokes cut the previous hit of the same voice group
         struct Hit { int at; float gain; int ch; };
         std::vector<Hit> hits;
         for (auto& row : g.rows)
         {
-            if (row.options.empty()) continue;
-            for (int bar = 0; bar < 2; ++bar)
+            const auto pat = BeatLab::grooveRow (row, gv); const int len = pat.length();
+            if (len == 0) continue;
+            for (int step = 0; step < steps; ++step)
             {
-                // bar 1 plays the variant's option, bar 2 moves the busy rows (hats, percussion) on by one for movement
-                const bool busy = row.channel == BeatLab::hat || row.channel == BeatLab::perc || row.channel == BeatLab::rim;
-                const auto* pat = row.options[(size_t) ((variant + (bar == 1 && busy ? 1 : 0)) % (int) row.options.size())];
-                const int len = (int) std::strlen (pat);
-                for (int s = 0; s < 16 && s < len; ++s)
-                {
-                    const char c = pat[s]; if (c == '.') continue;
-                    const int step = bar * 16 + s;
-                    double t = step * stepLen; if (s % 2 == 1) t += g.swing * stepLen * 0.5;
-                    float vel = c == 'X' ? 1.0f : c == 'g' ? 0.35f : 0.8f;
-                    if (c == '?') { if (rnd.nextFloat() < 0.5f) continue; vel = 0.7f; }
-                    int rolls = (c >= '2' && c <= '8') ? c - '0' : 1;
-                    for (int k = 0; k < rolls; ++k) hits.push_back ({ (int) std::lround (t + k * stepLen / rolls), rolls > 1 ? 0.55f + 0.1f * (float) k / (float) rolls : vel, row.channel });
-                }
+                const auto c = pat[step % len]; if (c == '.') continue;
+                double t = step * stepLen; if (step % 2 == 1) t += g.swing * stepLen * 0.5;
+                const float vel = c == 'X' ? 1.0f : c == 'g' ? 0.35f : c == 'o' ? 0.6f : 0.8f;
+                const int rolls = (c >= '2' && c <= '8') ? c - '0' : 1;
+                for (int k = 0; k < rolls; ++k) hits.push_back ({ (int) std::lround (t + k * stepLen / rolls), rolls > 1 ? 0.55f + 0.1f * (float) k / (float) rolls : vel, row.channel });
             }
         }
         std::sort (hits.begin(), hits.end(), [] (const Hit& a, const Hit& b) { return a.at < b.at; });

@@ -644,13 +644,13 @@ namespace Atlas
                 auto r = basedOn ("trap-soul", "r&b", "2010s",
                                   "trap soul slow singer moody rhodes late night", "R&B", "P12 s6 trap soul");
                 r.card.bpmLo = 60; r.card.bpmHi = 90; r.card.halfTime = false; r.card.swing = 0.56;
-                r.card.kit = "R&B Velvet";
+                r.card.kit = "Neon Trap - Tight";   // round four, see the R&B card
                 r.card.kicks = { "x.........x.....", "x...............", "x.........x...x." };
-                r.card.snare = "....x.......x..."; r.card.clapLayer = false; r.card.rim = "......g.....g...";
-                r.card.hatRate = 8; r.card.tripletHats = false; r.card.rollProb = 0.3;
+                r.card.snare = "....x.......x..."; r.card.clapLayer = true; r.card.rim = "................";      // 2.68: a clap under the snare, no ghost row
+                r.card.hatRate = 16; r.card.tripletHats = false; r.card.rollProb = 0.3;
                 r.card.openHat = "..............x."; r.card.perc = "................";
                 r.card.sub = true; r.card.longSub = true; r.card.glideProb = 0.45; r.card.octaveProb = 0.15;
-                r.card.minorKey = true; r.card.sevenths = true; r.card.ninths = true; r.card.chordRhythm = 0;
+                r.card.minorKey = false; r.card.sevenths = true; r.card.ninths = true; r.card.chordRhythm = 3;     // 2.68: rolled chords; the card's moving cycles
                 r.card.chordPreset = "Electric Piano Tremolo"; r.card.padPreset = "Warm Analog Pad Dark";
                 r.card.leadPreset = "Glass Bell Long"; r.card.counterPreset = "Vocal Keys";
                 r.card.melodyDensity = 0.6;

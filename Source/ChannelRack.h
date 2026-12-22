@@ -955,29 +955,30 @@ private:
         {
             if (r <= 0) return;
             if (r == 999) r = lastGenre + 1;
+            if (lastGenre != r - 1) lastGroove = -1;
             lastGenre = r - 1;
             const auto& g = BeatLab::genres()[(size_t) juce::jlimit (0, (int) BeatLab::genres().size() - 1, r - 1)];
             if (channels().isEmpty()) Rack::addKitChannels (session, g.kit, 8);
             juce::Random rnd;
+            // 2.68: one whole groove - every row from the same idea, at the groove's own length (see BeatLab::genres)
+            const int gi = BeatLab::nextGroove (g, lastGroove, rnd); lastGroove = gi;
+            Rack::setPatternSteps (edit(), pat(), BeatLab::grooveSteps (g, gi));
             for (auto t : channels())
             {
                 if ((bool) t->state.getProperty ("sqmRackLock", false)) continue;
                 int rowIdx = t->state.hasProperty ("sqmKitSound") ? (int) t->state.getProperty ("sqmKitSound") : -1;
                 if (rowIdx < 0) for (int k = 0; k < DrumKit::numSounds; ++k) if (t->getName().containsIgnoreCase (DrumKit::sounds[k].name)) { rowIdx = k; break; }
                 if (rowIdx < 0) continue;
-                for (auto& ri : g.rows)
-                {
-                    if (ri.channel != rowIdx || ri.options.empty()) continue;
-                    if (auto sc = Rack::stepClip (*t, pat(), true)) { auto pp = sc->getPattern (0); BeatLab::clearRow (*sc, pp, 0); BeatLab::writeGrooveString (*sc, pp, 0, ri.options[(size_t) rnd.nextInt ((int) ri.options.size())], rnd); }
-                    break;
-                }
+                juce::String row;
+                for (auto& ri : g.rows) if (ri.channel == rowIdx) { row = BeatLab::grooveRow (ri, gi); break; }
+                if (auto sc = Rack::stepClip (*t, pat(), true)) { auto pp = sc->getPattern (0); BeatLab::clearRow (*sc, pp, 0); if (row.isNotEmpty()) BeatLab::writeGrooveString (*sc, pp, 0, row, rnd, rowIdx == BeatLab::hat ? 92 : 104); }   // a kit row the groove does not use is emptied: nothing left over from the last groove
             }
             Rack::setPatternSwing (edit(), pat(), g.swing);
             Rack::syncPatternClips (edit(), pat());
             refresh();
         });
     }
-    int lastGenre = -1;
+    int lastGenre = -1, lastGroove = -1;
 
     void showStepMenu (int row, int s)
     {
