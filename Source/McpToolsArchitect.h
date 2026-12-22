@@ -300,7 +300,7 @@ struct EarPass { std::vector<SqEar::Heard> parts; juce::Array<te::AudioTrack*> t
 
 /** Listens to a range: every named part alone, then the whole. With apply, moves the faders the verdict asks for
     (never the drums: everything is placed against them) and listens to the whole again. */
-EarPass earListen (te::TimeRange range, const std::vector<std::pair<te::AudioTrack*, juce::String>>& who, const juce::String& style, bool apply, const juce::StringArray& leave = {})
+EarPass earListen (te::TimeRange range, const std::vector<std::pair<te::AudioTrack*, juce::String>>& who, const juce::String& style, bool apply, const juce::StringArray& leave = {}, double bassUnder = -1000.0, double musicUnder = -1000.0)
 {
     EarPass e;
     for (auto& w : who)
@@ -329,7 +329,36 @@ EarPass earListen (te::TimeRange range, const std::vector<std::pair<te::AudioTra
             { const double g = std::pow (10.0, (want - was) / 10.0); for (auto& pw : e.parts[(size_t) f.part].spec.power) pw *= g; e.parts[(size_t) f.part].peakDb += want - was; }
             e.moved.add (t->getName() + " " + juce::String (was, 1) + " -> " + juce::String (want, 1) + " dB");
         }
-        if (! e.moved.isEmpty()) { wholeMix(); e.verdict = SqEar::judge (e.parts, e.haveMix ? &e.mix : nullptr, style); }
+        // levels heard in a reference outrank the general places: the bass against the drums, and all the music
+        // together against the drums (the parts keep the balance among themselves that the pass above gave them)
+        int drums = -1; for (int i = 0; i < (int) e.parts.size(); ++i) if (e.parts[(size_t) i].role == "drums" && ! e.parts[(size_t) i].silent()) drums = i;
+        if (drums >= 0 && (bassUnder > -999.0 || musicUnder > -999.0))
+        {
+            const double ref = e.parts[(size_t) drums].loud;
+            auto isBass = [] (const juce::String& r) { return r == "bass" || r == "sub" || r == "808"; };
+            double sum = 0.0; for (auto& p : e.parts) if (! p.silent() && p.role != "drums" && ! isBass (p.role)) sum += std::pow (10.0, p.loud / 10.0) * juce::jlimit (0.05, 1.0, p.on);
+            const double musicNow = sum > 0.0 ? 10.0 * std::log10 (sum) : -200.0;
+            for (int i = 0; i < (int) e.parts.size(); ++i)
+            {
+                auto& p = e.parts[(size_t) i]; if (p.silent() || i == drums || p.role == "drums") continue;
+                double move = 0.0;
+                if (isBass (p.role)) { if (bassUnder > -999.0) move = (ref - bassUnder) - p.loud; }
+                else if (musicUnder > -999.0 && musicNow > -150.0) move = (ref - musicUnder) - musicNow;
+                if (std::abs (move) < 0.5) continue;
+                auto vp = e.tracks[i]->getVolumePlugin(); if (vp == nullptr) continue;
+                const double was = vp->getVolumeDb(), want = juce::jlimit (-40.0, 6.0, was + move);
+                vp->setVolumeDb ((float) want); p.loud += want - was; p.faderDb = want;
+                { const double g = std::pow (10.0, (want - was) / 10.0); for (auto& pw : p.spec.power) pw *= g; }
+                e.moved.add (e.tracks[i]->getName() + " " + juce::String (was, 1) + " -> " + juce::String (want, 1) + " dB (as in the reference)");
+            }
+        }
+        if (! e.moved.isEmpty())
+        {
+            wholeMix(); e.verdict = SqEar::judge (e.parts, e.haveMix ? &e.mix : nullptr, style);
+            // a level taken from a reference is not a fault: those findings are dropped
+            if (bassUnder > -999.0 || musicUnder > -999.0)
+                e.verdict.findings.erase (std::remove_if (e.verdict.findings.begin(), e.verdict.findings.end(), [] (const SqEar::Finding& f) { return f.part >= 0; }), e.verdict.findings.end());
+        }
     }
     return e;
 }
@@ -344,7 +373,7 @@ void registerArchitectTools()
          "USE IT: after build_beat (which already runs it), after you change sounds, notes or levels by hand, and before you tell the user a beat is done. Fix what it reports and listen again until it reports nothing. "
          "It does not judge whether a tune or a rhythm is good - only whether what is there can be heard properly.",
          R"json({"type":"object","properties":{"start_bar":{"type":"number"},"end_bar":{"type":"number"},"style":{"type":"string"},"apply":{"type":"boolean"},
-            "tracks":{"type":"array","items":{"type":["string","integer"]}},"roles":{"type":"object","description":"{track name: role}"}}})json",
+            "tracks":{"type":"array","items":{"type":["string","integer"]}},"roles":{"type":"object","description":"{track name: role}"},"bass_under":{"type":"number","description":"With apply: put the bass this many dB under the drums, as heard in a reference."},"music_under":{"type":"number","description":"With apply: put all the music together this many dB under the drums, as heard in a reference."}}})json",
          [this] (const juce::var& a)
          {
              if (session.edit == nullptr) return ToolResult::error ("No session open");
@@ -366,7 +395,7 @@ void registerArchitectTools()
                  who.push_back ({ t, role });
              }
              if (who.empty()) return ToolResult::error ("Nothing to listen to: no track with clips in bars " + juce::String (b0, 0) + " to " + juce::String (b1, 0));
-             const auto ear = earListen (range, who, str (a, "style"), flag (a, "apply", false));
+             const auto ear = earListen (range, who, str (a, "style"), flag (a, "apply", false), {}, has (a, "bass_under") ? num (a, "bass_under", 5.5) : -1000.0, has (a, "music_under") ? num (a, "music_under", 9.0) : -1000.0);
              if (ui.refresh) ui.refresh();
              return ToolResult::ok ("Bars " + juce::String (b0, 0) + " to " + juce::String (b1, 0) + ".\n" + SqEar::report (ear.verdict, ear.moved));
          });
@@ -528,7 +557,7 @@ void registerArchitectTools()
          " Optional: bpm, key ('A', 'F#'...), minor (bool), bars (shorter form), seed (another number = another beat), start_bar (default 1), mix false = no starting mix chains (default: drum-bus glue and keys glue; master_glue true adds a gentle mix-bus glue - leave the master clean until mastering), preview true = return the plan without writing.\n"
          "After it: listen (analyze_mix or analyze_reference compare), then refine like a producer - swap sounds (instrument preset), rewrite a part (add_midi_notes replace), mix with the role chains, master.",
          R"json({"type":"object","properties":{"style":{"type":"string"},"from_reference":{"type":"boolean"},"reference_file":{"type":"string"},"reference_track":{"type":["string","integer"]},
-            "bpm":{"type":"number"},"key":{"type":"string"},"minor":{"type":"boolean"},"bars":{"type":"integer"},"seed":{"type":"integer"},"kick_phrase":{"type":"string","description":"The kick written out: bars of 16 steps separated by |, x = a hit, e.g. x.....x...x.....|x.....x......xx. - the phrase repeats"},"hat_phrase":{"type":"string","description":"Closed hats written out, 16 steps a bar, bars separated by |: X accent, x hit, g ghost, r two thirty-seconds in the step"},"perc_phrase":{"type":"string","description":"The kit's percussion sound written out (x = hit)"},"rim_phrase":{"type":"string","description":"Rim written out (x = rim, g = ghost snare)"},"open_phrase":{"type":"string","description":"Open hat written out (x = hit)"},"chord_rhythm":{"type":"integer","description":"0 held, 1 stabs, 2 arpeggio, 3 rolled with a push into the next chord"},"snare_phrase":{"type":"string","description":"The snare written out the same way as kick_phrase, e.g. ........x.......|............x... for the snare that moves from beat 3 to beat 4 every second bar"},"sub_phrase":{"type":"string","description":"The 808 line written out the same way, a note held until the next one: r root, o octave up, f fifth up, d fifth down, s a tone below, x flat sixth below, t minor third up, a CAPITAL glides into the note, - stops the note"},"start_bar":{"type":"integer"},"mix":{"type":"boolean"},"listen":{"type":"boolean","description":"Default true: after building, Squelchmoth renders every part alone and the whole hook, hears each one (loudness as the ear weights it, how much of the time it sounds, tone), compares that with the beats that passed by ear, reports what is wrong in words and moves the faders to put it right."},"balance":{"type":"boolean"},"master_glue":{"type":"boolean"},"preview":{"type":"boolean"},"rack":{"type":"boolean"},"show":{"type":"boolean"},"steps":{"type":"boolean"}}})json",
+            "bpm":{"type":"number"},"key":{"type":"string"},"minor":{"type":"boolean"},"bars":{"type":"integer"},"seed":{"type":"integer"},"kick_phrase":{"type":"string","description":"The kick written out: bars of 16 steps separated by |, x = a hit, e.g. x.....x...x.....|x.....x......xx. - the phrase repeats"},"hat_phrase":{"type":"string","description":"Closed hats written out, 16 steps a bar, bars separated by |: X accent, x hit, g ghost, r two thirty-seconds in the step"},"perc_phrase":{"type":"string","description":"The kit's percussion sound written out (x = hit)"},"rim_phrase":{"type":"string","description":"Rim written out (x = rim, g = ghost snare)"},"open_phrase":{"type":"string","description":"Open hat written out (x = hit)"},"chord_rhythm":{"type":"integer","description":"0 held, 1 stabs, 2 arpeggio, 3 rolled with a push into the next chord"},"chords":{"type":"string","description":"The chord movement as steps of the key, up to four, e.g. i - VI - III - VII or IV V vi vi (capitals major, small letters minor). Use the movement heard in a reference."},"bass_under":{"type":"number","description":"How many dB under the drums the bass should sit, as heard in a reference (loudness as the ear weights it)."},"music_under":{"type":"number","description":"How many dB under the drums all the music together (everything but drums and bass) should sit, as heard in a reference."},"snare_phrase":{"type":"string","description":"The snare written out the same way as kick_phrase, e.g. ........x.......|............x... for the snare that moves from beat 3 to beat 4 every second bar"},"sub_phrase":{"type":"string","description":"The 808 line written out the same way, a note held until the next one: r root, o octave up, f fifth up, d fifth down, s a tone below, x flat sixth below, t minor third up, a CAPITAL glides into the note, - stops the note"},"start_bar":{"type":"integer"},"mix":{"type":"boolean"},"listen":{"type":"boolean","description":"Default true: after building, Squelchmoth renders every part alone and the whole hook, hears each one (loudness as the ear weights it, how much of the time it sounds, tone), compares that with the beats that passed by ear, reports what is wrong in words and moves the faders to put it right."},"balance":{"type":"boolean"},"master_glue":{"type":"boolean"},"preview":{"type":"boolean"},"rack":{"type":"boolean"},"show":{"type":"boolean"},"steps":{"type":"boolean"}}})json",
          [this] (const juce::var& a) -> ToolResult
          {
              if (session.edit == nullptr) return ToolResult::error ("No session open (new_session first)");
@@ -561,6 +590,14 @@ void registerArchitectTools()
              if (rq.reference == nullptr && rq.style.isNotEmpty())
                  if ((record = Atlas::find (rq.style)) != nullptr) rq.card = &record->card;
 
+             // 2.68: the chords heard in a reference (or wanted by hand), as steps of the key: "i - VI - III - VII"
+             if (has (a, "chords"))
+             {
+                 const auto txt = str (a, "chords").trim();
+                 const bool minorKey = rq.minor >= 0 ? rq.minor != 0 : (txt.isNotEmpty() && juce::CharacterFunctions::isLowerCase (txt.trimCharactersAtStart ("b#")[0]));
+                 rq.progression = Architect::progressionFrom (txt, minorKey);
+                 if (! rq.progression.empty() && rq.minor < 0) rq.minor = minorKey ? 1 : 0;
+             }
              auto plan = Architect::generate (rq);
              if (flag (a, "preview")) return ToolResult::ok ((record != nullptr ? "Atlas record: " + record->id + "\n" : juce::String())
                                                              + Architect::describe (plan));
@@ -746,8 +783,9 @@ void registerArchitectTools()
                      // a beat built from an Atlas record carries no style name of its own: the record's family is the style
                      const juce::String earStyle = record != nullptr ? juce::String (record->family) : juce::String (plan.style);
                      const bool passed = earStyle.containsIgnoreCase ("trap") || earStyle.containsIgnoreCase ("drill");
-                     const auto ear = earListen (range, who, earStyle, ! passed && flag (a, "balance", true));
-                     earReport = SqEar::report (ear.verdict, ear.moved) + (passed ? "\n  (This style passed by ear at the balance it has, so nothing was moved.)" : "");
+                     const bool asReference = has (a, "bass_under") || has (a, "music_under");
+                     const auto ear = earListen (range, who, earStyle, (! passed || asReference) && flag (a, "balance", true), {}, has (a, "bass_under") ? num (a, "bass_under", 5.5) : -1000.0, has (a, "music_under") ? num (a, "music_under", 9.0) : -1000.0);
+                     earReport = SqEar::report (ear.verdict, ear.moved) + (passed && ! asReference ? "\n  (This style passed by ear at the balance it has, so nothing was moved.)" : "");
                      if (! ear.moved.isEmpty()) mixed.add ("Balanced by ear against the drums (" + ear.moved.joinIntoString (", ") + ")");
                  }
              }
