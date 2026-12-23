@@ -1,0 +1,22 @@
+// Marimba - Squelchmoth recorded library. Source: Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL). Licence: CC0 1.0 (public domain dedication).
+<group> ampeg_release=0.3
+<region> sample=marimba/marimba_041_0.ogg lokey=0 hikey=44 pitch_keycenter=41 tune=1 lovel=1 hivel=63
+<region> sample=marimba/marimba_048_0.ogg lokey=45 hikey=51 pitch_keycenter=48 tune=-4 lovel=1 hivel=63
+<region> sample=marimba/marimba_055_0.ogg lokey=52 hikey=57 pitch_keycenter=55 tune=0 lovel=1 hivel=63
+<region> sample=marimba/marimba_059_0.ogg lokey=58 hikey=62 pitch_keycenter=59 tune=-3 lovel=1 hivel=63
+<region> sample=marimba/marimba_065_0.ogg lokey=63 hikey=68 pitch_keycenter=65 tune=0 lovel=1 hivel=63
+<region> sample=marimba/marimba_072_0.ogg lokey=69 hikey=75 pitch_keycenter=72 tune=-4 lovel=1 hivel=63
+<region> sample=marimba/marimba_079_0.ogg lokey=76 hikey=81 pitch_keycenter=79 tune=2 lovel=1 hivel=63
+<region> sample=marimba/marimba_083_0.ogg lokey=82 hikey=86 pitch_keycenter=83 tune=0 lovel=1 hivel=63
+<region> sample=marimba/marimba_089_0.ogg lokey=87 hikey=92 pitch_keycenter=89 tune=-1 lovel=1 hivel=63
+<region> sample=marimba/marimba_096_0.ogg lokey=93 hikey=127 pitch_keycenter=96 tune=0 lovel=1 hivel=63
+<region> sample=marimba/marimba_041_1.ogg lokey=0 hikey=44 pitch_keycenter=41 tune=1 lovel=64 hivel=127
+<region> sample=marimba/marimba_048_1.ogg lokey=45 hikey=51 pitch_keycenter=48 tune=-4 lovel=64 hivel=127
+<region> sample=marimba/marimba_055_1.ogg lokey=52 hikey=57 pitch_keycenter=55 tune=0 lovel=64 hivel=127
+<region> sample=marimba/marimba_059_1.ogg lokey=58 hikey=62 pitch_keycenter=59 tune=-2 lovel=64 hivel=127
+<region> sample=marimba/marimba_065_1.ogg lokey=63 hikey=68 pitch_keycenter=65 tune=0 lovel=64 hivel=127
+<region> sample=marimba/marimba_072_1.ogg lokey=69 hikey=75 pitch_keycenter=72 tune=-4 lovel=64 hivel=127
+<region> sample=marimba/marimba_079_1.ogg lokey=76 hikey=81 pitch_keycenter=79 tune=0 lovel=64 hivel=127
+<region> sample=marimba/marimba_083_1.ogg lokey=82 hikey=86 pitch_keycenter=83 tune=0 lovel=64 hivel=127
+<region> sample=marimba/marimba_089_1.ogg lokey=87 hikey=92 pitch_keycenter=89 tune=2 lovel=64 hivel=127
+<region> sample=marimba/marimba_096_1.ogg lokey=93 hikey=127 pitch_keycenter=96 tune=-3 lovel=64 hivel=127

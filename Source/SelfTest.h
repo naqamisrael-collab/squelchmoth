@@ -8297,10 +8297,32 @@ inline int runSelfTest()
             const auto pushed = call ("listen", R"({"start_bar":25,"end_bar":33,"style":"r&b"})");
             check (pushed.contains ("The music as a whole is too loud"), "with the chords pushed up, the Ear says the music is above where the reference has it");
 
+            check (built.contains ("Recorded instruments: ") && built.contains ("Chords on "), "the r&b beat's chords, pad and tune are played by recorded instruments: " + built.fromFirstOccurrenceOf ("Recorded instruments: ", false, false).upToFirstOccurrenceOf (" (the sampler", false, false).substring (0, 110));
+
+            // the recorded library itself: every instrument loads in the sampler by name and sounds
+            {
+                const auto& lib = SqFactory::library();
+                call ("new_session", R"({"name":"Library"})");
+                call ("add_track", R"({"kind":"instrument","name":"RL","instrument":"Chrysalis 2"})");
+                call ("create_midi_clip", R"({"track":"RL","start_bar":1,"length_bars":1,"name":"n","notes":[{"pitch":64,"start_beat":0,"length_beats":2,"velocity":100},{"pitch":67,"start_beat":2,"length_beats":1,"velocity":50}]})");
+                int sounding = 0; juce::StringArray quiet;
+                for (auto& li : lib)
+                {
+                    const auto r = call ("instrument", "{\"action\":\"preset\",\"track\":\"RL\",\"name\":\"Recorded | " + li.name + "\"}");
+                    auto w = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sm_selftest").getChildFile ("lib-" + li.id + ".wav"); w.deleteFile();
+                    call ("bounce", "{\"path\":\"" + w.getFullPathName() + "\",\"tracks\":[\"RL\"],\"start_bar\":1,\"end_bar\":2}");
+                    if (! r.containsIgnoreCase ("No preset") && w.existsAsFile() && peakOf (w) > 0.02f) ++sounding; else quiet.add (li.name);
+                }
+                check (lib.size() >= 16 && sounding == (int) lib.size(), "the recorded library: " + juce::String ((int) lib.size()) + " instruments, each loads in the sampler by name and sounds (" + juce::String (sounding) + ")" + (quiet.isEmpty() ? juce::String() : "; silent: " + quiet.joinIntoString (", ")));
+                bool mapsFine = true;
+                for (auto& li : lib) for (auto& rg : SqSmp::readSfz (SqFactory::libraryRoot().getChildFile (li.file))) if (! juce::File (rg.sample).existsAsFile() || rg.loKey > rg.hiKey || rg.pitchKeycenter < rg.loKey - 24 || rg.pitchKeycenter > rg.hiKey + 24) mapsFine = false;
+                check (mapsFine, "every zone of every recorded instrument points at a file that is there, on keys around its own note");
+            }
+
             call ("new_session", R"({"name":"Bank trap"})");
             const auto trapB = call ("build_beat", R"({"style":"trap","seed":3,"rack":false,"steps":false})");
             bool trapRoom = false; for (auto* t : te::getAudioTracks (*session->edit)) if (t->getName() == "Room") trapRoom = true;
-            check (! trapB.contains (mark) && ! trapRoom && ! session->edit->state.hasProperty ("sqmRefMusicUnder"), "trap is built as it passed: no reference, no room, no remembered levels");
+            check (! trapB.contains (mark) && ! trapRoom && ! session->edit->state.hasProperty ("sqmRefMusicUnder") && ! trapB.contains ("Recorded instruments"), "trap is built as it passed: no reference, no room, no remembered levels, its own sounds");
         }
 
         std::cout << "\n-- 1.15 Reference Listener (analyze_reference) --\n";

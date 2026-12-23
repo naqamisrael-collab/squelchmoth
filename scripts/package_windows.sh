@@ -19,6 +19,8 @@ cp "$CFCACHE" "$STAGE/cloudflared.exe"
 bash scripts/build_ptread.sh >/dev/null 2>&1 || { echo "sqptread build failed"; exit 1; }
 bash scripts/build_mcp.sh >/dev/null 2>&1 || { echo "sqmcp build failed"; exit 1; }
 cp dist/.helpers/sqmcp.exe "$STAGE/"
+# the recorded instrument library: files beside the app
+cp -r Resources/library "$STAGE/Library"
 cp dist/.helpers/sqptread.exe dist/.helpers/sqptread-source.zip "$STAGE/"; cp ThirdParty/ptformat/COPYING.LESSER "$STAGE/LGPL-2.1.txt"
 python3 -c "
 from PIL import Image; im=Image.open('Resources/icon_1024.png').convert('RGBA')

@@ -799,6 +799,12 @@ The instruments, the chords' voicing and the tune are written fresh every time. 
 - **Balance**: the bass and the music are set against the drums as the reference has them, then the whole mix is
   compared with the reference's own middle (200 Hz to 3 kHz) and the music is moved, within limits, until it matches.
   The session remembers those levels: `listen` judges the beat against them from then on.
+- **Recorded instruments**: in these styles the chords, pad, tunes and (where the style has one) the bass guitar are
+  played by the **recorded library**: sixteen real instruments sampled note by note - Reed Electric Piano, FM Electric
+  Piano, Grand Piano, Electric Bass, Upright Bass, Acoustic Guitar, String Section, Pizzicato Strings, Harp, Flute,
+  Trumpet, Tenor Saxophone, Vibraphone, Marimba, Glockenspiel, Kalimba. They are in the sampler **Chrysalis 2** as the
+  presets "Recorded | ...", so any track can use them. `recorded false` keeps the style's own synth sounds. Where the
+  samples come from is listed in THIRD-PARTY-NOTICES.
 - **Room**: the chords, pad and tunes are sent to one plate reverb on a bus called Room; drums and 808 stay dry.
   `reverb false` leaves it out (trap and drill have none unless you ask with `reverb true`).
 

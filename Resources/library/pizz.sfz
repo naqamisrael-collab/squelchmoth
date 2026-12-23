@@ -1,0 +1,14 @@
+// Pizzicato Strings - Squelchmoth recorded library. Source: VSCO 2 Community Edition, Versilian Studios (https://github.com/sgossner/VSCO-2-CE). Licence: CC0 1.0 (public domain dedication).
+<group> ampeg_release=0.3
+<region> sample=pizz/pizz_048_0.ogg lokey=0 hikey=50 pitch_keycenter=48 tune=8 lovel=1 hivel=127
+<region> sample=pizz/pizz_052_0.ogg lokey=51 hikey=53 pitch_keycenter=52 tune=6 lovel=1 hivel=127
+<region> sample=pizz/pizz_055_0.ogg lokey=54 hikey=57 pitch_keycenter=55 tune=0 lovel=1 hivel=127
+<region> sample=pizz/pizz_059_0.ogg lokey=58 hikey=60 pitch_keycenter=59 tune=14 lovel=1 hivel=127
+<region> sample=pizz/pizz_062_0.ogg lokey=61 hikey=63 pitch_keycenter=62 tune=2 lovel=1 hivel=127
+<region> sample=pizz/pizz_065_0.ogg lokey=64 hikey=67 pitch_keycenter=65 tune=6 lovel=1 hivel=127
+<region> sample=pizz/pizz_069_0.ogg lokey=68 hikey=70 pitch_keycenter=69 tune=0 lovel=1 hivel=127
+<region> sample=pizz/pizz_072_0.ogg lokey=71 hikey=74 pitch_keycenter=72 tune=-5 lovel=1 hivel=127
+<region> sample=pizz/pizz_076_0.ogg lokey=75 hikey=77 pitch_keycenter=76 tune=-1 lovel=1 hivel=127
+<region> sample=pizz/pizz_079_0.ogg lokey=78 hikey=81 pitch_keycenter=72 tune=-11 lovel=1 hivel=127
+<region> sample=pizz/pizz_083_0.ogg lokey=82 hikey=84 pitch_keycenter=83 tune=-4 lovel=1 hivel=127
+<region> sample=pizz/pizz_086_0.ogg lokey=85 hikey=127 pitch_keycenter=86 tune=7 lovel=1 hivel=127

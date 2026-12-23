@@ -1,0 +1,28 @@
+// Electric Bass - Squelchmoth recorded library. Source: Growlybass, Karoryfer Samples (https://github.com/sfzinstruments/karoryfer.growlybass). Licence: CC0 1.0 (public domain dedication).
+<group> ampeg_release=0.12
+<region> sample=ebass/ebass_025_0.ogg lokey=0 hikey=26 pitch_keycenter=25 tune=0 lovel=1 hivel=63
+<region> sample=ebass/ebass_028_0.ogg lokey=27 hikey=30 pitch_keycenter=28 tune=-16 lovel=1 hivel=63
+<region> sample=ebass/ebass_033_0.ogg lokey=31 hikey=34 pitch_keycenter=34 tune=44 lovel=1 hivel=63
+<region> sample=ebass/ebass_036_0.ogg lokey=35 hikey=37 pitch_keycenter=36 tune=33 lovel=1 hivel=63
+<region> sample=ebass/ebass_039_0.ogg lokey=38 hikey=40 pitch_keycenter=39 tune=0 lovel=1 hivel=63
+<region> sample=ebass/ebass_042_0.ogg lokey=41 hikey=43 pitch_keycenter=42 tune=0 lovel=1 hivel=63
+<region> sample=ebass/ebass_045_0.ogg lokey=44 hikey=46 pitch_keycenter=45 tune=4 lovel=1 hivel=63
+<region> sample=ebass/ebass_048_0.ogg lokey=47 hikey=49 pitch_keycenter=48 tune=-2 lovel=1 hivel=63
+<region> sample=ebass/ebass_051_0.ogg lokey=50 hikey=52 pitch_keycenter=51 tune=0 lovel=1 hivel=63
+<region> sample=ebass/ebass_054_0.ogg lokey=53 hikey=55 pitch_keycenter=54 tune=0 lovel=1 hivel=63
+<region> sample=ebass/ebass_057_0.ogg lokey=56 hikey=58 pitch_keycenter=57 tune=0 lovel=1 hivel=63
+<region> sample=ebass/ebass_060_0.ogg lokey=59 hikey=61 pitch_keycenter=60 tune=0 lovel=1 hivel=63
+<region> sample=ebass/ebass_063_0.ogg lokey=62 hikey=127 pitch_keycenter=63 tune=0 lovel=1 hivel=63
+<region> sample=ebass/ebass_025_1.ogg lokey=0 hikey=26 pitch_keycenter=25 tune=0 lovel=64 hivel=127
+<region> sample=ebass/ebass_028_1.ogg lokey=27 hikey=30 pitch_keycenter=28 tune=0 lovel=64 hivel=127
+<region> sample=ebass/ebass_033_1.ogg lokey=31 hikey=34 pitch_keycenter=33 tune=0 lovel=64 hivel=127
+<region> sample=ebass/ebass_036_1.ogg lokey=35 hikey=37 pitch_keycenter=36 tune=0 lovel=64 hivel=127
+<region> sample=ebass/ebass_039_1.ogg lokey=38 hikey=40 pitch_keycenter=39 tune=15 lovel=64 hivel=127
+<region> sample=ebass/ebass_042_1.ogg lokey=41 hikey=43 pitch_keycenter=42 tune=2 lovel=64 hivel=127
+<region> sample=ebass/ebass_045_1.ogg lokey=44 hikey=46 pitch_keycenter=45 tune=0 lovel=64 hivel=127
+<region> sample=ebass/ebass_048_1.ogg lokey=47 hikey=49 pitch_keycenter=48 tune=0 lovel=64 hivel=127
+<region> sample=ebass/ebass_051_1.ogg lokey=50 hikey=52 pitch_keycenter=51 tune=-4 lovel=64 hivel=127
+<region> sample=ebass/ebass_054_1.ogg lokey=53 hikey=55 pitch_keycenter=54 tune=0 lovel=64 hivel=127
+<region> sample=ebass/ebass_057_1.ogg lokey=56 hikey=58 pitch_keycenter=57 tune=0 lovel=64 hivel=127
+<region> sample=ebass/ebass_060_1.ogg lokey=59 hikey=61 pitch_keycenter=60 tune=0 lovel=64 hivel=127
+<region> sample=ebass/ebass_063_1.ogg lokey=62 hikey=127 pitch_keycenter=63 tune=0 lovel=64 hivel=127

@@ -187,6 +187,21 @@ BSD-3-CLAUSE / BSD-2-CLAUSE / ISC / BOOST / APACHE-2.0
 The full texts of these licences are at https://opensource.org/licenses. Redistribution in binary form keeps the
 copyright notices above, and the names of the copyright holders are not used to endorse Squelchmoth.
 
+RECORDED INSTRUMENT LIBRARY (the "Recorded | ..." sounds of the sampler)
+The recorded instruments are made from sample sets whose authors allow it. Each set was trimmed, re-mapped, levelled,
+looped where needed and re-encoded for Squelchmoth.
+
+- Reed Electric Piano: from "E-Pianos" by Greg Sullivan, https://github.com/sfzinstruments/GregSullivan.E-Pianos,
+  licensed under Creative Commons Attribution 3.0 Unported (https://creativecommons.org/licenses/by/3.0/).
+  Changes: a selection of notes and two dynamic levels, trimmed, re-tuned, levelled and re-encoded.
+- FM Electric Piano, Grand Piano, Harp, Tenor Saxophone, Vibraphone, Marimba, Glockenspiel, Kalimba: from the
+  Versilian Community Sample Library by Versilian Studios, https://github.com/sgossner/VCSL. Dedicated to the public
+  domain (CC0 1.0); credited here as a courtesy.
+- String Section, Pizzicato Strings, Flute, Trumpet: from VSCO 2 Community Edition by Versilian Studios,
+  https://github.com/sgossner/VSCO-2-CE. Dedicated to the public domain (CC0 1.0); credited here as a courtesy.
+- Electric Bass, Upright Bass, Acoustic Guitar: from Growlybass, Meatbass and Emilyguitar by Karoryfer Samples,
+  https://github.com/sfzinstruments. Dedicated to the public domain (CC0 1.0); credited here as a courtesy.
+
 TRADEMARKS
 Pro Tools, Studio One, FL Studio, Logic and other product names mentioned in Squelchmoth's documentation
 belong to their owners and are used only to describe compatibility or comparable features. Squelchmoth is not

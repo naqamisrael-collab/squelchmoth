@@ -1,0 +1,14 @@
+// Tenor Saxophone - Squelchmoth recorded library. Source: Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL). Licence: CC0 1.0 (public domain dedication).
+<group> ampeg_release=0.2 loop_mode=loop_continuous
+<region> sample=sax/sax_044_0.ogg lokey=0 hikey=46 pitch_keycenter=44 tune=-1 lovel=1 hivel=127 loop_start=87700 loop_end=155232
+<region> sample=sax/sax_048_0.ogg lokey=47 hikey=50 pitch_keycenter=48 tune=0 lovel=1 hivel=127 loop_start=93879 loop_end=155232
+<region> sample=sax/sax_052_0.ogg lokey=51 hikey=54 pitch_keycenter=52 tune=0 lovel=1 hivel=127 loop_start=60246 loop_end=155232
+<region> sample=sax/sax_056_0.ogg lokey=55 hikey=58 pitch_keycenter=56 tune=0 lovel=1 hivel=127 loop_start=91733 loop_end=155232
+<region> sample=sax/sax_060_0.ogg lokey=59 hikey=62 pitch_keycenter=60 tune=0 lovel=1 hivel=127 loop_start=74158 loop_end=155232
+<region> sample=sax/sax_064_0.ogg lokey=63 hikey=66 pitch_keycenter=64 tune=0 lovel=1 hivel=127 loop_start=94360 loop_end=155232
+<region> sample=sax/sax_068_0.ogg lokey=67 hikey=70 pitch_keycenter=68 tune=0 lovel=1 hivel=127 loop_start=96506 loop_end=155232
+<region> sample=sax/sax_072_0.ogg lokey=71 hikey=74 pitch_keycenter=72 tune=0 lovel=1 hivel=127 loop_start=93620 loop_end=155232
+<region> sample=sax/sax_076_0.ogg lokey=75 hikey=78 pitch_keycenter=76 tune=0 lovel=1 hivel=127 loop_start=96913 loop_end=155232
+<region> sample=sax/sax_080_0.ogg lokey=79 hikey=82 pitch_keycenter=80 tune=0 lovel=1 hivel=127 loop_start=73418 loop_end=155232
+<region> sample=sax/sax_084_0.ogg lokey=83 hikey=86 pitch_keycenter=84 tune=0 lovel=1 hivel=127 loop_start=73270 loop_end=155232
+<region> sample=sax/sax_088_0.ogg lokey=87 hikey=127 pitch_keycenter=88 tune=1 lovel=1 hivel=127 loop_start=86109 loop_end=155232

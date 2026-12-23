@@ -1,0 +1,20 @@
+// Reed Electric Piano - Squelchmoth recorded library. Source: E-Pianos by Greg Sullivan (https://github.com/sfzinstruments/GregSullivan.E-Pianos), CC BY 3.0; trimmed, re-mapped and re-encoded. Licence: CC BY 3.0 Unported.
+<group> ampeg_release=0.25
+<region> sample=reed_ep/reed_ep_033_0.ogg lokey=0 hikey=36 pitch_keycenter=33 tune=-5 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_040_0.ogg lokey=37 hikey=42 pitch_keycenter=40 tune=-9 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_045_0.ogg lokey=43 hikey=48 pitch_keycenter=45 tune=-2 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_051_0.ogg lokey=49 hikey=53 pitch_keycenter=51 tune=-10 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_056_0.ogg lokey=54 hikey=58 pitch_keycenter=56 tune=-11 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_061_0.ogg lokey=59 hikey=63 pitch_keycenter=61 tune=-1 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_066_0.ogg lokey=64 hikey=68 pitch_keycenter=66 tune=2 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_071_0.ogg lokey=69 hikey=75 pitch_keycenter=71 tune=-5 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_079_0.ogg lokey=76 hikey=82 pitch_keycenter=79 tune=-9 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_085_0.ogg lokey=83 hikey=88 pitch_keycenter=85 tune=0 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_092_0.ogg lokey=89 hikey=127 pitch_keycenter=92 tune=-4 lovel=1 hivel=63
+<region> sample=reed_ep/reed_ep_033_1.ogg lokey=0 hikey=34 pitch_keycenter=33 tune=-4 lovel=64 hivel=127
+<region> sample=reed_ep/reed_ep_036_1.ogg lokey=35 hikey=46 pitch_keycenter=36 tune=-8 lovel=64 hivel=127
+<region> sample=reed_ep/reed_ep_056_1.ogg lokey=47 hikey=58 pitch_keycenter=56 tune=-11 lovel=64 hivel=127
+<region> sample=reed_ep/reed_ep_061_1.ogg lokey=59 hikey=70 pitch_keycenter=61 tune=-1 lovel=64 hivel=127
+<region> sample=reed_ep/reed_ep_079_1.ogg lokey=71 hikey=82 pitch_keycenter=79 tune=-7 lovel=64 hivel=127
+<region> sample=reed_ep/reed_ep_085_1.ogg lokey=83 hikey=88 pitch_keycenter=85 tune=1 lovel=64 hivel=127
+<region> sample=reed_ep/reed_ep_092_1.ogg lokey=89 hikey=127 pitch_keycenter=92 tune=-3 lovel=64 hivel=127

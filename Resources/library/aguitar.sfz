@@ -1,0 +1,34 @@
+// Acoustic Guitar - Squelchmoth recorded library. Source: Emilyguitar, Karoryfer Samples (https://github.com/sfzinstruments/karoryfer.emilyguitar). Licence: CC0 1.0 (public domain dedication).
+<group> ampeg_release=0.25
+<region> sample=aguitar/aguitar_037_0.ogg lokey=0 hikey=38 pitch_keycenter=37 tune=5 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_040_0.ogg lokey=39 hikey=42 pitch_keycenter=40 tune=-1 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_045_0.ogg lokey=43 hikey=46 pitch_keycenter=45 tune=-5 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_048_0.ogg lokey=47 hikey=49 pitch_keycenter=48 tune=-4 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_051_0.ogg lokey=50 hikey=52 pitch_keycenter=51 tune=1 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_054_0.ogg lokey=53 hikey=55 pitch_keycenter=54 tune=6 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_057_0.ogg lokey=56 hikey=58 pitch_keycenter=57 tune=-3 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_060_0.ogg lokey=59 hikey=61 pitch_keycenter=60 tune=1 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_063_0.ogg lokey=62 hikey=64 pitch_keycenter=63 tune=-4 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_066_0.ogg lokey=65 hikey=67 pitch_keycenter=66 tune=-1 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_069_0.ogg lokey=68 hikey=70 pitch_keycenter=69 tune=-4 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_072_0.ogg lokey=71 hikey=73 pitch_keycenter=72 tune=-1 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_075_0.ogg lokey=74 hikey=76 pitch_keycenter=75 tune=-9 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_078_0.ogg lokey=77 hikey=79 pitch_keycenter=78 tune=-2 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_081_0.ogg lokey=80 hikey=82 pitch_keycenter=81 tune=-4 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_084_0.ogg lokey=83 hikey=127 pitch_keycenter=84 tune=-3 lovel=1 hivel=63
+<region> sample=aguitar/aguitar_037_1.ogg lokey=0 hikey=38 pitch_keycenter=37 tune=-10 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_040_1.ogg lokey=39 hikey=42 pitch_keycenter=40 tune=-14 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_045_1.ogg lokey=43 hikey=46 pitch_keycenter=45 tune=-9 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_048_1.ogg lokey=47 hikey=49 pitch_keycenter=48 tune=-7 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_051_1.ogg lokey=50 hikey=52 pitch_keycenter=51 tune=-3 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_054_1.ogg lokey=53 hikey=55 pitch_keycenter=54 tune=-1 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_057_1.ogg lokey=56 hikey=58 pitch_keycenter=57 tune=-2 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_060_1.ogg lokey=59 hikey=61 pitch_keycenter=60 tune=2 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_063_1.ogg lokey=62 hikey=64 pitch_keycenter=63 tune=0 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_066_1.ogg lokey=65 hikey=67 pitch_keycenter=66 tune=0 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_069_1.ogg lokey=68 hikey=70 pitch_keycenter=69 tune=1 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_072_1.ogg lokey=71 hikey=73 pitch_keycenter=72 tune=0 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_075_1.ogg lokey=74 hikey=76 pitch_keycenter=75 tune=9 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_078_1.ogg lokey=77 hikey=79 pitch_keycenter=78 tune=-1 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_081_1.ogg lokey=80 hikey=82 pitch_keycenter=81 tune=-1 lovel=64 hivel=127
+<region> sample=aguitar/aguitar_084_1.ogg lokey=83 hikey=127 pitch_keycenter=84 tune=-2 lovel=64 hivel=127
