@@ -1,0 +1,12 @@
+// Trumpet - Squelchmoth recorded library. Source: VSCO 2 Community Edition, Versilian Studios (https://github.com/sgossner/VSCO-2-CE). Licence: CC0 1.0 (public domain dedication).
+<group> ampeg_release=0.2 loop_mode=loop_continuous
+<region> sample=trumpet/trumpet_053_0.ogg lokey=0 hikey=55 pitch_keycenter=53 tune=-4 lovel=1 hivel=127 loop_start=72604 loop_end=155232
+<region> sample=trumpet/trumpet_057_0.ogg lokey=56 hikey=58 pitch_keycenter=57 tune=3 lovel=1 hivel=127 loop_start=95248 loop_end=155232
+<region> sample=trumpet/trumpet_060_0.ogg lokey=59 hikey=61 pitch_keycenter=60 tune=4 lovel=1 hivel=127 loop_start=91141 loop_end=155232
+<region> sample=trumpet/trumpet_063_0.ogg lokey=62 hikey=65 pitch_keycenter=63 tune=-3 lovel=1 hivel=127 loop_start=88514 loop_end=155232
+<region> sample=trumpet/trumpet_067_0.ogg lokey=66 hikey=68 pitch_keycenter=67 tune=-8 lovel=1 hivel=127 loop_start=78968 loop_end=155232
+<region> sample=trumpet/trumpet_070_0.ogg lokey=69 hikey=72 pitch_keycenter=70 tune=-4 lovel=1 hivel=127 loop_start=82187 loop_end=155232
+<region> sample=trumpet/trumpet_074_0.ogg lokey=73 hikey=75 pitch_keycenter=74 tune=1 lovel=1 hivel=127 loop_start=73714 loop_end=155232
+<region> sample=trumpet/trumpet_077_0.ogg lokey=76 hikey=79 pitch_keycenter=77 tune=-6 lovel=1 hivel=127 loop_start=53956 loop_end=155232
+<region> sample=trumpet/trumpet_081_0.ogg lokey=80 hikey=82 pitch_keycenter=81 tune=3 lovel=1 hivel=127 loop_start=55621 loop_end=155232
+<region> sample=trumpet/trumpet_084_0.ogg lokey=83 hikey=127 pitch_keycenter=84 tune=0 lovel=1 hivel=127 loop_start=77118 loop_end=155232

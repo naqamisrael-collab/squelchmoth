@@ -1,0 +1,13 @@
+// Glockenspiel - Squelchmoth recorded library. Source: Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL). Licence: CC0 1.0 (public domain dedication).
+<group> ampeg_release=0.5
+<region> sample=glock/glock_079_0.ogg lokey=0 hikey=81 pitch_keycenter=72 tune=-6 lovel=1 hivel=63
+<region> sample=glock/glock_084_0.ogg lokey=82 hikey=87 pitch_keycenter=84 tune=-11 lovel=1 hivel=63
+<region> sample=glock/glock_091_0.ogg lokey=88 hikey=93 pitch_keycenter=91 tune=-9 lovel=1 hivel=63
+<region> sample=glock/glock_096_0.ogg lokey=94 hikey=99 pitch_keycenter=96 tune=-15 lovel=1 hivel=63
+<region> sample=glock/glock_103_0.ogg lokey=100 hikey=105 pitch_keycenter=103 tune=-16 lovel=1 hivel=63
+<region> sample=glock/glock_108_0.ogg lokey=106 hikey=127 pitch_keycenter=101 tune=-23 lovel=1 hivel=63
+<region> sample=glock/glock_079_1.ogg lokey=0 hikey=81 pitch_keycenter=79 tune=10 lovel=64 hivel=127
+<region> sample=glock/glock_084_1.ogg lokey=82 hikey=87 pitch_keycenter=84 tune=-7 lovel=64 hivel=127
+<region> sample=glock/glock_091_1.ogg lokey=88 hikey=93 pitch_keycenter=91 tune=-11 lovel=64 hivel=127
+<region> sample=glock/glock_096_1.ogg lokey=94 hikey=102 pitch_keycenter=96 tune=-16 lovel=64 hivel=127
+<region> sample=glock/glock_108_1.ogg lokey=103 hikey=127 pitch_keycenter=101 tune=-24 lovel=64 hivel=127

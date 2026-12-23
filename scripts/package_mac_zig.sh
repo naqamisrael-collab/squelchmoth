@@ -99,6 +99,8 @@ finish_bundle () {   # $1 = app path, $2 = cloudflared binary to bundle
     local MC=dist/.helpers/sqmcp-mac-universal; case "$2" in *amd64*) MC=dist/.helpers/sqmcp-mac-x86_64;; *arm64*) MC=dist/.helpers/sqmcp-mac-arm64;; esac
     cp "$MC" "$APP/Contents/Resources/sqmcp"; chmod +x "$APP/Contents/Resources/sqmcp"
     rcodesign sign "$APP/Contents/Resources/sqmcp" >/dev/null
+    # the recorded instrument library: files inside the app
+    rm -rf "$APP/Contents/Resources/Library"; cp -r Resources/library "$APP/Contents/Resources/Library"
     cp "${DOCS[@]}" "${LEGAL[@]}" scripts/uninstaller/uninstall.sh "$APP/Contents/Resources/"
     rcodesign sign "$APP/Contents/Resources/cloudflared" >/dev/null
     rcodesign sign "$APP" >/dev/null

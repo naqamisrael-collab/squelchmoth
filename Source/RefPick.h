@@ -39,6 +39,34 @@ namespace RefBank
         return out;
     }
 
+    /** 2.69: which recorded instrument plays a part in a style the bank knows (empty = keep the style's own sound).
+        A few choices a part, turned by the seed, so two beats of one style do not share a band. */
+    inline juce::String recordedFor (const juce::String& group, const juce::String& role, int seed)
+    {
+        struct Row { const char* group; const char* role; std::vector<const char*> names; };
+        static const std::vector<Row> rows {
+            { "r&b", "chords", { "Reed Electric Piano", "FM Electric Piano", "Grand Piano" } }, { "r&b", "pad", { "String Section" } },
+            { "r&b", "melody", { "Vibraphone", "Acoustic Guitar", "Flute", "Harp" } },            { "r&b", "counter", { "Harp", "Pizzicato Strings", "Kalimba" } },
+            { "trap soul", "chords", { "FM Electric Piano", "Reed Electric Piano" } },           { "trap soul", "pad", { "String Section" } },
+            { "trap soul", "melody", { "Kalimba", "Vibraphone", "Acoustic Guitar" } },           { "trap soul", "counter", { "Harp" } },
+            { "west coast", "chords", { "FM Electric Piano", "Reed Electric Piano" } },          { "west coast", "pad", { "String Section" } },
+            { "west coast", "counter", { "Trumpet" } },                                           { "west coast", "bass", { "Electric Bass" } },
+            { "hip hop", "chords", { "Grand Piano", "Reed Electric Piano" } },                    { "hip hop", "pad", { "String Section" } },
+            { "hip hop", "melody", { "Vibraphone", "Flute", "Tenor Saxophone" } },                { "hip hop", "counter", { "Trumpet" } },
+            { "hip hop", "bass", { "Upright Bass", "Electric Bass" } },
+            { "detroit", "chords", { "Grand Piano" } }, { "detroit", "pad", { "String Section" } }, { "detroit", "counter", { "Pizzicato Strings" } },
+            { "memphis", "melody", { "Glockenspiel", "Kalimba" } },
+            { "dallas", "chords", { "Grand Piano" } }, { "dallas", "pad", { "String Section" } }, { "dallas", "melody", { "Marimba" } },
+            { "melodic trap", "chords", { "Acoustic Guitar", "Grand Piano" } }, { "melodic trap", "pad", { "String Section" } },
+            { "melodic trap", "melody", { "Flute", "Kalimba" } }, { "melodic trap", "counter", { "Harp" } },
+            { "reggae", "chords", { "Reed Electric Piano" } }, { "reggae", "pad", { "String Section" } }, { "reggae", "bass", { "Electric Bass" } },
+            { "reggae", "melody", { "Trumpet" } }, { "reggae", "counter", { "Tenor Saxophone" } } };
+        for (auto& r : rows)
+            if (group == r.group && role == r.role)
+                return r.names[(size_t) (juce::jmax (1, seed) - 1) % r.names.size()];
+        return {};
+    }
+
     /** The request with a reference's facts filled in where the caller left them open. note says what was used (no names: there are none). */
     inline juce::var withReference (const juce::var& a, juce::String& note)
     {

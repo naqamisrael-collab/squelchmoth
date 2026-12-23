@@ -274,6 +274,50 @@ namespace SqFactory
     }
     inline const char* keep (const juce::String& s)   { static std::deque<std::string> pool; pool.push_back (s.toStdString()); return pool.back().c_str(); }
 
+    //==========================================================================
+    // 2.69: the recorded instrument library. Real instruments, sampled note by note (sources and licences are in
+    // THIRD-PARTY-NOTICES: public-domain dedications, and one set under CC BY). It ships as files beside the app: a
+    // folder of small audio files and an .sfz map per instrument, listed in library.json. Chrysalis 2 plays them.
+    struct LibInstrument { juce::String id, name, category, file; int low = 0, high = 127; bool sustains = false; };
+    inline std::function<juce::File()>& libraryRootHook()   { static std::function<juce::File()> h; return h; }
+    inline juce::File libraryRoot()
+    {
+        if (libraryRootHook()) return libraryRootHook()();
+        juce::Array<juce::File> tries;
+       #if JUCE_MAC
+        tries.add (juce::File::getSpecialLocation (juce::File::currentApplicationFile).getChildFile ("Contents/Resources/Library"));
+       #endif
+        auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+        tries.add (exe.getSiblingFile ("Library"));
+        // a build run from its build folder: the library is still in the source tree
+        for (auto d = exe.getParentDirectory(); d.exists() && ! d.isRoot(); d = d.getParentDirectory()) tries.add (d.getChildFile ("Resources").getChildFile ("library"));
+        for (auto& t : tries) if (t.getChildFile ("library.json").existsAsFile()) return t;
+        return {};
+    }
+    inline const std::vector<LibInstrument>& library()
+    {
+        static std::vector<LibInstrument> lib; static juce::File from;
+        const auto root = libraryRoot();
+        if (root != from)
+        {
+            lib.clear(); from = root;
+            const auto listing = juce::JSON::parse (root.getChildFile ("library.json").loadFileAsString());      // kept alive while its array is read
+            if (auto* arr = listing.getArray())
+                for (auto& v : *arr)
+                {
+                    LibInstrument li; li.id = v["id"].toString(); li.name = v["name"].toString(); li.category = v["category"].toString(); li.file = v["file"].toString();
+                    li.low = (int) v["low"]; li.high = (int) v["high"]; li.sustains = (bool) v["sustains"];
+                    if (li.name.isNotEmpty() && root.getChildFile (li.file).existsAsFile()) lib.push_back (li);
+                }
+        }
+        return lib;
+    }
+    inline const LibInstrument* libraryNamed (const juce::String& name)
+    {
+        for (auto& li : library()) if (li.name.equalsIgnoreCase (name) || li.id.equalsIgnoreCase (name)) return &li;
+        return nullptr;
+    }
+
     inline std::vector<Signature::Preset> presetsFor (const juce::String& instrument)
     {
         std::vector<Signature::Preset> out;
@@ -282,6 +326,7 @@ namespace SqFactory
         {
             for (int k = 0; k < DrumKit::numKits; ++k) P (juce::String ("Kits | ") + DrumKit::kits[k].name, { { "aR", 3.0f, false }, { "keyTrack", 1.0f, false } }, k >= 17);
             for (int k = 0; k < DrumKit::numKits; ++k) P (juce::String ("808 | ") + DrumKit::kits[k].name + " 808", { { "aR", 0.15f, false }, { "aS", 1.0f, false } }, k >= 17);
+            if (instrument == "Chrysalis 2") for (auto& li : library()) P ("Recorded | " + li.name, {}, false);
         }
         else if (instrument == "Mandible" || instrument == "Mandible Lite")
         {
@@ -308,6 +353,11 @@ namespace SqFactory
         }
         if (auto c = dynamic_cast<SqSynth::SqChrysalis2Plugin*> (&p))
         {
+            if (cat == "Recorded")
+            {
+                auto* li = libraryNamed (item); if (li == nullptr) return false;
+                return c->importSfz (libraryRoot().getChildFile (li->file)) > 0;
+            }
             const bool is808 = cat == "808"; const int kit = kitIndex (is808 ? item.upToLastOccurrenceOf (" 808", false, false) : item);
             if (kit < 0) return false;
             auto files = kitFiles (kit); if (files.size() < DrumKit::numSounds) return false;

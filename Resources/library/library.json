@@ -1,0 +1,178 @@
+[
+ {
+  "id": "reed_ep",
+  "name": "Reed Electric Piano",
+  "category": "Keys",
+  "file": "reed_ep.sfz",
+  "low": 24,
+  "high": 101,
+  "sustains": false,
+  "credit": "E-Pianos by Greg Sullivan (https://github.com/sfzinstruments/GregSullivan.E-Pianos), CC BY 3.0; trimmed, re-mapped and re-encoded",
+  "licence": "CC BY 3.0 Unported"
+ },
+ {
+  "id": "fm_ep",
+  "name": "FM Electric Piano",
+  "category": "Keys",
+  "file": "fm_ep.sfz",
+  "low": 3,
+  "high": 105,
+  "sustains": false,
+  "credit": "Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "grand",
+  "name": "Grand Piano",
+  "category": "Keys",
+  "file": "grand.sfz",
+  "low": 13,
+  "high": 111,
+  "sustains": false,
+  "credit": "Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "ebass",
+  "name": "Electric Bass",
+  "category": "Bass",
+  "file": "ebass.sfz",
+  "low": 16,
+  "high": 72,
+  "sustains": false,
+  "credit": "Growlybass, Karoryfer Samples (https://github.com/sfzinstruments/karoryfer.growlybass)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "ubass",
+  "name": "Upright Bass",
+  "category": "Bass",
+  "file": "ubass.sfz",
+  "low": 12,
+  "high": 69,
+  "sustains": false,
+  "credit": "Meatbass, Karoryfer Samples (https://github.com/sfzinstruments/karoryfer.meatbass)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "aguitar",
+  "name": "Acoustic Guitar",
+  "category": "Guitar",
+  "file": "aguitar.sfz",
+  "low": 28,
+  "high": 93,
+  "sustains": false,
+  "credit": "Emilyguitar, Karoryfer Samples (https://github.com/sfzinstruments/karoryfer.emilyguitar)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "strings",
+  "name": "String Section",
+  "category": "Strings",
+  "file": "strings.sfz",
+  "low": 27,
+  "high": 95,
+  "sustains": true,
+  "credit": "VSCO 2 Community Edition, Versilian Studios (https://github.com/sgossner/VSCO-2-CE)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "pizz",
+  "name": "Pizzicato Strings",
+  "category": "Strings",
+  "file": "pizz.sfz",
+  "low": 39,
+  "high": 95,
+  "sustains": false,
+  "credit": "VSCO 2 Community Edition, Versilian Studios (https://github.com/sgossner/VSCO-2-CE)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "harp",
+  "name": "Harp",
+  "category": "Strings",
+  "file": "harp.sfz",
+  "low": 19,
+  "high": 110,
+  "sustains": false,
+  "credit": "Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "flute",
+  "name": "Flute",
+  "category": "Winds",
+  "file": "flute.sfz",
+  "low": 51,
+  "high": 105,
+  "sustains": true,
+  "credit": "VSCO 2 Community Edition, Versilian Studios (https://github.com/sgossner/VSCO-2-CE)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "trumpet",
+  "name": "Trumpet",
+  "category": "Brass",
+  "file": "trumpet.sfz",
+  "low": 44,
+  "high": 93,
+  "sustains": true,
+  "credit": "VSCO 2 Community Edition, Versilian Studios (https://github.com/sgossner/VSCO-2-CE)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "vibes",
+  "name": "Vibraphone",
+  "category": "Mallets",
+  "file": "vibes.sfz",
+  "low": 44,
+  "high": 97,
+  "sustains": false,
+  "credit": "Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "marimba",
+  "name": "Marimba",
+  "category": "Mallets",
+  "file": "marimba.sfz",
+  "low": 32,
+  "high": 105,
+  "sustains": false,
+  "credit": "Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "glock",
+  "name": "Glockenspiel",
+  "category": "Mallets",
+  "file": "glock.sfz",
+  "low": 70,
+  "high": 117,
+  "sustains": false,
+  "credit": "Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "sax",
+  "name": "Tenor Saxophone",
+  "category": "Winds",
+  "file": "sax.sfz",
+  "low": 35,
+  "high": 97,
+  "sustains": true,
+  "credit": "Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ },
+ {
+  "id": "kalimba",
+  "name": "Kalimba",
+  "category": "Mallets",
+  "file": "kalimba.sfz",
+  "low": 50,
+  "high": 92,
+  "sustains": false,
+  "credit": "Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL)",
+  "licence": "CC0 1.0 (public domain dedication)"
+ }
+]
