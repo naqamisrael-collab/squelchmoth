@@ -16,8 +16,18 @@ namespace RefBank
     {
         const auto s = styleWords.toLowerCase();
         struct W { const char* word; const char* group; };
-        static const W words[] = { { "trap soul", "trap soul" }, { "trapsoul", "trap soul" },
-                                   { "r&b", "r&b" }, { "rnb", "r&b" }, { "r and b", "r&b" }, { "slow jam", "r&b" }, { "neo soul", "r&b" }, { "neo-soul", "r&b" }, { "soul", "r&b" },
+        static const W words[] = { { "soul sample", "soul sample" }, { "sample beat", "soul sample" }, { "chipmunk", "soul sample" }, { "soulful rap", "soul sample" }, { "70s soul", "soul sample" },
+                                   { "neo soul", "neo soul" }, { "neo-soul", "neo soul" }, { "neosoul", "neo soul" }, { "90s r&b", "90s r&b" }, { "90s rnb", "90s r&b" }, { "2000s r&b", "90s r&b" }, { "new jack", "90s r&b" },
+                                   { "amapiano", "amapiano" }, { "afrobeat", "afrobeats" }, { "afroswing", "afrobeats" }, { "afro swing", "afrobeats" }, { "afro r&b", "afrobeats" }, { "afro", "afrobeats" },
+                                   { "ny drill", "ny drill" }, { "new york drill", "ny drill" }, { "brooklyn drill", "ny drill" },
+                                   { "quiet storm", "quiet storm" }, { "80s soul", "quiet storm" }, { "80s r&b", "quiet storm" }, { "sophisti", "quiet storm" },
+                                   { "laid back", "laid back" }, { "laid-back", "laid back" }, { "luxury rap", "laid back" }, { "smooth west coast", "laid back" }, { "cruising", "laid back" },
+                                   { "dark west coast", "dark west coast" }, { "stockton", "dark west coast" },
+                                   { "chill rap", "chill rap" }, { "lyrical", "chill rap" },
+                                   { "pain rap", "pain rap" }, { "pain", "pain rap" }, { "sacramento", "pain rap" }, { "street soul", "pain rap" },
+                                   { "jazz rap", "jazz rap" }, { "jazz", "jazz rap" },
+                                   { "trap soul", "trap soul" }, { "trapsoul", "trap soul" },
+                                   { "r&b", "r&b" }, { "rnb", "r&b" }, { "r and b", "r&b" }, { "slow jam", "r&b" }, { "soul", "r&b" },
                                    { "west coast", "west coast" }, { "westcoast", "west coast" }, { "bay area", "west coast" }, { "g-funk", "west coast" }, { "g funk", "west coast" }, { "hyphy", "west coast" },
                                    { "detroit", "detroit" }, { "memphis", "memphis" }, { "dallas", "dallas" },
                                    { "melodic", "melodic trap" }, { "dark trap", "dark trap" }, { "cinematic", "dark trap" },
@@ -27,8 +37,19 @@ namespace RefBank
             if (s.contains (w.word))
             {
                 for (auto& r : table()) if (juce::String (r.group) == w.group) return w.group;
-                return {};
+                continue;      // no reference of that style yet: a broader word in the request may still have one
             }
+        return {};
+    }
+
+    /** The style record a bank style is built on, where the words alone would pick the wrong one ("laid back" is not a
+        trap beat with an electric piano). Empty = let the words choose. */
+    inline juce::String baseRecordFor (const juce::String& group)
+    {
+        struct B { const char* group; const char* record; };
+        static const B bases[] = { { "laid back", "trap-soul" }, { "chill rap", "trap-soul" }, { "neo soul", "trap-soul" }, { "90s r&b", "trap-soul" }, { "quiet storm", "trap-soul" },
+                                   { "soul sample", "boom-bap" }, { "jazz rap", "jazz-rap" }, { "pain rap", "trap-west" }, { "dallas", "trap-detroit" }, { "dark west coast", "trap-detroit" }, { "reggae", "dancehall" } };
+        for (auto& b : bases) if (group == b.group) return b.record;
         return {};
     }
 
@@ -59,6 +80,27 @@ namespace RefBank
             { "dallas", "chords", { "Grand Piano" } }, { "dallas", "pad", { "String Section" } }, { "dallas", "melody", { "Marimba" } },
             { "melodic trap", "chords", { "Acoustic Guitar", "Grand Piano" } }, { "melodic trap", "pad", { "String Section" } },
             { "melodic trap", "melody", { "Flute", "Kalimba" } }, { "melodic trap", "counter", { "Harp" } },
+            { "afrobeats", "chords", { "Acoustic Guitar", "Reed Electric Piano", "Marimba" } }, { "afrobeats", "pad", { "String Section" } },
+            { "afrobeats", "melody", { "Kalimba", "Flute", "Tenor Saxophone" } },             { "afrobeats", "counter", { "Marimba", "Harp" } },
+            { "amapiano", "chords", { "FM Electric Piano", "Reed Electric Piano" } },         { "amapiano", "pad", { "String Section" } },
+            { "amapiano", "melody", { "Flute", "Vibraphone" } },                              { "amapiano", "counter", { "Kalimba" } },
+            { "quiet storm", "chords", { "FM Electric Piano", "Reed Electric Piano" } },      { "quiet storm", "pad", { "String Section" } },
+            { "quiet storm", "melody", { "Tenor Saxophone", "Vibraphone" } },                 { "quiet storm", "counter", { "Harp" } }, { "quiet storm", "bass", { "Electric Bass" } },
+            { "laid back", "chords", { "Reed Electric Piano", "Grand Piano" } },              { "laid back", "pad", { "String Section" } },
+            { "laid back", "melody", { "Vibraphone", "Flute", "Acoustic Guitar" } },          { "laid back", "counter", { "Harp" } }, { "laid back", "bass", { "Electric Bass" } },
+            { "dark west coast", "chords", { "Grand Piano" } }, { "dark west coast", "pad", { "String Section" } }, { "dark west coast", "counter", { "Pizzicato Strings" } },
+            { "chill rap", "chords", { "Reed Electric Piano", "Acoustic Guitar" } },          { "chill rap", "pad", { "String Section" } },
+            { "chill rap", "melody", { "Flute", "Vibraphone" } },                             { "chill rap", "counter", { "Harp" } }, { "chill rap", "bass", { "Upright Bass" } },
+            { "pain rap", "chords", { "Grand Piano" } }, { "pain rap", "pad", { "String Section" } },
+            { "pain rap", "melody", { "Acoustic Guitar", "Flute" } }, { "pain rap", "counter", { "Pizzicato Strings" } },
+            { "jazz rap", "chords", { "Reed Electric Piano", "Grand Piano" } }, { "jazz rap", "pad", { "String Section" } }, { "jazz rap", "bass", { "Upright Bass" } },
+            { "jazz rap", "melody", { "Tenor Saxophone", "Trumpet", "Vibraphone" } }, { "jazz rap", "counter", { "Flute" } },
+            { "neo soul", "chords", { "Reed Electric Piano", "FM Electric Piano" } }, { "neo soul", "pad", { "String Section" } },
+            { "neo soul", "melody", { "Vibraphone", "Flute", "Acoustic Guitar" } }, { "neo soul", "counter", { "Harp" } }, { "neo soul", "bass", { "Electric Bass" } },
+            { "90s r&b", "chords", { "FM Electric Piano", "Grand Piano" } }, { "90s r&b", "pad", { "String Section" } },
+            { "90s r&b", "melody", { "Vibraphone", "Acoustic Guitar" } }, { "90s r&b", "counter", { "Harp", "Pizzicato Strings" } },
+            { "soul sample", "chords", { "Reed Electric Piano", "Grand Piano" } }, { "soul sample", "pad", { "String Section" } }, { "soul sample", "bass", { "Electric Bass" } },
+            { "soul sample", "melody", { "Tenor Saxophone", "Flute", "Vibraphone" } }, { "soul sample", "counter", { "Trumpet" } },
             { "reggae", "chords", { "Reed Electric Piano" } }, { "reggae", "pad", { "String Section" } }, { "reggae", "bass", { "Electric Bass" } },
             { "reggae", "melody", { "Trumpet" } }, { "reggae", "counter", { "Tenor Saxophone" } } };
         for (auto& r : rows)
@@ -106,6 +148,8 @@ namespace RefBank
         if (! has ("key") && ! has ("minor") && movement) { o->setProperty ("chords", juce::String (r.chords)); took.add ("chord movement " + juce::String (r.chords)); }
         if (r.bassUnder >= 0 && ! has ("bass_under"))   { o->setProperty ("bass_under", (double) r.bassUnder);   took.add ("bass " + juce::String (r.bassUnder, 1) + " dB under the drums"); }
         if (r.musicUnder >= 0 && ! has ("music_under")) { o->setProperty ("music_under", (double) r.musicUnder); took.add ("music " + juce::String (r.musicUnder, 1) + " dB under"); }
+        o->setProperty ("ref_group", group);
+        if (const auto base = baseRecordFor (group); base.isNotEmpty()) o->setProperty ("style_base", base);
         if (r.lowMid > -90.0f && r.mid > -90.0f) { o->setProperty ("ref_low_mid", (double) r.lowMid); o->setProperty ("ref_mid", (double) r.mid); }
         note = "Built on a reference heard part by part (" + group + ", " + juce::String (pick + 1) + " of " + juce::String ((int) refs.size()) + "): " + took.joinIntoString (", ")
              + ". Instruments and tune are Squelchmoth's own. reference_pick chooses another; reference false builds from the style record alone.";

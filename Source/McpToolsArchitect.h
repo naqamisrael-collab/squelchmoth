@@ -640,9 +640,11 @@ void registerArchitectTools()
              // 2.69: a style asked for by word is built on one reference of that style from the bank (RefPick.h), unless the
              // caller wrote the drums or the chords out, gave audio, or said reference false
              juce::String referenceNote;
-             const juce::var a = Atlas::byId (str (asAsked, "style")) != nullptr ? asAsked      // a record asked for by its own id is played as written
+             // a record asked for by its own compound id ("phonk-memphis") is played as written; a plain word that is also an
+             // id ("afrobeats") is a style asked for in words
+             const juce::var a = (str (asAsked, "style").containsChar ('-') && Atlas::byId (str (asAsked, "style")) != nullptr) ? asAsked
                                                                                    : RefBank::withReference (asAsked, referenceNote);
-             Architect::Request rq; rq.style = str (a, "style"); rq.bpm = num (a, "bpm", 0.0); rq.seed = (juce::uint32) juce::jmax (1, (int) num (a, "seed", 1)); rq.bars = (int) num (a, "bars", 0); rq.kickPhrase = str (a, "kick_phrase", ""); rq.subPhrase = str (a, "sub_phrase", ""); rq.snarePhrase = str (a, "snare_phrase", ""); rq.hatPhrase = str (a, "hat_phrase", ""); rq.percPhrase = str (a, "perc_phrase", ""); rq.rimPhrase = str (a, "rim_phrase", ""); rq.openPhrase = str (a, "open_phrase", ""); rq.chordRhythm = (int) num (a, "chord_rhythm", -1.0);
+             Architect::Request rq; rq.style = has (a, "style_base") ? str (a, "style_base") : str (a, "style"); rq.bpm = num (a, "bpm", 0.0); rq.seed = (juce::uint32) juce::jmax (1, (int) num (a, "seed", 1)); rq.bars = (int) num (a, "bars", 0); rq.kickPhrase = str (a, "kick_phrase", ""); rq.subPhrase = str (a, "sub_phrase", ""); rq.snarePhrase = str (a, "snare_phrase", ""); rq.hatPhrase = str (a, "hat_phrase", ""); rq.percPhrase = str (a, "perc_phrase", ""); rq.rimPhrase = str (a, "rim_phrase", ""); rq.openPhrase = str (a, "open_phrase", ""); rq.chordRhythm = (int) num (a, "chord_rhythm", -1.0);
              const SqUnit::Scope unitsFromTheSeed (rq.seed);     // 2.51: the beat's Voltage units come from its seed, so the same request is the same beat
              if (has (a, "minor")) rq.minor = flag (a, "minor") ? 1 : 0;
              if (has (a, "key"))
@@ -852,7 +854,7 @@ void registerArchitectTools()
              juce::StringArray recordedUsed;
              if (flag (a, "recorded", referenceNote.isNotEmpty()) && ! SqFactory::library().empty())
              {
-                 const auto group = RefBank::groupFor (str (a, "style"));
+                 const auto group = has (a, "ref_group") ? str (a, "ref_group") : RefBank::groupFor (str (a, "style"));
                  for (auto& tr : plan.tracks)
                  {
                      const auto want = RefBank::recordedFor (group, tr.role, (int) rq.seed);
@@ -903,7 +905,8 @@ void registerArchitectTools()
              {
                  const juce::String roomStyle = record != nullptr ? juce::String (record->family) : juce::String (plan.style);
                  const bool dryStyle = roomStyle.containsIgnoreCase ("trap") || roomStyle.containsIgnoreCase ("drill");
-                 if (flag (a, "reverb", ! dryStyle || referenceNote.isNotEmpty()))
+                 // drill passed dry, so drill built on a reference stays dry too unless asked
+                 if (flag (a, "reverb", ! dryStyle || (referenceNote.isNotEmpty() && ! roomStyle.containsIgnoreCase ("drill"))))
                  {
                      struct Send { const char* role; double db; };
                      static const Send sends[] = { { "chords", -12.0 }, { "pad", -14.0 }, { "melody", -10.0 }, { "counter", -12.0 } };

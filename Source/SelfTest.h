@@ -3097,7 +3097,7 @@ inline int runSelfTest()
                 auto* rec = Atlas::byId (g.id);
                 if (rec == nullptr) { gateNotes.add (juce::String (g.id) + ": no such record"); continue; }
                 call ("new_session", juce::String (R"({"name":"Atlas )") + g.id + R"("})");
-                const auto built = call ("build_beat", juce::String (R"({"style":")") + g.id + R"(","seed":5})");
+                const auto built = call ("build_beat", juce::String (R"({"style":")") + g.id + R"(","seed":5,"reference":false})");      // the record as written, not a reference
                 if (built.contains ("Problems:") || ! built.contains ("Written: tracks")) { gateNotes.add (juce::String (g.id) + ": did not build"); continue; }
                 if (! built.contains ("Atlas record: " + juce::String (g.id))) { gateNotes.add (juce::String (g.id) + ": built from another record"); continue; }
 
@@ -3695,7 +3695,7 @@ inline int runSelfTest()
                     for (int k = 0; k < 2; ++k)
                     {
                         call ("new_session", R"({"name":"Steps or notes 48","sample_rate":48000})");
-                        call ("build_beat", juce::String (R"({"style":"afrobeats","seed":2,"mix":false,"steps":)") + (k == 0 ? "true" : "false") + "}");
+                        call ("build_beat", juce::String (R"({"style":"afrobeats","seed":2,"mix":false,"reference":false,"steps":)") + (k == 0 ? "true" : "false") + "}");
                         w[k] = tmp ("sqm_sn48_" + juce::String (k) + ".wav");
                         call ("bounce", R"({"path":")" + q (w[k]) + R"(","tracks":["Drums"],"start_bar":21,"end_bar":29,"bit_depth":32,"dither":false})");
                     }
