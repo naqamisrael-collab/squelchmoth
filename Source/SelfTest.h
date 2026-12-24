@@ -8267,7 +8267,7 @@ inline int runSelfTest()
                         bool drums = false, low = false, chords = false; int tune = 0;
                         for (auto& t : plan.tracks)
                         {
-                            int n = 0; for (auto& c : t.clips) for (auto& nt : c.notes) { ++n; if (nt.pitch < 24 || nt.pitch > 108 || nt.length <= 0 || nt.start < -0.01 || nt.start > c.bars * 4.0) ++notesTooFar; }
+                            int n = 0; for (auto& c : t.clips) for (auto& nt : c.notes) { ++n; if (nt.pitch < 21 || nt.pitch > 108 || nt.length <= 0   /* 21: an 808 line under a low tonic reaches A0 (27.5 Hz), where the 808s of the reference beats reach */ || nt.start < -0.01 || nt.start > c.bars * 4.0) ++notesTooFar; }
                             if (t.role == "drums") drums = n > 100;
                             if (t.role == "808" || t.role == "bass") low = n > 40;
                             if (t.role == "chords") chords = n > 40;

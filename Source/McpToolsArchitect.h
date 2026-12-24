@@ -953,6 +953,43 @@ void registerArchitectTools()
                              }
                          }
                      }
+                     // 2.70 the finish, from the reference beats (RefTone.h: the median of every heard beat of the style). The owner
+                     // on round eleven: "isnt heavy enough", "not dark enough". Measured like for like, the reference beats are
+                     // 3 to 8 dB denser than a raw mix (peak over RMS 7 to 12 dB; ours 15) and sit darker or brighter by style.
+                     // So the master gets the style's tone (three gentle bands) and a limiter driven until the mix is as dense
+                     // as that style's beats. finish false leaves the mix raw.
+                     if (song != nullptr && ear.haveMix && ! ear.mix.silent() && flag (a, "finish", true))
+                         if (auto* tone = RefTone::forStyle (plan.style))
+                         {
+                             juce::StringArray done;
+                             auto band = [&] (const char* shape, double freq, double q, double gain)
+                             {
+                                 if (std::abs (gain) < 1.0) return;
+                                 juce::var v (new juce::DynamicObject()); set (v, "track", "master"); set (v, "action", "band"); set (v, "shape", shape); set (v, "freq", freq); set (v, "gain", gain); set (v, "q", q);
+                                 if (! call ("spectra_eq", v).isError) done.add (juce::String (gain > 0 ? "+" : "") + juce::String (gain, 1) + " dB at " + (freq >= 1000.0 ? juce::String (freq / 1000.0, 1) + " kHz" : juce::String (juce::roundToInt (freq)) + " Hz"));
+                             };
+                             { juce::var v (new juce::DynamicObject()); set (v, "track", "master"); set (v, "action", "add");
+                               if (! call ("spectra_eq", v).isError)
+                               {
+                                   band ("bell", 320.0, 0.8, juce::jlimit (-4.0, 3.0, (double) tone->lowMid - ear.mix.region (1)));
+                                   band ("bell", 1200.0, 0.7, juce::jlimit (-5.0, 3.0, (double) tone->mid - ear.mix.region (2)));
+                                   band ("high shelf", 5000.0, 0.707, juce::jlimit (-4.0, 4.0, (double) tone->top - ear.mix.region (3)));
+                               } }
+                             double masterWas = 0.0; if (auto mv = session.edit->getMasterVolumePlugin()) { masterWas = mv->getVolumeDb(); mv->setVolumeDb (0.0f); }
+                             const double wantLufs = -1.0 - juce::jlimit (8.0, 14.0, (double) tone->crest) + 0.5, drive = juce::jlimit (0.0, 20.0, wantLufs - (ear.mix.loud - masterWas));
+                             { juce::var v (new juce::DynamicObject()); set (v, "track", "master"); set (v, "action", "add");
+                               if (! call ("summit_limiter", v).isError)
+                               {
+                                   juce::var st (new juce::DynamicObject()); set (st, "track", "master"); set (st, "action", "set"); set (st, "algorithm", "Punch"); set (st, "input", drive); set (st, "ceiling", -1.0); set (st, "true_peak", true);
+                                   if (! call ("summit_limiter", st).isError) done.add ("a limiter driven " + juce::String (drive, 1) + " dB to " + juce::String (wantLufs, 1) + " LUFS");
+                               } }
+                             if (! done.isEmpty())
+                             {
+                                 const auto movedSoFar = ear.moved;
+                                 ear = earListen (range, who, earStyle, false, {}, song->bass808 ? 2.0 : -1000.0);
+                                 ear.moved = movedSoFar; ear.moved.add ("finished like the " + juce::String (tone->beats) + " reference beats of the style (master: " + done.joinIntoString (", ") + ")");
+                             }
+                         }
                      earReport = SqEar::report (ear.verdict, ear.moved) + (passed && ! asReference ? "\n  (This style passed by ear at the balance it has, so nothing was moved.)" : "");
                      if (! ear.moved.isEmpty()) mixed.add ("Balanced by ear against the drums (" + ear.moved.joinIntoString (", ") + ")");
                  }

@@ -9,6 +9,7 @@
 
 #include "RefBank.h"
 #include "Songbook.h"
+#include "RefTone.h"
 
 namespace RefBank
 {
