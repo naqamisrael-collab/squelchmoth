@@ -8278,6 +8278,19 @@ inline int runSelfTest()
                 }
                 check (wrong.isEmpty() && Songbook::songs().size() >= 20, "the Songbook: " + juce::String ((int) Songbook::songs().size()) + " written loops in " + juce::String (styles.size()) + " styles, every bar adds up and every chord is one" + (wrong.isEmpty() ? juce::String() : " - " + wrong));
                 check (notesTooFar == 0 && thin == 0, "every loop writes out in three keys as a whole beat: drums, a bass, chords and a tune, 72 bars, every note on the instrument (" + juce::String (written) + " written, " + juce::String (notesTooFar) + " notes out of place, " + juce::String (thin) + " thin)");
+                {   // 2.70: the loops written from heard references (songbook.tsv beside the library)
+                    int sound = 0, whole = 0; juce::StringArray hs;
+                    for (auto& sg : Songbook::heard())
+                    {
+                        if (Songbook::check (sg).isNotEmpty()) continue;
+                        ++sound; hs.addIfNotAlreadyThere (sg.style);
+                        const auto plan = Songbook::write (sg, 0.0, juce::jmax (0, sg.keyRoot), 1u, 0); int parts = 0;
+                        for (auto& t : plan.tracks) { int n = 0; for (auto& c : t.clips) n += (int) c.notes.size(); if (n > 20) ++parts; }
+                        if (parts >= 4) ++whole;
+                    }
+                    check (Songbook::heard().empty() || (sound * 10 >= (int) Songbook::heard().size() * 9 && whole == sound),
+                           "loops written from heard references: " + juce::String ((int) Songbook::heard().size()) + " in " + juce::String (hs.size()) + " styles, " + juce::String (sound) + " sound, " + juce::String (whole) + " write out as whole beats");
+                }
                 check (RefBank::groupFor ("neo soul") == "neo soul" && RefBank::groupFor ("bay area mobb") == "bay area" && RefBank::groupFor ("g-funk") == "g-funk" && RefBank::groupFor ("west coast bounce") == "west coast" && RefBank::groupFor ("pain rap") == "pain rap",
                        "the words reach the written styles, and plain west coast stays the style that passed");
                 call ("new_session", R"({"name":"Songbook"})");

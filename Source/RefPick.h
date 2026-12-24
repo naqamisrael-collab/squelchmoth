@@ -144,12 +144,14 @@ namespace RefBank
             if (! fit.empty()) { const auto& f = fit[(size_t) ((seed - 1) / (int) book.size()) % fit.size()]; r = f.first; bpm = f.second; }
             else if (! refs.empty()) r = refs[(size_t) ((seed - 1) / (int) book.size()) % refs.size()];
             if (! has ("bpm")) { o->setProperty ("bpm", bpm); took.add (juce::String (bpm, 0) + " BPM"); }
-            if (! has ("key") && r != nullptr) { o->setProperty ("key", juce::String (r->key)); took.add ("key note " + juce::String (r->key)); }
+            const bool fromHeard = juce::String (sg.name).startsWith ("heard ");
+            if (! has ("key") && sg.keyRoot >= 0) { static const char* const kn[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; o->setProperty ("key", juce::String (kn[sg.keyRoot % 12])); took.add ("key note " + juce::String (kn[sg.keyRoot % 12])); }
+            else if (! has ("key") && r != nullptr) { o->setProperty ("key", juce::String (r->key)); took.add ("key note " + juce::String (r->key)); }
             // the balance is the Ear's own (bass, chords, tune each in its place under the drums). A single reference's
             // balance, read off a finished mix, moved the music as much as ten decibels from one beat to the next.
             o->setProperty ("ref_group", group); o->setProperty ("song_style", group); o->setProperty ("song_pick", songPick);
-            note = "Written from the Songbook (" + group + ", loop " + juce::String (songPick) + " of " + juce::String ((int) book.size()) + ": drums, bass, chords and tune written by hand in the style)"
-                 + (took.isEmpty() ? juce::String() : (r != nullptr ? ", at the tempo and key of a reference of that style: " : ": ") + took.joinIntoString (", "))
+            note = "Written from the Songbook (" + group + ", loop " + juce::String (songPick) + " of " + juce::String ((int) book.size()) + "" + juce::String (fromHeard ? ": one reference beat of the style heard part by part - its drum pattern, its chord movement, an 808 or bass on its kicks, a new tune on the rhythm of its tune)" : ": drums, bass, chords and tune written by hand in the style)")
+                 + (took.isEmpty() ? juce::String() : (fromHeard ? ", at that beat's tempo and key: " : r != nullptr ? ", at the tempo and key of a reference of that style: " : ": ") + took.joinIntoString (", "))
                  + ". song chooses another loop; reference false builds from the style record alone.";
             return out;
         }
