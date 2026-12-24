@@ -255,6 +255,9 @@ namespace Songbook
         const int melBase = tonicHi + 12 * s.melodyOctave, cntBase = tonicHi - 12 + 12 * s.counterOctave, centre = 62 + 12 * s.chordOctave;
         int bassBase = 24 + p.keyRoot; if (bassBase < 31) bassBase += 12;      // G1 .. F#2: a written line can reach a fifth under the tonic and stay above D1
         bassBase += 12 * s.bassOctave;
+        // 2.70: an 808 sits where the 808s of the reference beats sit - their deep sub (20 to 45 Hz) carries about a sixth of
+        // the whole mix, ours carried a hundredth: the tonic an octave lower, between C1 (33 Hz) and B1 (62 Hz)
+        if (s.bass808) bassBase = 24 + p.keyRoot;
 
         auto sound = [] (const char* name, const char* fallback) { return juce::String (name != nullptr && *name != 0 ? name : fallback); };
         auto track = [&] (const char* name, const char* role, const char* snd, const char* synthFallback, double db, double pan)
@@ -339,7 +342,7 @@ namespace Songbook
                 // the bass: an 808 or a played bass, as written
                 if (drumsHere)
                 {
-                    if (s.bass808) line (sc, bassLine, bassBars, b, b, bassBase, 112, true, until, 26, 52);
+                    if (s.bass808) line (sc, bassLine, bassBars, b, b, bassBase, 112, true, until, 22, 50);
                     else           line (bc, bassLine, bassBars, b, b, bassBase, 100, false, until, juce::jmax (24, bassRange.first) + 12 * s.bassOctave, (isRecorded (sound (s.bassSound, "")) ? bassRange.second : 58) + 12 * s.bassOctave);
                 }
 
