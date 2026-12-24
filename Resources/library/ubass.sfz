@@ -1,7 +1,7 @@
 // Upright Bass - Squelchmoth recorded library. Source: Meatbass, Karoryfer Samples (https://github.com/sfzinstruments/karoryfer.meatbass). Licence: CC0 1.0 (public domain dedication).
 <group> ampeg_release=0.15
 <region> sample=ubass/ubass_021_0.ogg lokey=0 hikey=22 pitch_keycenter=21 tune=-9 lovel=1 hivel=63
-<region> sample=ubass/ubass_024_0.ogg lokey=23 hikey=25 pitch_keycenter=24 tune=42 lovel=1 hivel=63
+<region> sample=ubass/ubass_024_0.ogg lokey=23 hikey=25 pitch_keycenter=24 tune=28 lovel=1 hivel=63
 <region> sample=ubass/ubass_027_0.ogg lokey=26 hikey=28 pitch_keycenter=27 tune=20 lovel=1 hivel=63
 <region> sample=ubass/ubass_030_0.ogg lokey=29 hikey=31 pitch_keycenter=30 tune=1 lovel=1 hivel=63
 <region> sample=ubass/ubass_033_0.ogg lokey=32 hikey=34 pitch_keycenter=33 tune=3 lovel=1 hivel=63
@@ -15,8 +15,8 @@
 <region> sample=ubass/ubass_057_0.ogg lokey=56 hikey=58 pitch_keycenter=57 tune=9 lovel=1 hivel=63
 <region> sample=ubass/ubass_060_0.ogg lokey=59 hikey=127 pitch_keycenter=60 tune=13 lovel=1 hivel=63
 <region> sample=ubass/ubass_021_1.ogg lokey=0 hikey=22 pitch_keycenter=21 tune=-21 lovel=64 hivel=127
-<region> sample=ubass/ubass_024_1.ogg lokey=23 hikey=25 pitch_keycenter=24 tune=28 lovel=64 hivel=127
-<region> sample=ubass/ubass_027_1.ogg lokey=26 hikey=28 pitch_keycenter=27 tune=20 lovel=64 hivel=127
+<region> sample=ubass/ubass_024_1.ogg lokey=23 hikey=25 pitch_keycenter=24 tune=15 lovel=64 hivel=127
+<region> sample=ubass/ubass_027_1.ogg lokey=26 hikey=28 pitch_keycenter=27 tune=12 lovel=64 hivel=127
 <region> sample=ubass/ubass_030_1.ogg lokey=29 hikey=31 pitch_keycenter=30 tune=-4 lovel=64 hivel=127
 <region> sample=ubass/ubass_033_1.ogg lokey=32 hikey=34 pitch_keycenter=33 tune=-4 lovel=64 hivel=127
 <region> sample=ubass/ubass_036_1.ogg lokey=35 hikey=37 pitch_keycenter=36 tune=10 lovel=64 hivel=127
@@ -27,4 +27,4 @@
 <region> sample=ubass/ubass_051_1.ogg lokey=50 hikey=52 pitch_keycenter=51 tune=14 lovel=64 hivel=127
 <region> sample=ubass/ubass_054_1.ogg lokey=53 hikey=55 pitch_keycenter=54 tune=2 lovel=64 hivel=127
 <region> sample=ubass/ubass_057_1.ogg lokey=56 hikey=58 pitch_keycenter=57 tune=8 lovel=64 hivel=127
-<region> sample=ubass/ubass_060_1.ogg lokey=59 hikey=127 pitch_keycenter=60 tune=0 lovel=64 hivel=127
+<region> sample=ubass/ubass_060_1.ogg lokey=59 hikey=127 pitch_keycenter=60 tune=-14 lovel=64 hivel=127

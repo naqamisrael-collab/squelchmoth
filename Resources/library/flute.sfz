@@ -1,8 +1,8 @@
 // Flute - Squelchmoth recorded library. Source: VSCO 2 Community Edition, Versilian Studios (https://github.com/sgossner/VSCO-2-CE). Licence: CC0 1.0 (public domain dedication).
-<group> ampeg_release=0.2 loop_mode=loop_continuous
+<group> ampeg_release=0.2 loop_mode=loop_continuous volume=8
 <region> sample=flute/flute_060_0.ogg lokey=0 hikey=62 pitch_keycenter=60 tune=-2 lovel=1 hivel=127 loop_start=87071 loop_end=155232
 <region> sample=flute/flute_064_0.ogg lokey=63 hikey=66 pitch_keycenter=64 tune=0 lovel=1 hivel=127 loop_start=65500 loop_end=155232
-<region> sample=flute/flute_069_0.ogg lokey=67 hikey=70 pitch_keycenter=69 tune=2 lovel=1 hivel=127 loop_start=94471 loop_end=155232
+<region> sample=flute/flute_069_0.ogg lokey=67 hikey=70 pitch_keycenter=69 tune=-5 lovel=1 hivel=127 loop_start=94471 loop_end=155232
 <region> sample=flute/flute_072_0.ogg lokey=71 hikey=74 pitch_keycenter=72 tune=-1 lovel=1 hivel=127 loop_start=90290 loop_end=155232
 <region> sample=flute/flute_076_0.ogg lokey=75 hikey=78 pitch_keycenter=76 tune=0 lovel=1 hivel=127 loop_start=72937 loop_end=155232
 <region> sample=flute/flute_081_0.ogg lokey=79 hikey=82 pitch_keycenter=81 tune=-2 lovel=1 hivel=127 loop_start=91030 loop_end=155232

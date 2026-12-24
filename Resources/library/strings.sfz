@@ -1,5 +1,5 @@
 // String Section - Squelchmoth recorded library. Source: VSCO 2 Community Edition, Versilian Studios (https://github.com/sgossner/VSCO-2-CE). Licence: CC0 1.0 (public domain dedication).
-<group> ampeg_release=0.5 loop_mode=loop_continuous
+<group> ampeg_release=0.5 loop_mode=loop_continuous volume=8
 <region> sample=strings/strings_036_0.ogg lokey=0 hikey=38 pitch_keycenter=36 tune=-1 lovel=1 hivel=127 loop_start=75215 loop_end=194040
 <region> sample=strings/strings_040_0.ogg lokey=39 hikey=41 pitch_keycenter=40 tune=2 lovel=1 hivel=127 loop_start=82541 loop_end=194040
 <region> sample=strings/strings_043_0.ogg lokey=42 hikey=45 pitch_keycenter=43 tune=6 lovel=1 hivel=127 loop_start=107590 loop_end=194040
@@ -11,7 +11,7 @@
 <region> sample=strings/strings_064_0.ogg lokey=63 hikey=65 pitch_keycenter=64 tune=3 lovel=1 hivel=127 loop_start=107738 loop_end=194040
 <region> sample=strings/strings_067_0.ogg lokey=66 hikey=69 pitch_keycenter=67 tune=-1 lovel=1 hivel=127 loop_start=118838 loop_end=194040
 <region> sample=strings/strings_071_0.ogg lokey=70 hikey=72 pitch_keycenter=71 tune=-1 lovel=1 hivel=127 loop_start=94122 loop_end=194040
-<region> sample=strings/strings_074_0.ogg lokey=73 hikey=75 pitch_keycenter=74 tune=-1 lovel=1 hivel=127 loop_start=72218 loop_end=194040
+<region> sample=strings/strings_074_0.ogg lokey=73 hikey=75 pitch_keycenter=74 tune=7 lovel=1 hivel=127 loop_start=72218 loop_end=194040
 <region> sample=strings/strings_077_0.ogg lokey=76 hikey=80 pitch_keycenter=77 tune=1 lovel=1 hivel=127 loop_start=114842 loop_end=194040
 <region> sample=strings/strings_083_0.ogg lokey=81 hikey=84 pitch_keycenter=83 tune=-2 lovel=1 hivel=127 loop_start=85760 loop_end=194040
-<region> sample=strings/strings_086_0.ogg lokey=85 hikey=127 pitch_keycenter=86 tune=-6 lovel=1 hivel=127 loop_start=86463 loop_end=194040
+<region> sample=strings/strings_086_0.ogg lokey=85 hikey=127 pitch_keycenter=86 tune=-13 lovel=1 hivel=127 loop_start=86463 loop_end=194040
