@@ -24,6 +24,7 @@
 //               = holds the note before it; ~ in front glides into the note (808s); ! louder, ? softer;
 //               a length of t is a triplet eighth (three to the beat). Every bar must add up to 16.
 
+#include <deque>
 #include "BeatArchitect.h"
 
 namespace Songbook
@@ -41,13 +42,52 @@ namespace Songbook
         int melodyOctave = 0, counterOctave = 0, chordOctave = 0;   // whole octaves up or down from where the part sits by default
         bool verseMelody = false;                            // the tune keeps going, quieter, under the verses (sample-style beats)
         int bassOctave = 0;                                  // for a bass sound that speaks an octave under the key played
+        int keyRoot = -1;                                    // a loop written from a heard reference keeps that reference's key (0 = C)
     };
 
     const std::vector<Song>& songs();                        // SongbookSongs.h
 
+    /** 2.70: loops written from the reference beats heard part by part (the Ears 2 pipeline: a beat tracker for the bar
+        lines, the stems apart, the drums read on the grid, the notes of the music transcribed). One line a loop in
+        songbook.tsv beside the recorded library; a loop is one reference's drum pattern and chord movement with a new
+        tune on the rhythm of its tune. Loaded once. No names and no audio in it. */
+    inline const std::vector<Song>& heard()
+    {
+        static std::vector<Song> all; static std::deque<std::string> text; static bool loaded = false;
+        if (loaded) return all;
+        loaded = true;
+        const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile); juce::File f;
+        for (auto c : { exe.getSiblingFile ("Library/songbook.tsv"), exe.getParentDirectory().getSiblingFile ("Resources/Library/songbook.tsv") }) if (! f.existsAsFile() && c.existsAsFile()) f = c;
+        for (auto d = exe.getParentDirectory(); ! f.existsAsFile() && d.isDirectory() && d != d.getParentDirectory(); d = d.getParentDirectory())
+            if (d.getChildFile ("Resources/library/songbook.tsv").existsAsFile()) f = d.getChildFile ("Resources/library/songbook.tsv");
+        if (! f.existsAsFile()) return all;
+        juce::StringArray lines; lines.addLines (f.loadFileAsString());
+        for (auto& line : lines)
+        {
+            juce::StringArray c; c.addTokens (line, "\t", ""); if (c.size() < 34 || line.startsWith ("#")) continue;
+            auto str = [&] (int i) -> const char* { if (c[i] == "-") return nullptr; text.push_back (c[i].toStdString()); return text.back().c_str(); };
+            Song g {};
+            g.style = str (0); g.name = str (1); g.minor = c[2] == "1"; g.bpmLo = c[3].getIntValue(); g.bpmHi = c[4].getIntValue(); g.swing = c[5].getDoubleValue(); g.kit = str (6);
+            g.kick = str (7); g.snare = str (8); g.clap = str (9); g.hat = str (10); g.open = str (11); g.perc = str (12); g.rim = str (13); g.ride = str (14);
+            g.chords = str (15); g.comp = str (16); g.compStyle = c[17].getIntValue(); g.bass = str (18); g.bass808 = c[19] == "1"; g.melody = str (20); g.counter = str (21);
+            g.chordSound = str (22); g.padSound = str (23); g.melodySound = str (24); g.counterSound = str (25); g.bassSound = str (26);
+            g.lufs = c[27].getDoubleValue(); g.melodyOctave = c[28].getIntValue(); g.counterOctave = c[29].getIntValue(); g.chordOctave = c[30].getIntValue();
+            g.verseMelody = c[31] == "1"; g.bassOctave = c[32].getIntValue(); g.keyRoot = c[33].getIntValue();
+            if (g.style != nullptr && g.name != nullptr && g.kit != nullptr && g.chords != nullptr) all.push_back (g);
+        }
+        return all;
+    }
+
+    inline juce::String check (const Song& s);
+
+    /** The loops of a style: the ones written from heard references when the style has at least two that are sound,
+        the hand-written ones otherwise. */
     inline std::vector<const Song*> forStyle (const juce::String& style)
     {
         std::vector<const Song*> out;
+        for (auto& s : heard()) if (style == s.style && check (s).isEmpty()) out.push_back (&s);
+        if (out.size() >= 2) return out;
+        out.clear();
         for (auto& s : songs()) if (style == s.style) out.push_back (&s);
         return out;
     }
