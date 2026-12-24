@@ -195,7 +195,7 @@ namespace Architect
         }
         notes.swap (out);
     }
-    struct Track { juce::String name, role, instrument, preset; double volumeDb = 0, pan = 0; std::vector<Clip> clips; };
+    struct Track { juce::String name, role, instrument, preset; double volumeDb = 0, pan = 0; std::vector<Clip> clips; juce::String recorded; };   // recorded (2.70): the recorded instrument that plays the part, when the Songbook names one
     struct Marker { juce::String name; int bar; int bars; };
     struct Plan
     {

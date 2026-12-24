@@ -8254,12 +8254,49 @@ inline int runSelfTest()
 
         // 2.69 building from the reference bank, and a room for the music
         {
+            std::cout << "\n-- 2.70 The Songbook: written loops, one idiom a style --\n";
+            {
+                juce::String wrong; int written = 0, notesTooFar = 0, thin = 0; juce::StringArray styles;
+                for (auto& sg : Songbook::songs())
+                {
+                    const auto w = Songbook::check (sg); if (w.isNotEmpty()) wrong << w << "; ";
+                    styles.addIfNotAlreadyThere (sg.style);
+                    for (int key : { 0, 5, 11 })
+                    {
+                        const auto plan = Songbook::write (sg, 0.0, key, 3u, 0); ++written;
+                        bool drums = false, low = false, chords = false; int tune = 0;
+                        for (auto& t : plan.tracks)
+                        {
+                            int n = 0; for (auto& c : t.clips) for (auto& nt : c.notes) { ++n; if (nt.pitch < 24 || nt.pitch > 108 || nt.length <= 0 || nt.start < -0.01 || nt.start > c.bars * 4.0) ++notesTooFar; }
+                            if (t.role == "drums") drums = n > 100;
+                            if (t.role == "808" || t.role == "bass") low = n > 40;
+                            if (t.role == "chords") chords = n > 40;
+                            if (t.role == "melody") tune = n;
+                        }
+                        if (! drums || ! low || ! chords || tune < 20 || plan.totalBars != 72 || plan.bpm < sg.bpmLo || plan.bpm > sg.bpmHi) ++thin;
+                    }
+                }
+                check (wrong.isEmpty() && Songbook::songs().size() >= 20, "the Songbook: " + juce::String ((int) Songbook::songs().size()) + " written loops in " + juce::String (styles.size()) + " styles, every bar adds up and every chord is one" + (wrong.isEmpty() ? juce::String() : " - " + wrong));
+                check (notesTooFar == 0 && thin == 0, "every loop writes out in three keys as a whole beat: drums, a bass, chords and a tune, 72 bars, every note on the instrument (" + juce::String (written) + " written, " + juce::String (notesTooFar) + " notes out of place, " + juce::String (thin) + " thin)");
+                check (RefBank::groupFor ("neo soul") == "neo soul" && RefBank::groupFor ("bay area mobb") == "bay area" && RefBank::groupFor ("g-funk") == "g-funk" && RefBank::groupFor ("west coast bounce") == "west coast" && RefBank::groupFor ("pain rap") == "pain rap",
+                       "the words reach the written styles, and plain west coast stays the style that passed");
+                call ("new_session", R"({"name":"Songbook"})");
+                const auto pv1 = call ("build_beat", R"({"style":"neo soul","seed":1,"preview":true})"), pv2 = call ("build_beat", R"({"style":"neo soul","seed":2,"preview":true})");
+                const auto pvNo = call ("build_beat", R"({"style":"neo soul","seed":1,"preview":true,"reference":false})"), pvPick = call ("build_beat", R"({"style":"neo soul","seed":1,"song":2,"preview":true})");
+                check (pv1.contains ("Written from the Songbook (neo soul, loop 1 of") && pv2.contains ("loop 2 of") && pvPick.contains ("loop 2 of") && ! pvNo.contains ("Songbook") && pv1 != pv2,
+                       "a written style is played from its loops: the seed turns through them, song picks one, reference false leaves the Songbook out");
+                const auto made = call ("build_beat", R"({"style":"pain rap","seed":1,"bars":12})");
+                check (made.contains ("Written from the Songbook (pain rap") && made.contains ("Recorded instruments:") && made.contains ("Grand Piano") && ! made.contains ("Couldn't"),
+                       "a pain rap beat is built from its written loop, the piano a recorded one: " + made.fromFirstOccurrenceOf ("Recorded instruments:", true, false).upToFirstOccurrenceOf ("(", false, false).trim());
+            }
+
             std::cout << "\n-- 2.69 The reference bank (build_beat by word) and the room --\n";
             bool rowsFine = ! RefBank::table().empty(); int groups = 0; juce::StringArray seen;
             for (auto& r : RefBank::table())
             {
                 seen.addIfNotAlreadyThere (r.group);
-                if (r.bpm < 58 || r.bpm > 180 || juce::String (r.kick).isEmpty() || juce::String (r.snare).isEmpty()) rowsFine = false;
+                const bool written = ! Songbook::forStyle (r.group).empty();   // 2.70: a style with written loops takes tempo, key and balance from its references, no rows
+                if (r.bpm < 55 || r.bpm > 185 || (! written && (juce::String (r.kick).isEmpty() || juce::String (r.snare).isEmpty()))) rowsFine = false;
                 for (auto* row : { r.kick, r.snare, r.hat, r.sub })
                     for (auto bar : juce::StringArray::fromTokens (juce::String (row), "|", ""))
                         if (bar.length() != 16 || ! bar.containsOnly ("xXgro.-")) rowsFine = false;
