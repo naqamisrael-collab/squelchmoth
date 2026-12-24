@@ -8,6 +8,7 @@
 // fresh. Plain trap and drill are left alone: they passed by ear as the style cards have them.
 
 #include "RefBank.h"
+#include "Songbook.h"
 
 namespace RefBank
 {
@@ -28,8 +29,10 @@ namespace RefBank
                                    { "jazz rap", "jazz rap" }, { "jazz", "jazz rap" },
                                    { "trap soul", "trap soul" }, { "trapsoul", "trap soul" },
                                    { "r&b", "r&b" }, { "rnb", "r&b" }, { "r and b", "r&b" }, { "slow jam", "r&b" }, { "soul", "r&b" },
-                                   { "west coast", "west coast" }, { "westcoast", "west coast" }, { "bay area", "west coast" }, { "g-funk", "west coast" }, { "g funk", "west coast" }, { "hyphy", "west coast" },
-                                   { "detroit", "detroit" }, { "memphis", "memphis" }, { "dallas", "dallas" },
+                                   { "bay area", "bay area" }, { "mobb", "bay area" }, { "hyphy", "bay area" }, { "oakland", "bay area" }, { "vallejo", "bay area" },
+                                   { "g-funk", "g-funk" }, { "g funk", "g-funk" }, { "gfunk", "g-funk" }, { "long beach", "g-funk" },
+                                   { "west coast", "west coast" }, { "westcoast", "west coast" },
+                                   { "detroit", "detroit" }, { "memphis", "memphis" }, { "dallas", "dallas" }, { "texas", "dallas" }, { "soul trap", "dallas" },
                                    { "melodic", "melodic trap" }, { "dark trap", "dark trap" }, { "cinematic", "dark trap" },
                                    { "reggae", "reggae" }, { "dancehall", "reggae" },
                                    { "boom bap", "hip hop" }, { "boombap", "hip hop" }, { "east coast", "hip hop" }, { "hip hop", "hip hop" }, { "hip-hop", "hip hop" }, { "hiphop", "hip hop" } };
@@ -37,6 +40,7 @@ namespace RefBank
             if (s.contains (w.word))
             {
                 for (auto& r : table()) if (juce::String (r.group) == w.group) return w.group;
+                if (! Songbook::forStyle (w.group).empty()) return w.group;      // 2.70: written loops need no reference to exist
                 continue;      // no reference of that style yet: a broader word in the request may still have one
             }
         return {};
@@ -122,8 +126,33 @@ namespace RefBank
         const auto group = groupFor (a["style"].toString());
         if (group.isEmpty()) return a;
         const auto refs = forGroup (group);
-        if (refs.empty()) return a;
         const int seed = juce::jmax (1, (int) a.getProperty ("seed", 1));
+        // 2.70: a style with written loops (Songbook.h). The song is the writing - drums, bass, chords, tune; a reference
+        // of the style, when the bank has one, gives the tempo, the key and how far under the drums the parts sit.
+        if (const auto book = Songbook::forStyle (group); ! book.empty())
+        {
+            const int songPick = has ("song") ? juce::jlimit (1, (int) book.size(), (int) a["song"]) : 1 + (seed - 1) % (int) book.size();
+            const auto& sg = *book[(size_t) songPick - 1];
+            auto* o = new juce::DynamicObject(); juce::var out (o);
+            for (auto& p : a.getDynamicObject()->getProperties()) o->setProperty (p.name, p.value);
+            juce::StringArray took;
+            // the references whose tempo suits this song, counted as written, doubled or halved; the seed turns through them
+            std::vector<std::pair<const Ref*, double>> fit;
+            for (auto* r : refs) for (double m : { 1.0, 2.0, 0.5 }) if (r->bpm * m >= sg.bpmLo - 0.5 && r->bpm * m <= sg.bpmHi + 0.5) { fit.push_back ({ r, std::round (r->bpm * m) }); break; }
+            const Ref* r = nullptr; double bpm = sg.bpmLo + ((seed * 7 + 3) % juce::jmax (1, sg.bpmHi - sg.bpmLo + 1));
+            if (! fit.empty()) { const auto& f = fit[(size_t) ((seed - 1) / (int) book.size()) % fit.size()]; r = f.first; bpm = f.second; }
+            else if (! refs.empty()) r = refs[(size_t) ((seed - 1) / (int) book.size()) % refs.size()];
+            if (! has ("bpm")) { o->setProperty ("bpm", bpm); took.add (juce::String (bpm, 0) + " BPM"); }
+            if (! has ("key") && r != nullptr) { o->setProperty ("key", juce::String (r->key)); took.add ("key note " + juce::String (r->key)); }
+            // the balance is the Ear's own (bass, chords, tune each in its place under the drums). A single reference's
+            // balance, read off a finished mix, moved the music as much as ten decibels from one beat to the next.
+            o->setProperty ("ref_group", group); o->setProperty ("song_style", group); o->setProperty ("song_pick", songPick);
+            note = "Written from the Songbook (" + group + ", loop " + juce::String (songPick) + " of " + juce::String ((int) book.size()) + ": drums, bass, chords and tune written by hand in the style)"
+                 + (took.isEmpty() ? juce::String() : (r != nullptr ? ", at the tempo and key of a reference of that style: " : ": ") + took.joinIntoString (", "))
+                 + ". song chooses another loop; reference false builds from the style record alone.";
+            return out;
+        }
+        if (refs.empty()) return a;
         const int pick = has ("reference_pick") ? juce::jlimit (1, (int) refs.size(), (int) a["reference_pick"]) - 1 : (seed - 1) % (int) refs.size();
         const Ref& r = *refs[(size_t) pick];
 

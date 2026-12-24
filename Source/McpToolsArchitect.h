@@ -633,7 +633,7 @@ void registerArchitectTools()
          " Optional: bpm, key ('A', 'F#'...), minor (bool), bars (shorter form), seed (another number = another beat), start_bar (default 1), mix false = no starting mix chains (default: drum-bus glue and keys glue; master_glue true adds a gentle mix-bus glue - leave the master clean until mastering), preview true = return the plan without writing.\n"
          "After it: listen (analyze_mix or analyze_reference compare), then refine like a producer - swap sounds (instrument preset), rewrite a part (add_midi_notes replace), mix with the role chains, master.",
          R"json({"type":"object","properties":{"style":{"type":"string"},"from_reference":{"type":"boolean"},"reference_file":{"type":"string"},"reference_track":{"type":["string","integer"]},
-            "bpm":{"type":"number"},"key":{"type":"string"},"minor":{"type":"boolean"},"bars":{"type":"integer"},"seed":{"type":"integer"},"reference":{"type":"boolean","description":"Default true: a style the reference bank knows (r&b, west coast, detroit, memphis, melodic trap, hip hop, reggae...) is built on one reference heard part by part - its tempo, key, drum rows, 808 rhythm, chord movement and levels. false = the style record alone"},"reference_pick":{"type":"integer","description":"Which of the style's references (1-based); default follows the seed"},"reverb":{"type":"boolean","description":"A plate on a bus for the music parts. Default: on, except trap and drill"},"recorded":{"type":"boolean","description":"Play the chords, pad, tunes and bass on recorded instruments (electric pianos, grand piano, strings, guitar, flute, trumpet, sax, vibraphone, harp...) where the style calls for them. Default: on for a beat built on a reference"},"kick_phrase":{"type":"string","description":"The kick written out: bars of 16 steps separated by |, x = a hit, e.g. x.....x...x.....|x.....x......xx. - the phrase repeats"},"hat_phrase":{"type":"string","description":"Closed hats written out, 16 steps a bar, bars separated by |: X accent, x hit, g ghost, r two thirty-seconds in the step"},"perc_phrase":{"type":"string","description":"The kit's percussion sound written out (x = hit)"},"rim_phrase":{"type":"string","description":"Rim written out (x = rim, g = ghost snare)"},"open_phrase":{"type":"string","description":"Open hat written out (x = hit)"},"chord_rhythm":{"type":"integer","description":"0 held, 1 stabs, 2 arpeggio, 3 rolled with a push into the next chord"},"chords":{"type":"string","description":"The chord movement as steps of the key, up to four, e.g. i - VI - III - VII or IV V vi vi (capitals major, small letters minor). Use the movement heard in a reference."},"bass_under":{"type":"number","description":"How many dB under the drums the bass should sit, as heard in a reference (loudness as the ear weights it)."},"music_under":{"type":"number","description":"How many dB under the drums all the music together (everything but drums and bass) should sit, as heard in a reference."},"snare_phrase":{"type":"string","description":"The snare written out the same way as kick_phrase, e.g. ........x.......|............x... for the snare that moves from beat 3 to beat 4 every second bar"},"sub_phrase":{"type":"string","description":"The 808 line written out the same way, a note held until the next one: r root, o octave up, f fifth up, d fifth down, s a tone below, x flat sixth below, t minor third up, a CAPITAL glides into the note, - stops the note"},"start_bar":{"type":"integer"},"mix":{"type":"boolean"},"listen":{"type":"boolean","description":"Default true: after building, Squelchmoth renders every part alone and the whole hook, hears each one (loudness as the ear weights it, how much of the time it sounds, tone), compares that with the beats that passed by ear, reports what is wrong in words and moves the faders to put it right."},"balance":{"type":"boolean"},"master_glue":{"type":"boolean"},"preview":{"type":"boolean"},"rack":{"type":"boolean"},"show":{"type":"boolean"},"steps":{"type":"boolean"}}})json",
+            "bpm":{"type":"number"},"key":{"type":"string"},"minor":{"type":"boolean"},"bars":{"type":"integer"},"seed":{"type":"integer"},"reference":{"type":"boolean","description":"Default true: a style the reference bank knows (r&b, west coast, detroit, memphis, melodic trap, hip hop, reggae...) is built on one reference heard part by part - its tempo, key, drum rows, 808 rhythm, chord movement and levels. false = the style record alone"},"reference_pick":{"type":"integer","description":"Which of the style's references (1-based); default follows the seed"},"song":{"type":"integer","description":"For a style the Songbook has written loops for (pain rap, laid back, chill rap, dallas, dark west coast, melodic trap, neo soul, 90s r&b, jazz rap, soul sample, bay area, g-funk, quiet storm): which loop, 1-based. Left out, the seed chooses."},"reverb":{"type":"boolean","description":"A plate on a bus for the music parts. Default: on, except trap and drill"},"recorded":{"type":"boolean","description":"Play the chords, pad, tunes and bass on recorded instruments (electric pianos, grand piano, strings, guitar, flute, trumpet, sax, vibraphone, harp...) where the style calls for them. Default: on for a beat built on a reference"},"kick_phrase":{"type":"string","description":"The kick written out: bars of 16 steps separated by |, x = a hit, e.g. x.....x...x.....|x.....x......xx. - the phrase repeats"},"hat_phrase":{"type":"string","description":"Closed hats written out, 16 steps a bar, bars separated by |: X accent, x hit, g ghost, r two thirty-seconds in the step"},"perc_phrase":{"type":"string","description":"The kit's percussion sound written out (x = hit)"},"rim_phrase":{"type":"string","description":"Rim written out (x = rim, g = ghost snare)"},"open_phrase":{"type":"string","description":"Open hat written out (x = hit)"},"chord_rhythm":{"type":"integer","description":"0 held, 1 stabs, 2 arpeggio, 3 rolled with a push into the next chord"},"chords":{"type":"string","description":"The chord movement as steps of the key, up to four, e.g. i - VI - III - VII or IV V vi vi (capitals major, small letters minor). Use the movement heard in a reference."},"bass_under":{"type":"number","description":"How many dB under the drums the bass should sit, as heard in a reference (loudness as the ear weights it)."},"music_under":{"type":"number","description":"How many dB under the drums all the music together (everything but drums and bass) should sit, as heard in a reference."},"snare_phrase":{"type":"string","description":"The snare written out the same way as kick_phrase, e.g. ........x.......|............x... for the snare that moves from beat 3 to beat 4 every second bar"},"sub_phrase":{"type":"string","description":"The 808 line written out the same way, a note held until the next one: r root, o octave up, f fifth up, d fifth down, s a tone below, x flat sixth below, t minor third up, a CAPITAL glides into the note, - stops the note"},"start_bar":{"type":"integer"},"mix":{"type":"boolean"},"listen":{"type":"boolean","description":"Default true: after building, Squelchmoth renders every part alone and the whole hook, hears each one (loudness as the ear weights it, how much of the time it sounds, tone), compares that with the beats that passed by ear, reports what is wrong in words and moves the faders to put it right."},"balance":{"type":"boolean"},"master_glue":{"type":"boolean"},"preview":{"type":"boolean"},"rack":{"type":"boolean"},"show":{"type":"boolean"},"steps":{"type":"boolean"}}})json",
          [this] (const juce::var& asAsked) -> ToolResult
          {
              if (session.edit == nullptr) return ToolResult::error ("No session open (new_session first)");
@@ -681,7 +681,15 @@ void registerArchitectTools()
                  rq.progression = Architect::progressionFrom (txt, minorKey);
                  if (! rq.progression.empty() && rq.minor < 0) rq.minor = minorKey ? 1 : 0;
              }
-             auto plan = Architect::generate (rq);
+             // 2.70: a style the Songbook has written loops for is played from one of them (Songbook.h), moved to the key
+             // and tempo the request or the reference gives. The style record is then not used: the song is the writing.
+             const Songbook::Song* song = nullptr;
+             if (has (a, "song_style") && rq.reference == nullptr)
+             {
+                 const auto book = Songbook::forStyle (str (a, "song_style"));
+                 if (! book.empty()) { song = book[(size_t) juce::jlimit (0, (int) book.size() - 1, (int) num (a, "song_pick", 1.0) - 1)]; record = nullptr; }
+             }
+             auto plan = song != nullptr ? Songbook::write (*song, rq.bpm, rq.keyRoot >= 0 ? rq.keyRoot : (int) ((rq.seed * 7u) % 12u), rq.seed, rq.bars) : Architect::generate (rq);
              if (flag (a, "preview")) return ToolResult::ok ((referenceNote.isNotEmpty() ? referenceNote + "\n" : juce::String()) + (record != nullptr ? "Atlas record: " + record->id + "\n" : juce::String())
                                                              + Architect::describe (plan));
 
@@ -857,7 +865,7 @@ void registerArchitectTools()
                  const auto group = has (a, "ref_group") ? str (a, "ref_group") : RefBank::groupFor (str (a, "style"));
                  for (auto& tr : plan.tracks)
                  {
-                     const auto want = RefBank::recordedFor (group, tr.role, (int) rq.seed);
+                     const auto want = song != nullptr ? tr.recorded : RefBank::recordedFor (group, tr.role, (int) rq.seed);   // a written song names its own band
                      if (want.isEmpty() || SqFactory::libraryNamed (want) == nullptr) continue;
                      { juce::var v (new juce::DynamicObject()); set (v, "track", tr.name); set (v, "action", "insert"); set (v, "name", "Chrysalis 2"); if (call ("instrument", v).isError) continue; }
                      { juce::var v (new juce::DynamicObject()); set (v, "track", tr.name); set (v, "action", "preset"); set (v, "name", "Recorded | " + want); run ("instrument", v); }
@@ -887,13 +895,63 @@ void registerArchitectTools()
                      const juce::String earStyle = record != nullptr ? juce::String (record->family) : juce::String (plan.style);
                      const bool passed = earStyle.containsIgnoreCase ("trap") || earStyle.containsIgnoreCase ("drill");
                      const bool asReference = has (a, "bass_under") || has (a, "music_under");
-                     auto ear = earListen (range, who, earStyle, (! passed || asReference) && flag (a, "balance", true), {}, has (a, "bass_under") ? num (a, "bass_under", 5.5) : -1000.0, has (a, "music_under") ? num (a, "music_under", 9.0) : -1000.0);
+                     auto ear = earListen (range, who, earStyle, (! passed || asReference || song != nullptr) && flag (a, "balance", true), {}, has (a, "bass_under") ? num (a, "bass_under", 5.5) : (song != nullptr && song->bass808 ? 2.0 : -1000.0),   /* 2.70: a written beat with an 808 carries it close under the drums, as the records of those styles do */
+                                         has (a, "music_under") ? num (a, "music_under", 9.0) : -1000.0);
                      if (asReference && has (a, "ref_low_mid") && has (a, "ref_mid") && flag (a, "balance", true))
                      {
                          const double reached = earToneStep (ear, range, num (a, "ref_low_mid", -10.0), num (a, "ref_mid", -12.0), has (a, "music_under") ? num (a, "music_under", 9.0) : -1000.0, ear.moved);
                          if (reached > -999.0) session.edit->state.setProperty ("sqmRefMusicUnder", reached, nullptr);      // what listen holds this beat to from here on
                          ear.verdict = SqEar::judge (ear.parts, ear.haveMix ? &ear.mix : nullptr, earStyle);
                          ear.verdict.findings.erase (std::remove_if (ear.verdict.findings.begin(), ear.verdict.findings.end(), [] (const SqEar::Finding& f) { return f.part >= 0; }), ear.verdict.findings.end());
+                     }
+                     // 2.70 air. A written beat played by recorded instruments over a soft kit came out with a fifth of the
+                     // top a finished beat of its style has (the Ear: "Dull ... the hats and the air are missing"). When the
+                     // top of the mix is short of the style's, a shelf lifts it: most on the drums (the hats), less on the
+                     // parts that carry the tune. Then the Ear listens again, so the report is of what is there now.
+                     // 2.70 room for a quiet instrument. A recorded bass or piano can stand at the top of its fader and still be
+                     // under its place; the Ear then said "too quiet" and could do nothing. Now everything else comes down by
+                     // what is missing (the level of the whole is set at the bounce and at mastering, the balance is set here).
+                     if (song != nullptr && flag (a, "balance", true))
+                     {
+                         double missing = 0.0; std::vector<int> stuck;
+                         for (auto& f : ear.verdict.findings)
+                             if (f.part >= 0 && f.part < ear.tracks.size() && f.moveDb > 1.5)
+                                 if (auto vp = ear.tracks[f.part]->getVolumePlugin()) if (vp->getVolumeDb() > 5.5f) { missing = juce::jmax (missing, juce::jmin (8.0, f.moveDb)); stuck.push_back (f.part); }
+                         if (missing > 0.0)
+                         {
+                             for (int i = 0; i < ear.tracks.size(); ++i)
+                                 if (std::find (stuck.begin(), stuck.end(), i) == stuck.end())
+                                     if (auto vp = ear.tracks[i]->getVolumePlugin()) vp->setVolumeDb ((float) juce::jlimit (-40.0, 6.0, (double) vp->getVolumeDb() - missing));
+                             const auto movedSoFar = ear.moved;
+                             ear = earListen (range, who, earStyle, false, {}, song->bass808 ? 2.0 : -1000.0);
+                             ear.moved = movedSoFar; ear.moved.add ("every other part -" + juce::String (missing, 1) + " dB, so a part at the top of its fader reaches its place");
+                         }
+                     }
+                     if (song != nullptr && ear.haveMix && ! ear.mix.silent() && flag (a, "balance", true))
+                     {
+                         const double wanted = earStyle.containsIgnoreCase ("trap") || earStyle.containsIgnoreCase ("dallas") ? -14.5 : -17.0, lack = wanted - ear.mix.region (3);
+                         if (lack > 1.5)
+                         {
+                             juce::StringArray lifted;
+                             auto shelf = [&] (const juce::String& track, double freq, double gain)
+                             {
+                                 juce::var v (new juce::DynamicObject()); set (v, "track", track); set (v, "action", "add");
+                                 if (call ("spectra_eq", v).isError) return;
+                                 juce::var bnd (new juce::DynamicObject()); set (bnd, "track", track); set (bnd, "action", "band"); set (bnd, "shape", "high shelf"); set (bnd, "freq", freq); set (bnd, "gain", gain); set (bnd, "q", 0.707);
+                                 if (! call ("spectra_eq", bnd).isError) lifted.add (track + " +" + juce::String (gain, 1) + " dB above " + juce::String (freq / 1000.0, 0) + " kHz");
+                             };
+                             for (auto& tr : plan.tracks)
+                             {
+                                 if (tr.role == "drums") shelf (tr.name, 7000.0, juce::jmin (6.0, lack));
+                                 else if (tr.role == "chords" || tr.role == "melody" || tr.role == "counter") shelf (tr.name, 5000.0, juce::jmin (4.5, lack * 0.7));
+                             }
+                             if (! lifted.isEmpty())
+                             {
+                                 const auto movedSoFar = ear.moved;
+                                 ear = earListen (range, who, earStyle, false, {}, song->bass808 ? 2.0 : -1000.0);
+                                 ear.moved = movedSoFar; ear.moved.add ("air: " + lifted.joinIntoString (", "));
+                             }
+                         }
                      }
                      earReport = SqEar::report (ear.verdict, ear.moved) + (passed && ! asReference ? "\n  (This style passed by ear at the balance it has, so nothing was moved.)" : "");
                      if (! ear.moved.isEmpty()) mixed.add ("Balanced by ear against the drums (" + ear.moved.joinIntoString (", ") + ")");
