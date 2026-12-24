@@ -40,6 +40,7 @@ namespace Songbook
         double lufs = -10.0;
         int melodyOctave = 0, counterOctave = 0, chordOctave = 0;   // whole octaves up or down from where the part sits by default
         bool verseMelody = false;                            // the tune keeps going, quieter, under the verses (sample-style beats)
+        int bassOctave = 0;                                  // for a bass sound that speaks an octave under the key played
     };
 
     const std::vector<Song>& songs();                        // SongbookSongs.h
@@ -209,6 +210,17 @@ namespace Songbook
         return { 24, 103 };
     }
 
+    /** How long a recorded instrument takes to speak, in milliseconds (measured 2.70: a note played on the beat, the time
+        to half its level). A player of a wind or a bowed string starts that much early so the note lands on the beat; a
+        written line does the same. Struck and plucked instruments speak at once. */
+    inline double speaksAfterMs (const juce::String& sound)
+    {
+        struct L { const char* name; double ms; };
+        static const L late[] = { { "Flute", 38.0 }, { "Tenor Saxophone", 34.0 }, { "Trumpet", 28.0 }, { "String Section", 45.0 }, { "Pizzicato Strings", 12.0 } };
+        for (auto& l : late) if (sound == l.name) return l.ms;
+        return 0.0;
+    }
+
     /** The song, written out as a beat plan in the given key and tempo. maxBars > 0 stops the form there. */
     inline Architect::Plan write (const Song& s, double bpm, int keyRoot, juce::uint32 seed, int maxBars = 0)
     {
@@ -242,6 +254,7 @@ namespace Songbook
         const int tonicHi = 60 + p.keyRoot + (p.keyRoot >= 7 ? 0 : 12);
         const int melBase = tonicHi + 12 * s.melodyOctave, cntBase = tonicHi - 12 + 12 * s.counterOctave, centre = 62 + 12 * s.chordOctave;
         int bassBase = 24 + p.keyRoot; if (bassBase < 31) bassBase += 12;      // G1 .. F#2: a written line can reach a fifth under the tonic and stay above D1
+        bassBase += 12 * s.bassOctave;
 
         auto sound = [] (const char* name, const char* fallback) { return juce::String (name != nullptr && *name != 0 ? name : fallback); };
         auto track = [&] (const char* name, const char* role, const char* snd, const char* synthFallback, double db, double pan)
@@ -253,6 +266,7 @@ namespace Songbook
             return t;
         };
         const auto melRange = rangeOf (sound (s.melodySound, "")), cntRange = rangeOf (sound (s.counterSound, "")), bassRange = rangeOf (sound (s.bassSound, ""));
+        const double beatsPerMs = p.bpm / 60000.0, melEarly = speaksAfterMs (sound (s.melodySound, "")) * beatsPerMs, cntEarly = speaksAfterMs (sound (s.counterSound, "")) * beatsPerMs, chordEarly = speaksAfterMs (sound (s.chordSound, "")) * beatsPerMs;
         Track drums { "Drums", "drums", "kit", s.kit, -7.0, 0.0, {} };
         Track sub { "808", "808", "Moth 808", {}, -8.0, 0.0, {} };
         Track bass = track ("Bass", "bass", s.bassSound, "Pluck Bass Soft", -10.0, 0.0);
@@ -261,7 +275,7 @@ namespace Songbook
         Track lead = track ("Melody", "melody", s.melodySound, "Soft Keys", -14.0, 0.1);
         Track counter = track ("Counter", "counter", s.counterSound, "Harp", -17.0, -0.25);
 
-        auto line = [&] (Clip& into, const std::vector<Ev>& evs, int lineBars, int songBar, int secBar, int base, int v0, bool glides, double untilStep, int lo, int hi)
+        auto line = [&] (Clip& into, const std::vector<Ev>& evs, int lineBars, int songBar, int secBar, int base, int v0, bool glides, double untilStep, int lo, int hi, double early = 0.0)
         {
             if (lineBars <= 0) return;
             const int lb = songBar % lineBars;
@@ -273,7 +287,7 @@ namespace Songbook
                 const double len = (endStep >= 16.0 ? 4.0 + (endStep - 16.0) * 0.25 : stepBeat (endStep)) - stepBeat (in);
                 int pitch = base + e.semis; while (pitch < lo) pitch += 12; while (pitch > hi) pitch -= 12;
                 if (glides && e.glide && ! into.notes.empty() && into.notes.back().start < start) into.notes.back().length = juce::jmax (into.notes.back().length, start - into.notes.back().start + 0.12);
-                into.notes.push_back ({ pitch, start + (glides ? 0.0 : (rnd.nextDouble() - 0.5) * 0.012), juce::jmax (0.12, len * (glides ? 1.0 : 0.94) - (glides ? 0.02 : 0.0)), vel (v0 + e.accent * 14, 5) });
+                into.notes.push_back ({ pitch, juce::jmax (0.0, start - early + (glides ? 0.0 : (rnd.nextDouble() - 0.5) * 0.012)), juce::jmax (0.12, len * (glides ? 1.0 : 0.94) - (glides ? 0.02 : 0.0)), vel (v0 + e.accent * 14, 5) });
             }
         };
 
@@ -326,7 +340,7 @@ namespace Songbook
                 if (drumsHere)
                 {
                     if (s.bass808) line (sc, bassLine, bassBars, b, b, bassBase, 112, true, until, 26, 52);
-                    else           line (bc, bassLine, bassBars, b, b, bassBase, 100, false, until, juce::jmax (24, bassRange.first), juce::jmin (58, bassRange.second));
+                    else           line (bc, bassLine, bassBars, b, b, bassBase, 100, false, until, juce::jmax (24, bassRange.first) + 12 * s.bassOctave, (isRecorded (sound (s.bassSound, "")) ? bassRange.second : 58) + 12 * s.bassOctave);
                 }
 
                 // the chords
@@ -340,7 +354,7 @@ namespace Songbook
                         int slot = hb + (i >= 8 ? 1 : 0); if (c == '>') slot = (slot + 1) % (int) harm.half.size();
                         const auto& ch = harm.half[(size_t) slot];
                         int end = i + 1; while (end < 16 && end < comp.length() && comp[end] == '-') ++end;
-                        const double t = b0 + stepBeat (i), len = juce::jmax (0.15, (end >= 16 ? 4.0 : stepBeat (end)) - stepBeat (i) - 0.03);
+                        const double t = juce::jmax (0.0, b0 + stepBeat (i) - chordEarly), len = juce::jmax (0.15, (end >= 16 ? 4.0 : stepBeat (end)) - stepBeat (i) - 0.03);
                         const auto v = voicing (ch, p.keyRoot, centre, s.compStyle == 3 || s.compStyle == 2);
                         const int accent = c == 'X' ? 10 : c == '>' ? -8 : 0;
                         if (s.compStyle == 2)
@@ -371,9 +385,9 @@ namespace Songbook
 
                 // the tune and its answer
                 const bool tuneHere = hook || outro || (intro && tune.size() > 0) || (verse && s.verseMelody);
-                if (tuneHere && ! tune.empty()) line (lc, tune, melBars, b, b, melBase, hook ? 98 : verse ? 74 : 82, false, 16.0, melRange.first, melRange.second);
+                if (tuneHere && ! tune.empty()) line (lc, tune, melBars, b, b, melBase, hook ? 98 : verse ? 74 : 82, false, 16.0, melRange.first, melRange.second, melEarly);
                 const bool answerHere = (hook && (secondHalf || si + 2 >= p.sections.size())) || (verse && secondHalf) || (intro && tune.empty());   // the answer comes in half way through a hook: the hook grows
-                if (answerHere && ! answer.empty()) line (cc, answer, cntBars, b, b, cntBase, hook ? 82 : 72, false, 16.0, cntRange.first, cntRange.second);
+                if (answerHere && ! answer.empty()) line (cc, answer, cntBars, b, b, cntBase, hook ? 82 : 72, false, 16.0, cntRange.first, cntRange.second, cntEarly);
             }
             auto keep = [] (Track& t, Clip& c) { if (! c.notes.empty()) t.clips.push_back (std::move (c)); };
             keep (drums, dc); keep (sub, sc); keep (bass, bc); keep (keys, kc); keep (pad, pc); keep (lead, lc); keep (counter, cc);

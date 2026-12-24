@@ -1,13 +1,13 @@
 // Vibraphone - Squelchmoth recorded library. Source: Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL). Licence: CC0 1.0 (public domain dedication).
-<group> ampeg_release=0.5
-<region> sample=vibes/vibes_053_0.ogg lokey=0 hikey=55 pitch_keycenter=53 tune=12 lovel=1 hivel=63
+<group> ampeg_release=0.5 volume=4
+<region> sample=vibes/vibes_053_0.ogg lokey=0 hikey=55 pitch_keycenter=53 tune=-2 lovel=1 hivel=63
 <region> sample=vibes/vibes_057_0.ogg lokey=56 hikey=64 pitch_keycenter=57 tune=0 lovel=1 hivel=63
 <region> sample=vibes/vibes_071_0.ogg lokey=65 hikey=74 pitch_keycenter=71 tune=0 lovel=1 hivel=63
 <region> sample=vibes/vibes_077_0.ogg lokey=75 hikey=79 pitch_keycenter=77 tune=0 lovel=1 hivel=63
 <region> sample=vibes/vibes_081_0.ogg lokey=80 hikey=84 pitch_keycenter=81 tune=0 lovel=1 hivel=63
 <region> sample=vibes/vibes_088_0.ogg lokey=85 hikey=127 pitch_keycenter=88 tune=0 lovel=1 hivel=63
-<region> sample=vibes/vibes_053_1.ogg lokey=0 hikey=55 pitch_keycenter=53 tune=8 lovel=64 hivel=127
-<region> sample=vibes/vibes_057_1.ogg lokey=56 hikey=60 pitch_keycenter=50 tune=-1 lovel=64 hivel=127
+<region> sample=vibes/vibes_053_1.ogg lokey=0 hikey=55 pitch_keycenter=53 tune=-2 lovel=64 hivel=127
+<region> sample=vibes/vibes_057_1.ogg lokey=56 hikey=60 pitch_keycenter=57 tune=0 lovel=64 hivel=127
 <region> sample=vibes/vibes_064_1.ogg lokey=61 hikey=67 pitch_keycenter=64 tune=0 lovel=64 hivel=127
 <region> sample=vibes/vibes_071_1.ogg lokey=68 hikey=74 pitch_keycenter=71 tune=0 lovel=64 hivel=127
 <region> sample=vibes/vibes_077_1.ogg lokey=75 hikey=79 pitch_keycenter=77 tune=0 lovel=64 hivel=127

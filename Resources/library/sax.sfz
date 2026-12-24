@@ -1,5 +1,5 @@
 // Tenor Saxophone - Squelchmoth recorded library. Source: Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL). Licence: CC0 1.0 (public domain dedication).
-<group> ampeg_release=0.2 loop_mode=loop_continuous
+<group> ampeg_release=0.2 loop_mode=loop_continuous volume=6
 <region> sample=sax/sax_044_0.ogg lokey=0 hikey=46 pitch_keycenter=44 tune=-1 lovel=1 hivel=127 loop_start=87700 loop_end=155232
 <region> sample=sax/sax_048_0.ogg lokey=47 hikey=50 pitch_keycenter=48 tune=0 lovel=1 hivel=127 loop_start=93879 loop_end=155232
 <region> sample=sax/sax_052_0.ogg lokey=51 hikey=54 pitch_keycenter=52 tune=0 lovel=1 hivel=127 loop_start=60246 loop_end=155232

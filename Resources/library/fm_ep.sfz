@@ -22,7 +22,7 @@
 <region> sample=fm_ep/fm_ep_088_0.ogg lokey=87 hikey=90 pitch_keycenter=88 tune=0 lovel=1 hivel=63
 <region> sample=fm_ep/fm_ep_092_0.ogg lokey=91 hikey=94 pitch_keycenter=92 tune=1 lovel=1 hivel=63
 <region> sample=fm_ep/fm_ep_096_0.ogg lokey=95 hikey=127 pitch_keycenter=96 tune=0 lovel=1 hivel=63
-<region> sample=fm_ep/fm_ep_012_1.ogg lokey=0 hikey=14 pitch_keycenter=12 tune=-3 lovel=64 hivel=127
+<region> sample=fm_ep/fm_ep_012_1.ogg lokey=0 hikey=14 pitch_keycenter=12 tune=5 lovel=64 hivel=127
 <region> sample=fm_ep/fm_ep_016_1.ogg lokey=15 hikey=18 pitch_keycenter=16 tune=-3 lovel=64 hivel=127
 <region> sample=fm_ep/fm_ep_020_1.ogg lokey=19 hikey=22 pitch_keycenter=20 tune=-3 lovel=64 hivel=127
 <region> sample=fm_ep/fm_ep_024_1.ogg lokey=23 hikey=26 pitch_keycenter=24 tune=-2 lovel=64 hivel=127

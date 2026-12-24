@@ -1,9 +1,9 @@
 // Grand Piano - Squelchmoth recorded library. Source: Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL). Licence: CC0 1.0 (public domain dedication).
-<group> ampeg_release=0.35
-<region> sample=grand/grand_022_0.ogg lokey=0 hikey=24 pitch_keycenter=22 tune=-12 lovel=1 hivel=63
-<region> sample=grand/grand_026_0.ogg lokey=25 hikey=28 pitch_keycenter=26 tune=-5 lovel=1 hivel=63
+<group> ampeg_release=0.35 volume=4
+<region> sample=grand/grand_022_0.ogg lokey=0 hikey=24 pitch_keycenter=22 tune=15 lovel=1 hivel=63
+<region> sample=grand/grand_026_0.ogg lokey=25 hikey=28 pitch_keycenter=26 tune=4 lovel=1 hivel=63
 <region> sample=grand/grand_030_0.ogg lokey=29 hikey=32 pitch_keycenter=30 tune=3 lovel=1 hivel=63
-<region> sample=grand/grand_034_0.ogg lokey=33 hikey=36 pitch_keycenter=34 tune=-3 lovel=1 hivel=63
+<region> sample=grand/grand_034_0.ogg lokey=33 hikey=36 pitch_keycenter=34 tune=5 lovel=1 hivel=63
 <region> sample=grand/grand_038_0.ogg lokey=37 hikey=40 pitch_keycenter=38 tune=4 lovel=1 hivel=63
 <region> sample=grand/grand_042_0.ogg lokey=41 hikey=44 pitch_keycenter=42 tune=-1 lovel=1 hivel=63
 <region> sample=grand/grand_046_0.ogg lokey=45 hikey=48 pitch_keycenter=46 tune=2 lovel=1 hivel=63
@@ -18,19 +18,19 @@
 <region> sample=grand/grand_082_0.ogg lokey=81 hikey=84 pitch_keycenter=82 tune=-2 lovel=1 hivel=63
 <region> sample=grand/grand_086_0.ogg lokey=85 hikey=88 pitch_keycenter=86 tune=-3 lovel=1 hivel=63
 <region> sample=grand/grand_090_0.ogg lokey=89 hikey=92 pitch_keycenter=90 tune=-7 lovel=1 hivel=63
-<region> sample=grand/grand_094_0.ogg lokey=93 hikey=96 pitch_keycenter=94 tune=-17 lovel=1 hivel=63
+<region> sample=grand/grand_094_0.ogg lokey=93 hikey=96 pitch_keycenter=94 tune=-6 lovel=1 hivel=63
 <region> sample=grand/grand_098_0.ogg lokey=97 hikey=100 pitch_keycenter=98 tune=-13 lovel=1 hivel=63
 <region> sample=grand/grand_102_0.ogg lokey=101 hikey=127 pitch_keycenter=102 tune=-17 lovel=1 hivel=63
-<region> sample=grand/grand_022_1.ogg lokey=0 hikey=24 pitch_keycenter=22 tune=-10 lovel=64 hivel=127
-<region> sample=grand/grand_026_1.ogg lokey=25 hikey=28 pitch_keycenter=26 tune=-9 lovel=64 hivel=127
-<region> sample=grand/grand_030_1.ogg lokey=29 hikey=32 pitch_keycenter=30 tune=-19 lovel=64 hivel=127
-<region> sample=grand/grand_034_1.ogg lokey=33 hikey=36 pitch_keycenter=34 tune=-15 lovel=64 hivel=127
+<region> sample=grand/grand_022_1.ogg lokey=0 hikey=24 pitch_keycenter=22 tune=20 lovel=64 hivel=127
+<region> sample=grand/grand_026_1.ogg lokey=25 hikey=28 pitch_keycenter=26 tune=5 lovel=64 hivel=127
+<region> sample=grand/grand_030_1.ogg lokey=29 hikey=32 pitch_keycenter=30 tune=6 lovel=64 hivel=127
+<region> sample=grand/grand_034_1.ogg lokey=33 hikey=36 pitch_keycenter=34 tune=6 lovel=64 hivel=127
 <region> sample=grand/grand_038_1.ogg lokey=37 hikey=40 pitch_keycenter=38 tune=3 lovel=64 hivel=127
 <region> sample=grand/grand_042_1.ogg lokey=41 hikey=44 pitch_keycenter=42 tune=-4 lovel=64 hivel=127
 <region> sample=grand/grand_046_1.ogg lokey=45 hikey=48 pitch_keycenter=46 tune=-2 lovel=64 hivel=127
 <region> sample=grand/grand_050_1.ogg lokey=49 hikey=52 pitch_keycenter=50 tune=-6 lovel=64 hivel=127
-<region> sample=grand/grand_054_1.ogg lokey=53 hikey=56 pitch_keycenter=54 tune=-7 lovel=64 hivel=127
-<region> sample=grand/grand_058_1.ogg lokey=57 hikey=60 pitch_keycenter=58 tune=-16 lovel=64 hivel=127
+<region> sample=grand/grand_054_1.ogg lokey=53 hikey=56 pitch_keycenter=54 tune=2 lovel=64 hivel=127
+<region> sample=grand/grand_058_1.ogg lokey=57 hikey=60 pitch_keycenter=58 tune=-1 lovel=64 hivel=127
 <region> sample=grand/grand_062_1.ogg lokey=61 hikey=64 pitch_keycenter=62 tune=-5 lovel=64 hivel=127
 <region> sample=grand/grand_066_1.ogg lokey=65 hikey=68 pitch_keycenter=66 tune=-6 lovel=64 hivel=127
 <region> sample=grand/grand_070_1.ogg lokey=69 hikey=72 pitch_keycenter=70 tune=-4 lovel=64 hivel=127
@@ -39,6 +39,6 @@
 <region> sample=grand/grand_082_1.ogg lokey=81 hikey=84 pitch_keycenter=82 tune=-5 lovel=64 hivel=127
 <region> sample=grand/grand_086_1.ogg lokey=85 hikey=88 pitch_keycenter=86 tune=-5 lovel=64 hivel=127
 <region> sample=grand/grand_090_1.ogg lokey=89 hikey=92 pitch_keycenter=90 tune=1 lovel=64 hivel=127
-<region> sample=grand/grand_094_1.ogg lokey=93 hikey=96 pitch_keycenter=94 tune=10 lovel=64 hivel=127
+<region> sample=grand/grand_094_1.ogg lokey=93 hikey=96 pitch_keycenter=94 tune=0 lovel=64 hivel=127
 <region> sample=grand/grand_098_1.ogg lokey=97 hikey=100 pitch_keycenter=98 tune=-7 lovel=64 hivel=127
 <region> sample=grand/grand_102_1.ogg lokey=101 hikey=127 pitch_keycenter=102 tune=-14 lovel=64 hivel=127

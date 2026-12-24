@@ -1,6 +1,6 @@
 // Harp - Squelchmoth recorded library. Source: Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL). Licence: CC0 1.0 (public domain dedication).
-<group> ampeg_release=0.4
-<region> sample=harp/harp_028_0.ogg lokey=0 hikey=29 pitch_keycenter=28 tune=18 lovel=1 hivel=127
+<group> ampeg_release=0.4 volume=2
+<region> sample=harp/harp_028_0.ogg lokey=0 hikey=29 pitch_keycenter=28 tune=25 lovel=1 hivel=127
 <region> sample=harp/harp_031_0.ogg lokey=30 hikey=33 pitch_keycenter=31 tune=19 lovel=1 hivel=127
 <region> sample=harp/harp_035_0.ogg lokey=34 hikey=36 pitch_keycenter=35 tune=9 lovel=1 hivel=127
 <region> sample=harp/harp_038_0.ogg lokey=37 hikey=39 pitch_keycenter=38 tune=2 lovel=1 hivel=127

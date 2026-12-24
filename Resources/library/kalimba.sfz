@@ -1,13 +1,12 @@
 // Kalimba - Squelchmoth recorded library. Source: Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL). Licence: CC0 1.0 (public domain dedication).
 <group> ampeg_release=0.4
-<region> sample=kalimba/kalimba_059_0.ogg lokey=0 hikey=60 pitch_keycenter=59 tune=1 lovel=1 hivel=127
+<region> sample=kalimba/kalimba_059_0.ogg lokey=0 hikey=60 pitch_keycenter=59 tune=9 lovel=1 hivel=127
 <region> sample=kalimba/kalimba_061_0.ogg lokey=61 hikey=62 pitch_keycenter=61 tune=-21 lovel=1 hivel=127
 <region> sample=kalimba/kalimba_063_0.ogg lokey=63 hikey=64 pitch_keycenter=63 tune=-5 lovel=1 hivel=127
-<region> sample=kalimba/kalimba_066_0.ogg lokey=65 hikey=67 pitch_keycenter=66 tune=-29 lovel=1 hivel=127
+<region> sample=kalimba/kalimba_066_0.ogg lokey=65 hikey=67 pitch_keycenter=66 tune=-14 lovel=1 hivel=127
 <region> sample=kalimba/kalimba_068_0.ogg lokey=68 hikey=69 pitch_keycenter=68 tune=-43 lovel=1 hivel=127
 <region> sample=kalimba/kalimba_071_0.ogg lokey=70 hikey=72 pitch_keycenter=71 tune=-14 lovel=1 hivel=127
-<region> sample=kalimba/kalimba_073_0.ogg lokey=73 hikey=74 pitch_keycenter=73 tune=0 lovel=1 hivel=127
-<region> sample=kalimba/kalimba_075_0.ogg lokey=75 hikey=76 pitch_keycenter=68 tune=-14 lovel=1 hivel=127
-<region> sample=kalimba/kalimba_078_0.ogg lokey=77 hikey=79 pitch_keycenter=71 tune=-36 lovel=1 hivel=127
-<region> sample=kalimba/kalimba_081_0.ogg lokey=80 hikey=82 pitch_keycenter=81 tune=26 lovel=1 hivel=127
-<region> sample=kalimba/kalimba_083_0.ogg lokey=83 hikey=127 pitch_keycenter=80 tune=4 lovel=1 hivel=127
+<region> sample=kalimba/kalimba_073_0.ogg lokey=73 hikey=74 pitch_keycenter=73 tune=-19 lovel=1 hivel=127
+<region> sample=kalimba/kalimba_075_0.ogg lokey=75 hikey=76 pitch_keycenter=75 tune=-28 lovel=1 hivel=127
+<region> sample=kalimba/kalimba_078_0.ogg lokey=77 hikey=79 pitch_keycenter=78 tune=-36 lovel=1 hivel=127
+<region> sample=kalimba/kalimba_081_0.ogg lokey=80 hikey=127 pitch_keycenter=81 tune=36 lovel=1 hivel=127

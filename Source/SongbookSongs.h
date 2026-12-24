@@ -98,7 +98,7 @@ namespace Songbook
               "1/6 1/3 1/3 1/4 | b6,/3 b6,/3 b6,/6 b6,/4 | 4,/6 4,/3 4,/3 4,/4 | 5,/3 5,/3 5,/6 ~7,/4", true,
               "5/4 b6/4 5/4 b3/4 | 1/4 b3/4 1/4 b6,/4 | 4/4 b6/4 4/4 1/4 | 5/4 7/4 2'/4 7/4",
               "1'/16 | 1'/16 | 1'/16 | 7/16",
-              "Cinematic Strings Low", nullptr, "Tubular Church", "Ahh Choir Mens", nullptr, -8.5, 0, 0, 0, true },
+              "Cinematic Strings Low", nullptr, "Tubular Church", "Ahh Choir Mens", nullptr, -8.5, 0, 0, 1, true },
 
             // ------------------------------------------------------------------ melodic trap
             { "melodic trap", "melodic 1", true, 138, 150, 0.5, "Neon Trap",
@@ -146,7 +146,7 @@ namespace Songbook
               "1/2 -/1 1/1 -/2 1/1 b7,/1 1/2 -/2 5,/1 b7,/1 1/2 | 1/2 -/1 1/1 -/2 1/1 b7,/1 1/2 -/2 b3/1 2/1 1/2 | 4,/2 -/1 4,/1 -/2 4,/1 b3,/1 4,/2 -/2 1/1 b3/1 4/2 | 5,/2 -/1 5,/1 -/2 5,/1 4,/1 5,/2 -/2 5,/1 b7,/1 7,/2", false,
               "-/2 5/2 b7/1 1'/3 -/2 b7/2 5/2 4/2 | -/2 5/2 b7/1 1'/3 -/2 b3'/2 1'/4 | -/2 b6/2 1'/1 b3'/3 -/2 1'/2 b6/2 4/2 | -/2 5/2 b7/1 2'/3 -/2 2'/2 7/4",
               nullptr,
-              "FM Electric Piano", "Synth Strings 80s", "Synth Brass", nullptr, "Mothsynth 2: Classic 3-Osc Bass", -9.5, 0, 0, 0, false },
+              "FM Electric Piano", "Synth Strings 80s", "Synth Brass", nullptr, "Mothsynth 2: Classic 3-Osc Bass", -9.5, 0, 0, 0, false, 1 },
 
             // ------------------------------------------------------------------ jazz rap
             { "jazz rap", "jazz 1", false, 84, 96, 0.6, "Boom Bap Crates",
@@ -187,14 +187,14 @@ namespace Songbook
               "1/2 -/1 1/1 b7,/2 1/2 -/2 b3/2 4/2 b3/1 1/1 | 1/2 -/1 1/1 b7,/2 1/2 -/2 5,/2 b7,/2 1/2 | b6,/2 -/1 b6,/1 5,/2 b6,/2 -/2 1/2 b3/2 1/1 b6,/1 | b7,/2 -/1 b7,/1 b6,/2 b7,/2 -/2 2/2 4/2 2/1 b7,/1", false,
               "5/8 b7/4 5/4 | 4/8 b3/8 | b3/8 4/4 5/4 | 4/6 2/2 1/8",
               nullptr,
-              "FM Electric Piano", "Synth Strings 80s", "Mothsynth 2: Whistle", nullptr, "Mothsynth 2: Classic 3-Osc Bass", -9.0, 0, 0, 0, true },
+              "FM Electric Piano", "Synth Strings 80s", "Mini Moth: Sine Whistle", nullptr, "Mothsynth 2: Classic 3-Osc Bass", -9.0, 0, 0, 0, true, 1 },
             { "bay area", "mobb 2", true, 94, 104, 0.5, "Mothwing 808",
               "x.....x.x.......|x.....x.x..x....", nullptr, "....x.......x...", "x.x.x.x.x.x.x.x.|x.x.x.x.x.x.x.xx", nullptr, "......x......x..", nullptr, nullptr,
               "i7 | i7 | iv7 | i7", "..x.......x.....", 0,
               "1/3 1/1 -/2 b7,/1 1/1 -/2 b3/1 -/1 4/1 #4/1 5/2 | 1/3 1/1 -/2 b7,/1 1/1 -/4 5,/2 b7,/2 | 4/3 4/1 -/2 b3/1 4/1 -/2 b6/1 -/1 b7/1 7/1 1'/2 | 1/3 1/1 -/2 b7,/1 1/1 -/4 5,/2 b7,/2", false,
               "-/8 5/2 b7/2 1'/4 | -/16 | -/8 1'/2 b7/2 5/4 | -/16",
               nullptr,
-              "Organ Percussive", nullptr, "Mothsynth 2: Whistle", nullptr, "Mothsynth 2: Classic 3-Osc Bass", -9.0, 0, 0, 0, true },
+              "Organ Percussive", nullptr, "Mini Moth: Sine Whistle", nullptr, "Mothsynth 2: Classic 3-Osc Bass", -9.0, 0, 0, 0, true, 1 },
 
             // ------------------------------------------------------------------ g-funk
             { "g-funk", "g-funk 1", true, 88, 96, 0.56, "Mothwing 808",
@@ -203,14 +203,14 @@ namespace Songbook
               "1/6 1/2 -/2 b7,/2 1/2 b3/2 | 1/6 1/2 -/2 5,/2 b7,/2 1/2 | 4,/6 4,/2 -/2 b6,/2 4,/2 1/2 | b7,/6 b7,/2 -/2 b7,/2 2/2 5,/2", false,
               "-/8 5/4 b7/4 | 1'/10 b7/2 5/4 | -/8 b6/4 1'/4 | b7/6 2'/2 1'/2 b7/2 5/4",
               nullptr,
-              "FM Electric Piano", "Synth Strings 80s", "Mothsynth 2: Whistle", nullptr, "Mothsynth 2: Classic 3-Osc Bass", -9.5, 0, 0, 0, true },
+              "FM Electric Piano", "Synth Strings 80s", "Mini Moth: Sine Whistle", nullptr, "Mothsynth 2: Classic 3-Osc Bass", -9.5, 0, 0, 0, true, 1 },
             { "g-funk", "g-funk 2", false, 90, 98, 0.56, "Mothwing 808",
               "x..x....x.x.....|x.x.....x.x..x..", "....x.......x...", "....x.......x...", "x.xxx.x.x.xxx.x.", "......x.........|..............x.", nullptr, nullptr, nullptr,
               "IVmaj9 | iii7 | ii9 | iii7", "x-----..x-..x---|x-----..x-----..", 1,
               "4,/6 4,/2 -/2 4,/2 5,/2 6,/2 | 3,/6 3,/2 -/2 3,/2 5,/2 3,/2 | 2/6 2/2 -/2 2/2 1/2 6,/2 | 3,/6 3,/2 -/2 3,/2 5,/2 #4,/2", false,
               "-/8 3'/4 5'/4 | 2'/10 7/2 5/4 | -/8 1'/4 3'/4 | 2'/6 5/2 7/2 2'/2 3'/4",
               nullptr,
-              "Reed Electric Piano", "Synth Strings 80s", "Mothsynth 2: Whistle", nullptr, "Mothsynth 2: Classic 3-Osc Bass", -9.5, 0, 0, 0, true },
+              "Reed Electric Piano", "Synth Strings 80s", "Mini Moth: Sine Whistle", nullptr, "Mothsynth 2: Classic 3-Osc Bass", -9.5, 0, 0, 0, true, 1 },
 
             // ------------------------------------------------------------------ quiet storm
             { "quiet storm", "storm 1", true, 84, 96, 0.54, "R&B Velvet",

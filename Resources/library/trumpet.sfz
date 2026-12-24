@@ -1,5 +1,5 @@
 // Trumpet - Squelchmoth recorded library. Source: VSCO 2 Community Edition, Versilian Studios (https://github.com/sgossner/VSCO-2-CE). Licence: CC0 1.0 (public domain dedication).
-<group> ampeg_release=0.2 loop_mode=loop_continuous
+<group> ampeg_release=0.2 loop_mode=loop_continuous volume=10
 <region> sample=trumpet/trumpet_053_0.ogg lokey=0 hikey=55 pitch_keycenter=53 tune=-4 lovel=1 hivel=127 loop_start=72604 loop_end=155232
 <region> sample=trumpet/trumpet_057_0.ogg lokey=56 hikey=58 pitch_keycenter=57 tune=3 lovel=1 hivel=127 loop_start=95248 loop_end=155232
 <region> sample=trumpet/trumpet_060_0.ogg lokey=59 hikey=61 pitch_keycenter=60 tune=4 lovel=1 hivel=127 loop_start=91141 loop_end=155232
