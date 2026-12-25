@@ -471,6 +471,8 @@ void registerEngineTools()
              juce::Array<juce::var> off; for (auto& d : CrashGuard::disabledPlugins()) off.add (d);
              set (o, "plugins_switched_off", off);
              set (o, "crash_report", CrashGuard::reportFile().existsAsFile() ? CrashGuard::reportFile().getFullPathName() : juce::String());
+             // 2.70.1: the report itself, so the assistant can read where the app stopped without the user sending a file
+             if (CrashGuard::reportFile().existsAsFile()) set (o, "crash_report_text", CrashGuard::reportFile().loadFileAsString().substring (0, 6000));
              // 1.91: the Safety Net
              const auto loss = Guard::net().lastLoss();
              set (o, "work_went_missing", loss.happened);

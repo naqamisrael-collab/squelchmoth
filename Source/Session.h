@@ -1093,6 +1093,28 @@ public:
             // while the old Edit is still alive, then destroy it.
             auto old = std::move (edit);
             sendSynchronousChangeMessage();
+            // 2.70: nothing outside the session may still hold one of its tracks or clips now. Whoever does would let go of
+            // it after the session is gone, and that closed the app (the Beat page did, on the owner's Mac). So they are
+            // counted; and if anything is still held, the closed session is not torn down at all - it is stopped, its
+            // plug-in windows are shut, and it is set aside, so a late letting-go finds everything still standing.
+            {
+                int held = 0; juce::String who;
+                for (auto t : te::getAllTracks (*old))
+                {
+                    if (t->getReferenceCount() > 1) { ++held; if (who.length() < 200) who << " track '" << t->getName() << "' x" << t->getReferenceCount(); }
+                    if (auto ct = dynamic_cast<te::ClipTrack*> (t))
+                        for (auto c : ct->getClips()) if (c->getReferenceCount() > 1) { ++held; if (who.length() < 200) who << " clip '" << c->getName() << "' x" << c->getReferenceCount(); }
+                }
+                lastSwitchHeld = held;
+                if (held > 0)
+                {
+                    juce::Logger::writeToLog ("[session switch] " + juce::String (held) + " object(s) of the closing session are still held:" + who + " - the session is set aside, not torn down");
+                    log.add ("Squelchmoth", "A window was still using part of the session that just closed. It was set aside safely (nothing is lost).");
+                    for (auto t : te::getAllTracks (*old)) for (auto* pl : t->pluginList.getPlugins()) if (pl != nullptr && pl->windowState != nullptr) pl->windowState->closeWindowExplicitly();
+                    old->getTransport().freePlaybackContext();
+                    setAside.edits.push_back (std::move (old));
+                }
+            }
             old.reset();
         }
 
@@ -1113,6 +1135,9 @@ public:
     }
 
     std::function<void (const juce::File&)> onEditOpened;
+    int lastSwitchHeld = 0;   // objects of the last closed session that something still held (0 = clean)
+    /** Closed sessions that something still held (see replaceEdit). Never torn down: at exit they are simply left. */
+    struct SetAside { std::vector<std::unique_ptr<te::Edit>> edits; ~SetAside() { for (auto& e : edits) (void) e.release(); } } setAside;
 
     te::Engine& getEngine() { return engine; }
 

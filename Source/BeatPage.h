@@ -323,6 +323,7 @@ class BeatPage : public juce::Component,
                  public juce::DragAndDropContainer,
                  public juce::DragAndDropTarget,
                  public juce::FileDragAndDropTarget,
+                 private juce::ChangeListener,
                  private juce::Timer
 {
 public:
@@ -342,8 +343,15 @@ public:
         browser.onActivate = [this] (const juce::String& kind, const juce::String& what, const juce::String& extra) { activate (kind, what, extra); };
         browser.onPreview = [this] (const juce::String& kind, const juce::String& what, const juce::String&) { if (kind == "sample" || kind == "sound") session.previewFile (juce::File (what)); };
         playlist.onChanged = [this] { if (rack) rack->refresh(); };
+        session.addChangeListener (this);
         startTimerHz (4);
     }
+    ~BeatPage() override { session.removeChangeListener (this); }
+
+    /** 2.70: the session was replaced. The side panel held the channel's track and instrument of the session that is
+        closing; letting go of them a moment later, after that session was gone, closed the app (the owner's Mac, three
+        times: any switch of session with a built beat open). They are let go here, while the old session still stands. */
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { sidePanel.show (nullptr, nullptr); lastRackCount = -1; }
 
     std::function<void (te::AudioTrack&)> onSelectTrack;
     /** The Channel Rack lives in its own floating window (opened with the page); the page talks to it through this. */
@@ -462,6 +470,7 @@ private:
 
     void timerCallback() override
     {
+        if (session.edit == nullptr) return;
         // follow the rack selection; rebuild the beat mixer when the rack changes shape
         if (auto t = selectedChannel()) { if (sidePanel.track.get() != t || sidePanel.current.get() != Rack::instrumentOf (*t)) sidePanel.show (Rack::instrumentOf (*t), t); }
         const int n = Rack::channels (*session.edit).size();

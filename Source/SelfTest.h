@@ -8293,6 +8293,21 @@ inline int runSelfTest()
                 }
                 check (RefBank::groupFor ("neo soul") == "neo soul" && RefBank::groupFor ("bay area mobb") == "bay area" && RefBank::groupFor ("g-funk") == "g-funk" && RefBank::groupFor ("west coast bounce") == "west coast" && RefBank::groupFor ("pain rap") == "pain rap",
                        "the words reach the written styles, and plain west coast stays the style that passed");
+        // ---- 2.70 closing a session while something still holds one of its tracks (this closed the app on the owner's Mac)
+        {
+            call ("new_session", R"({"name":"Held A"})");
+            call ("add_track", R"({"kind":"instrument","name":"Held Synth","instrument":"Mothsynth"})");
+            te::Track::Ptr held = session->getTracks().getLast();           // what a window that was not told would do
+            const juce::String heldName = held != nullptr ? held->getName() : juce::String();
+            call ("new_session", R"({"name":"Held B"})");
+            const int counted = session->lastSwitchHeld, aside = (int) session->setAside.edits.size();
+            held = nullptr;                                                  // let go after the session is gone: used to crash
+            call ("add_track", R"({"kind":"audio","name":"After"})");
+            check (heldName == "Held Synth" && counted >= 1 && aside >= 1 && session->getTracks().size() >= 6,
+                   "a track of a closed session still held by a window: the session is set aside, letting go later is safe (" + juce::String (counted) + " held, " + juce::String (aside) + " set aside)");
+            call ("new_session", R"({"name":"Held C"})");
+            check (session->lastSwitchHeld == 0 && (int) session->setAside.edits.size() == aside, "an ordinary change of session holds nothing and sets nothing aside");
+        }
                 call ("new_session", R"({"name":"Songbook"})");
                 const auto pv1 = call ("build_beat", R"({"style":"neo soul","seed":1,"preview":true})"), pv2 = call ("build_beat", R"({"style":"neo soul","seed":2,"preview":true})");
                 const auto pvNo = call ("build_beat", R"({"style":"neo soul","seed":1,"preview":true,"reference":false})"), pvPick = call ("build_beat", R"({"style":"neo soul","seed":1,"song":2,"preview":true})");
