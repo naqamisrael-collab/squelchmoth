@@ -309,11 +309,12 @@ inline double songMusicUnder (const juce::String& style)
 }
 
 /** 2.70 How dark the music of the reference beats is: the share of the music stem above 2 kHz, in dB against the whole of
-    it (the sound bench, 29 beats: -14 to -29 by style; ours stood at -6 to -9, bells and bright keys). */
+    it (the sound bench, 72 beats: -12 to -29 by style; ours stood at -6 to -9, bells and bright keys). */
 inline double songMusicHi (const juce::String& style)
 {
-    static const struct { const char* style; double hi; } t[] = { { "pain rap", -16.7 }, { "bay area", -13.8 }, { "laid back", -16.0 }, { "dallas", -13.9 }, { "neo soul", -24.0 },
-                                                                  { "g-funk", -16.1 }, { "chill rap", -17.9 }, { "soul sample", -18.5 } };
+    static const struct { const char* style; double hi; } t[] = { { "pain rap", -16.2 }, { "bay area", -13.0 }, { "laid back", -15.1 }, { "dallas", -12.6 }, { "neo soul", -24.0 },
+                                                                  { "g-funk", -18.3 }, { "chill rap", -22.6 }, { "soul sample", -16.7 }, { "90s r&b", -15.4 }, { "dark west coast", -12.3 },
+                                                                  { "jazz rap", -23.4 }, { "melodic trap", -17.7 }, { "quiet storm", -16.6 } };   // medians of 3 to 6 beats a style (72 in all)
     for (auto& e : t) if (style.equalsIgnoreCase (e.style)) return e.hi;
     return -16.0;
 }
@@ -898,8 +899,10 @@ void registerArchitectTools()
              juce::String earReport;
              {   // the levels this beat is held to from here on (listen reads them): a reference's, or none
                  auto& est = session.edit->state;
-                 if (has (a, "bass_under"))  est.setProperty ("sqmRefBassUnder", num (a, "bass_under", 5.5), nullptr);   else est.removeProperty ("sqmRefBassUnder", nullptr);
-                 if (has (a, "music_under")) est.setProperty ("sqmRefMusicUnder", num (a, "music_under", 9.0), nullptr); else est.removeProperty ("sqmRefMusicUnder", nullptr);
+                 // 2.70: a written beat is held to its style's levels afterwards too, so listen (apply) sets the same balance again
+                 // when an instrument on it is changed for another
+                 if (has (a, "bass_under"))  est.setProperty ("sqmRefBassUnder", num (a, "bass_under", 5.5), nullptr);   else if (song != nullptr) est.setProperty ("sqmRefBassUnder", 2.0, nullptr); else est.removeProperty ("sqmRefBassUnder", nullptr);
+                 if (has (a, "music_under")) est.setProperty ("sqmRefMusicUnder", num (a, "music_under", 9.0), nullptr); else if (song != nullptr) est.setProperty ("sqmRefMusicUnder", songMusicUnder (plan.style), nullptr); else est.removeProperty ("sqmRefMusicUnder", nullptr);
              }
              if (flag (a, "mix", true) && flag (a, "listen", true))
              {
