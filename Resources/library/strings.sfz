@@ -1,5 +1,5 @@
 // String Section - Squelchmoth recorded library. Source: VSCO 2 Community Edition, Versilian Studios (https://github.com/sgossner/VSCO-2-CE). Licence: CC0 1.0 (public domain dedication).
-<group> ampeg_release=0.5 loop_mode=loop_continuous volume=8
+<group> ampeg_release=0.5 loop_mode=loop_continuous
 <region> sample=strings/strings_036_0.ogg lokey=0 hikey=38 pitch_keycenter=36 tune=-1 lovel=1 hivel=127 loop_start=75215 loop_end=194040
 <region> sample=strings/strings_040_0.ogg lokey=39 hikey=41 pitch_keycenter=40 tune=2 lovel=1 hivel=127 loop_start=82541 loop_end=194040
 <region> sample=strings/strings_043_0.ogg lokey=42 hikey=45 pitch_keycenter=43 tune=6 lovel=1 hivel=127 loop_start=107590 loop_end=194040

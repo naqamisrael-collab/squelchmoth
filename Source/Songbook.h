@@ -272,7 +272,8 @@ namespace Songbook
                                                  const bool odd = std::abs (i - whole) < 1e-3 && whole % 2 == 1;
                                                  return odd ? (whole - 1) * 0.25 + s.swing * 0.5 : i * 0.25; };
 
-        Plan p; p.style = s.style; p.seed = seed; p.kit = s.kit; p.lufs = s.lufs; p.fromReference = false;
+        Plan p; p.style = s.style; p.seed = seed; p.lufs = s.lufs; p.fromReference = false;
+        p.kit = juce::String (s.kit).upToFirstOccurrenceOf (" - ", false, false) + " - Punch";      // 2.70: short, clicky hits, as the reference beats' drums measure
         p.bpm = juce::jlimit ((double) s.bpmLo, (double) s.bpmHi, bpm > 0 ? bpm : (double) (s.bpmLo + s.bpmHi) / 2); p.swing = s.swing;
         p.minor = s.minor; p.keyRoot = ((keyRoot % 12) + 12) % 12;
         p.keyName = juce::String (SqRef::noteNames[p.keyRoot]) + (p.minor ? " minor" : " major");
@@ -311,7 +312,7 @@ namespace Songbook
         const auto melRange = rangeOf (sound (s.melodySound, "")), cntRange = rangeOf (sound (s.counterSound, "")), bassRange = rangeOf (sound (s.bassSound, ""));
         const double beatsPerMs = p.bpm / 60000.0, melEarly = speaksAfterMs (sound (s.melodySound, "")) * beatsPerMs, cntEarly = speaksAfterMs (sound (s.counterSound, "")) * beatsPerMs, chordEarly = speaksAfterMs (sound (s.chordSound, "")) * beatsPerMs;
         Track drums { "Drums", "drums", "kit", s.kit, -7.0, 0.0, {} };
-        Track sub { "808", "808", "Moth 808", {}, -8.0, 0.0, {} };
+        Track sub { "808", "808", "Moth 808", "Long Trap 808", -8.0, 0.0, {} };   // 2.70: the 808s of the reference beats carry about 8 dB more grit above 150 Hz than the plain one, and hold
         Track bass = track ("Bass", "bass", s.bassSound, "Pluck Bass Soft", -10.0, 0.0);
         Track keys = track ("Chords", "chords", s.chordSound, "Electric Piano", -13.0, -0.1);
         Track pad = track ("Pad", "pad", s.padSound, "Warm Analog Pad", -19.0, 0.15);

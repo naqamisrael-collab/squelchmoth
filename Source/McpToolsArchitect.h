@@ -298,6 +298,26 @@ bool earRender (te::TimeRange range, te::Track* only, juce::AudioBuffer<float>& 
 
 struct EarPass { std::vector<SqEar::Heard> parts; juce::Array<te::AudioTrack*> tracks; SqEar::Heard mix; bool haveMix = false; SqEar::Verdict verdict; juce::StringArray moved; };
 
+/** 2.70 How far under the drums the music as a whole sits in the reference beats of a style (the sound bench: the drum
+    stem over the music stem of 29 beats, 10 to 23 dB by style, 13 over all), in the Ear's own measure. */
+inline double songMusicUnder (const juce::String& style)
+{
+    static const struct { const char* style; double under; } t[] = { { "pain rap", 12.0 }, { "bay area", 11.5 }, { "laid back", 15.0 }, { "dallas", 8.5 }, { "neo soul", 8.5 },
+                                                                     { "g-funk", 9.5 }, { "chill rap", 15.0 }, { "soul sample", 9.5 } };
+    for (auto& e : t) if (style.equalsIgnoreCase (e.style)) return e.under;
+    return 11.0;
+}
+
+/** 2.70 How dark the music of the reference beats is: the share of the music stem above 2 kHz, in dB against the whole of
+    it (the sound bench, 29 beats: -14 to -29 by style; ours stood at -6 to -9, bells and bright keys). */
+inline double songMusicHi (const juce::String& style)
+{
+    static const struct { const char* style; double hi; } t[] = { { "pain rap", -16.7 }, { "bay area", -13.8 }, { "laid back", -16.0 }, { "dallas", -13.9 }, { "neo soul", -24.0 },
+                                                                  { "g-funk", -16.1 }, { "chill rap", -17.9 }, { "soul sample", -18.5 } };
+    for (auto& e : t) if (style.equalsIgnoreCase (e.style)) return e.hi;
+    return -16.0;
+}
+
 /** Listens to a range: every named part alone, then the whole. With apply, moves the faders the verdict asks for
     (never the drums: everything is placed against them) and listens to the whole again. */
 EarPass earListen (te::TimeRange range, const std::vector<std::pair<te::AudioTrack*, juce::String>>& who, const juce::String& style, bool apply, const juce::StringArray& leave = {}, double bassUnder = -1000.0, double musicUnder = -1000.0, bool remembered = false)
@@ -895,8 +915,8 @@ void registerArchitectTools()
                      const juce::String earStyle = record != nullptr ? juce::String (record->family) : juce::String (plan.style);
                      const bool passed = earStyle.containsIgnoreCase ("trap") || earStyle.containsIgnoreCase ("drill");
                      const bool asReference = has (a, "bass_under") || has (a, "music_under");
-                     auto ear = earListen (range, who, earStyle, (! passed || asReference || song != nullptr) && flag (a, "balance", true), {}, has (a, "bass_under") ? num (a, "bass_under", 5.5) : (song != nullptr && song->bass808 ? 2.0 : -1000.0),   /* 2.70: a written beat with an 808 carries it close under the drums, as the records of those styles do */
-                                         has (a, "music_under") ? num (a, "music_under", 9.0) : -1000.0);
+                     auto ear = earListen (range, who, earStyle, (! passed || asReference || song != nullptr) && flag (a, "balance", true), {}, has (a, "bass_under") ? num (a, "bass_under", 5.5) : (song != nullptr ? 2.0 : -1000.0),   /* 2.70: a written beat with an 808 carries it close under the drums, as the records of those styles do */
+                                         has (a, "music_under") ? num (a, "music_under", 9.0) : (song != nullptr ? songMusicUnder (plan.style) : -1000.0));   /* 2.70: the music as a whole where the reference beats of the style carry it */
                      if (asReference && has (a, "ref_low_mid") && has (a, "ref_mid") && flag (a, "balance", true))
                      {
                          const double reached = earToneStep (ear, range, num (a, "ref_low_mid", -10.0), num (a, "ref_mid", -12.0), has (a, "music_under") ? num (a, "music_under", 9.0) : -1000.0, ear.moved);
@@ -923,13 +943,53 @@ void registerArchitectTools()
                                  if (std::find (stuck.begin(), stuck.end(), i) == stuck.end())
                                      if (auto vp = ear.tracks[i]->getVolumePlugin()) vp->setVolumeDb ((float) juce::jlimit (-40.0, 6.0, (double) vp->getVolumeDb() - missing));
                              const auto movedSoFar = ear.moved;
-                             ear = earListen (range, who, earStyle, false, {}, song->bass808 ? 2.0 : -1000.0);
+                             ear = earListen (range, who, earStyle, false, {}, 2.0);
                              ear.moved = movedSoFar; ear.moved.add ("every other part -" + juce::String (missing, 1) + " dB, so a part at the top of its fader reaches its place");
+                         }
+                     }
+                     // 2.70 dark. Heard part by part, the music of the reference beats carries little above 2 kHz; ours - bells,
+                     // bright electric pianos - carried five to twenty times as much. Each music part that is brighter than the
+                     // style's music is shelved down to it, then the balance is set again.
+                     if (song != nullptr && flag (a, "balance", true))
+                     {
+                         const double wantHi = songMusicHi (plan.style); juce::StringArray darkened;
+                         for (int i = 0; i < (int) ear.parts.size() && i < ear.tracks.size(); ++i)
+                         {
+                             auto& pt = ear.parts[(size_t) i]; if (pt.silent() || pt.role == "drums" || pt.role == "bass" || pt.role == "sub" || pt.role == "808") continue;
+                             const double over = (pt.spec.regionDb (13, 23) - pt.spec.regionDb (0, 23)) - wantHi;
+                             if (over < 2.0) continue;
+                             const double cut = -juce::jmin (14.0, over * 1.25); const auto name = ear.tracks[i]->getName();   // a shelf takes less than its gain off the octave it starts in
+                             juce::var v (new juce::DynamicObject()); set (v, "track", name); set (v, "action", "add");
+                             if (call ("spectra_eq", v).isError) continue;
+                             juce::var bnd (new juce::DynamicObject()); set (bnd, "track", name); set (bnd, "action", "band"); set (bnd, "shape", "high shelf"); set (bnd, "freq", 1500.0); set (bnd, "gain", cut); set (bnd, "q", 0.707);
+                             if (! call ("spectra_eq", bnd).isError) darkened.add (name + " " + juce::String (cut, 1) + " dB");
+                         }
+                         if (! darkened.isEmpty())
+                         {
+                             const auto movedSoFar = ear.moved;
+                             ear = earListen (range, who, earStyle, true, {}, 2.0, songMusicUnder (plan.style));
+                             auto all = movedSoFar; all.add ("dark: " + darkened.joinIntoString (", ") + " above 1.5 kHz, as dark as the music of the style's reference beats"); all.addArray (ear.moved); ear.moved = all;
                          }
                      }
                      if (song != nullptr && ear.haveMix && ! ear.mix.silent() && flag (a, "balance", true))
                      {
-                         const double wanted = earStyle.containsIgnoreCase ("trap") || earStyle.containsIgnoreCase ("dallas") ? -14.5 : -17.0, lack = wanted - ear.mix.region (3);
+                         const auto* styleTone = RefTone::forStyle (plan.style);
+                         const double wanted = styleTone != nullptr ? (double) styleTone->top : (earStyle.containsIgnoreCase ("trap") || earStyle.containsIgnoreCase ("dallas") ? -14.5 : -17.0), lack = wanted - ear.mix.region (3);
+                         // 2.70 and the other way: short, clicky drums over quiet music came out 2 to 9 dB brighter above 3 kHz
+                         // than the reference beats of the style. The top is the hats and the snare, so it comes off the drums.
+                         if (styleTone != nullptr && lack < -2.0)
+                             for (auto& tr : plan.tracks) if (tr.role == "drums")
+                             {
+                                 const double cut = -juce::jmin (9.0, -lack - 1.0);
+                                 juce::var v (new juce::DynamicObject()); set (v, "track", tr.name); set (v, "action", "add");
+                                 if (call ("spectra_eq", v).isError) break;
+                                 juce::var bnd (new juce::DynamicObject()); set (bnd, "track", tr.name); set (bnd, "action", "band"); set (bnd, "shape", "high shelf"); set (bnd, "freq", 5500.0); set (bnd, "gain", cut); set (bnd, "q", 0.707);
+                                 if (call ("spectra_eq", bnd).isError) break;
+                                 const auto movedSoFar = ear.moved;
+                                 ear = earListen (range, who, earStyle, false, {}, 2.0);
+                                 ear.moved = movedSoFar; ear.moved.add ("top: " + tr.name + " " + juce::String (cut, 1) + " dB above 5.5 kHz, as dark as the style's reference beats");
+                                 break;
+                             }
                          if (lack > 1.5)
                          {
                              juce::StringArray lifted;
@@ -943,12 +1003,12 @@ void registerArchitectTools()
                              for (auto& tr : plan.tracks)
                              {
                                  if (tr.role == "drums") shelf (tr.name, 7000.0, juce::jmin (6.0, lack));
-                                 else if (tr.role == "chords" || tr.role == "melody" || tr.role == "counter") shelf (tr.name, 5000.0, juce::jmin (4.5, lack * 0.7));
+                                 else if (styleTone == nullptr && (tr.role == "chords" || tr.role == "melody" || tr.role == "counter")) shelf (tr.name, 5000.0, juce::jmin (4.5, lack * 0.7));   // a style with measured music keeps its music dark: the air comes from the drums
                              }
                              if (! lifted.isEmpty())
                              {
                                  const auto movedSoFar = ear.moved;
-                                 ear = earListen (range, who, earStyle, false, {}, song->bass808 ? 2.0 : -1000.0);
+                                 ear = earListen (range, who, earStyle, false, {}, 2.0);
                                  ear.moved = movedSoFar; ear.moved.add ("air: " + lifted.joinIntoString (", "));
                              }
                          }
@@ -986,7 +1046,7 @@ void registerArchitectTools()
                              if (! done.isEmpty())
                              {
                                  const auto movedSoFar = ear.moved;
-                                 ear = earListen (range, who, earStyle, false, {}, song->bass808 ? 2.0 : -1000.0);
+                                 ear = earListen (range, who, earStyle, false, {}, 2.0);
                                  ear.moved = movedSoFar; ear.moved.add ("finished like the " + juce::String (tone->beats) + " reference beats of the style (master: " + done.joinIntoString (", ") + ")");
                              }
                          }

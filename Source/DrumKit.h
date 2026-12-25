@@ -298,11 +298,12 @@ namespace DrumKit
     //==========================================================================
     // 1.18 Sound Library, pack 1: twelve characters of every kit (27 kits x 13 = 351 kits, 4,212 one-shots), rendered by
     // the same engine on first use. A character is a re-voicing of the kit's Style - not an effect on the samples.
-    static const char* const characters[] = { "", "Tight", "Boomy", "Bright", "Dark", "Hard", "Soft", "Up", "Down", "Dusty", "Roomy", "Long", "Snappy" };
-    static constexpr int numCharacters = 13;
+    static const char* const characters[] = { "", "Tight", "Boomy", "Bright", "Dark", "Hard", "Soft", "Up", "Down", "Dusty", "Roomy", "Long", "Snappy", "Punch" };
+    static constexpr int numCharacters = 14;
     static const char* const characterNotes[] = { "the kit as designed", "short decays, dry and punchy", "longer, deeper kick and sub", "brighter hats, snare and click", "darker, rounder top end",
                                                    "more drive and clip", "less drive, gentle transients", "tuned up 2 semitones", "tuned down 2 semitones", "low-passed, tape-worn",
-                                                   "in a small room", "long tails on hats, cymbals, toms and snare wires", "snappy snare and clap, very short hats" };
+                                                   "in a small room", "long tails on hats, cymbals, toms and snare wires", "snappy snare and clap, very short hats",
+                                                   "short and clicky, as the drum hits of the reference beats measure" };
 
     inline int characterFor (const juce::String& word)
     {
@@ -444,7 +445,7 @@ namespace DrumKit
     /** Sounds of a kit that changed since the kit was first written to disk: the kit folder keeps the revision it holds. */
     inline int kitRevision (int kit) { return styleFor (kit).designed ? 3 : 1; }
 
-    inline std::vector<float> synthesise (int kit, int index, double sr, int character = 0)
+    inline std::vector<float> synthesiseRaw (int kit, int index, double sr, int character = 0)
     {
         juce::Random r (1234 + index * 31 + kit * 977);
         Style st = styleFor (kit);
@@ -654,6 +655,34 @@ namespace DrumKit
         for (auto& v : out) v *= g;
         for (int i = juce::jmax (0, n - 3000); i < n; ++i) out[(size_t) i] *= (float) (n - i) / 3000.0f;
         return out;
+    }
+    /** 2.70 "Punch": the kit as the drum hits of the reference beats measure (the sound bench, 26 December). Their kicks,
+        snares and claps are down 20 dB within 25 to 85 ms; ours rang 150 to 390 ms, and our kicks had a tenth of the
+        click. So: the Tight kit, the kick, snare, rim, clap and closed hat cut short, a click put on the front of the
+        kick, the snare and clap a little darker. Every other character is the kit exactly as it was. */
+    inline std::vector<float> synthesise (int kit, int index, double sr, int character = 0)
+    {
+        if (character != 13) return synthesiseRaw (kit, index, sr, character);
+        auto x = synthesiseRaw (kit, index, sr, 1);
+        const double ring = index == 0 ? 0.095 : index == 1 ? 0.11 : index == 3 ? 0.10 : index == 2 ? 0.06 : index == 4 ? 0.16 : 0.0;   // seconds to -20 dB
+        if (ring <= 0.0 || x.empty()) return x;
+        size_t pk = 0; float top = 0.0f; for (size_t n = 0; n < x.size(); ++n) if (std::abs (x[n]) > top) { top = std::abs (x[n]); pk = n; }
+        if (index == 1 || index == 3) { const float a = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 6500.0 / sr); float z = 0.0f; for (auto& v : x) { z = a * z + (1.0f - a) * v; v = 0.35f * v + 0.65f * z; } }
+        for (size_t n = pk; n < x.size(); ++n) x[n] *= (float) std::pow (10.0, -((double) (n - pk) / sr) / ring);
+        if (index == 0)
+        {
+            juce::Random r (4242 + kit); float hp = 0.0f, last = 0.0f; const float a = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 2200.0 / sr);
+            const size_t len = (size_t) (0.030 * sr);
+            size_t pk0 = 0; while (pk0 < x.size() && std::abs (x[pk0]) < 0.02f * top) ++pk0;                                  // where the hit starts
+            for (size_t n = 0; n < len && pk0 + n < x.size(); ++n)
+            {
+                const float noise = r.nextFloat() * 2.0f - 1.0f; hp = a * (hp + noise - last); last = noise;          // noise above 2 kHz
+                x[pk0 + n] += 0.95f * top * hp * (float) std::exp (-(double) n / (0.0045 * sr));
+            }
+        }
+        float now = 0.0f; for (auto v : x) now = juce::jmax (now, std::abs (v));
+        if (now > 1.0e-6f && top > 0.0f) for (auto& v : x) v *= top / now;
+        return x;
     }
 
     //==========================================================================
