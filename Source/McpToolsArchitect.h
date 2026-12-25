@@ -312,7 +312,7 @@ inline double songMusicUnder (const juce::String& style)
     it (the sound bench, 72 beats: -12 to -29 by style; ours stood at -6 to -9, bells and bright keys). */
 inline double songMusicHi (const juce::String& style)
 {
-    static const struct { const char* style; double hi; } t[] = { { "pain rap", -16.2 }, { "bay area", -13.0 }, { "laid back", -15.1 }, { "dallas", -12.6 }, { "neo soul", -24.0 },
+    static const struct { const char* style; double hi; } t[] = { { "pain rap", -16.2 }, { "bay area", -13.0 }, { "laid back", -15.1 }, { "dallas", -18.0 }, { "neo soul", -24.0 },
                                                                   { "g-funk", -18.3 }, { "chill rap", -22.6 }, { "soul sample", -16.7 }, { "90s r&b", -15.4 }, { "dark west coast", -12.3 },
                                                                   { "jazz rap", -23.4 }, { "melodic trap", -17.7 }, { "quiet storm", -16.6 } };   // medians of 3 to 6 beats a style (72 in all)
     for (auto& e : t) if (style.equalsIgnoreCase (e.style)) return e.hi;
