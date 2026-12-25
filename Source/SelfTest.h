@@ -8519,6 +8519,24 @@ inline int runSelfTest()
             const auto st2 = call ("separate", R"({"action":"status","import":false})");
             check (st2.contains ("done") && ! st2.contains ("On the timeline"), "separate status: the finished job again");
         }
+        // ---- 2.70 the Punch character: the hits as short as the reference beats' drums measure
+        {
+            auto ringMs = [] (const std::vector<float>& d)
+            {
+                const int fr = 220; std::vector<double> env; for (size_t k = 0; k + fr <= d.size(); k += fr) { double e = 0; for (int j = 0; j < fr; ++j) e += (double) d[k + (size_t) j] * d[k + (size_t) j]; env.push_back (std::sqrt (e / fr)); }
+                if (env.empty()) return 0.0; size_t pk = 0; for (size_t k = 0; k < env.size(); ++k) if (env[k] > env[pk]) pk = k;
+                size_t n = pk; while (n < env.size() && env[n] >= env[pk] * 0.1) ++n; return (double) (n - pk) * fr / 44.1;
+            };
+            const int punch = DrumKit::characterFor ("Punch"); int shortEnough = 0, shorter = 0, total = 0; juce::String worst;
+            for (int kit : { 0, 2, 5, 12, 15 })
+                for (int i : { 0, 1, 3 })
+                {
+                    const double was = ringMs (DrumKit::synthesise (kit, i, 44100.0, 0)), now = ringMs (DrumKit::synthesise (kit, i, 44100.0, punch)); ++total;
+                    if (now <= 130.0) ++shortEnough; else worst = DrumKit::kitDisplayName (kit, punch) + " " + DrumKit::sounds[i].name + " " + juce::String (now, 0) + " ms";
+                    if (now < was) ++shorter;
+                }
+            check (punch == 13 && shortEnough == total && shorter == total, "kit character Punch: kick, snare and clap of five kits fall 20 dB inside 130 ms and are shorter than the kit as designed (" + juce::String (shortEnough) + " of " + juce::String (total) + ")" + (worst.isNotEmpty() ? " - " + worst : juce::String()));
+        }
         // ---- Sound Library pack 1: every kit in twelve characters
         {
             int rendered = 0, good = 0, distinct = 0; juce::String bad;
@@ -8534,7 +8552,7 @@ inline int runSelfTest()
                         if (ok) ++good; else if (bad.isEmpty()) bad = DrumKit::kitDisplayName (kit, c) + " " + DrumKit::sounds[i].name + " (peak " + juce::String (pk, 3) + ")";
                         if (c > 0) { const auto base = DrumKit::synthesise (kit, i, 44100.0, 0); double diff = 0, be = 0; for (size_t k = 0; k < juce::jmin (d.size(), base.size()); ++k) { diff += (double) (d[k] - base[k]) * (d[k] - base[k]); be += (double) base[k] * base[k]; } if (diff > 0.001 * be || d.size() != base.size()) ++distinct; }
                     }
-            check (good == rendered && rendered == 3 * 13 * 12, "Sound Library pack 1: " + juce::String (rendered) + " one-shots rendered from 3 kits x 13 characters, all clean (finite, peak under full scale, no DC, tail at zero)" + (bad.isNotEmpty() ? " - first bad: " + bad : juce::String()));
+            check (good == rendered && rendered == 3 * DrumKit::numCharacters * 12, "Sound Library pack 1: " + juce::String (rendered) + " one-shots rendered from 3 kits x " + juce::String (DrumKit::numCharacters) + " characters, all clean (finite, peak under full scale, no DC, tail at zero)" + (bad.isNotEmpty() ? " - first bad: " + bad : juce::String()));
             int total = 0, same = 0; for (int c = 1; c < DrumKit::numCharacters; ++c) for (int i = 0; i < DrumKit::numSounds; ++i) ++total;
             juce::ignoreUnused (same);
             check (distinct >= 3 * 12 * 12 * 0.5, "each character re-voices the kit: " + juce::String (distinct) + " of " + juce::String (3 * total) + " sounds differ from the kit as designed (a character leaves untouched the sounds it has no say over)");
