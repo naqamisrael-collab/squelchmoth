@@ -1452,7 +1452,17 @@ private:
 
                  if (act == "load")
                  {
-                     ext->setCurrentProgram ((int) num (a, "index"), true);
+                     // 2.70: by name as well as by index (a name used to be ignored and program 0 loaded), and never out of range
+                     const int count = ext->getNumPrograms(); int idx = has (a, "index") ? (int) num (a, "index") : -1;
+                     if (has (a, "name") && ! has (a, "index"))
+                     {
+                         const auto want = str (a, "name");
+                         for (int i = 0; i < count && idx < 0; ++i) if (ext->getProgramName (i).equalsIgnoreCase (want)) idx = i;
+                         for (int i = 0; i < count && idx < 0; ++i) if (ext->getProgramName (i).containsIgnoreCase (want)) idx = i;
+                         if (idx < 0) return ToolResult::error ("No preset of this plug-in is called '" + want + "'. Call with action 'list' to see its " + juce::String (count) + " presets.");
+                     }
+                     if (idx < 0 || idx >= count) return ToolResult::error ("This plug-in has " + juce::String (count) + " presets (index 0 to " + juce::String (juce::jmax (0, count - 1)) + "). Call with action 'list'.");
+                     ext->setCurrentProgram (idx, true);
                      return ToolResult::ok ("Loaded preset: " + ext->getCurrentProgramName());
                  }
 

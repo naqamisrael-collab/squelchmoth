@@ -1039,7 +1039,7 @@ void registerArchitectTools()
                                    band ("high shelf", 5000.0, 0.707, juce::jlimit (-4.0, 4.0, (double) tone->top - ear.mix.region (3)));
                                } }
                              double masterWas = 0.0; if (auto mv = session.edit->getMasterVolumePlugin()) { masterWas = mv->getVolumeDb(); mv->setVolumeDb (0.0f); }
-                             const double wantLufs = -1.0 - juce::jlimit (8.0, 14.0, (double) tone->crest) + 0.5, drive = juce::jlimit (0.0, 20.0, wantLufs - (ear.mix.loud - masterWas));
+                             const double wantLufs = -1.0 - juce::jlimit (8.0, 14.0, (double) tone->crest) + 0.5, drive = juce::jlimit (0.0, 28.0, wantLufs - (ear.mix.loud - masterWas));   // short drums over quiet music leave the raw mix 20 dB and more under its place (the limiter takes 30)
                              { juce::var v (new juce::DynamicObject()); set (v, "track", "master"); set (v, "action", "add");
                                if (! call ("summit_limiter", v).isError)
                                {

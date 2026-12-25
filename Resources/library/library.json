@@ -26,11 +26,11 @@
   "name": "Grand Piano",
   "category": "Keys",
   "file": "grand.sfz",
-  "low": 13,
-  "high": 111,
+  "low": 21,
+  "high": 108,
   "sustains": false,
-  "credit": "Versilian Community Sample Library, Versilian Studios (https://github.com/sgossner/VCSL)",
-  "licence": "CC0 1.0 (public domain dedication)"
+  "credit": "Salamander Grand Piano V3 by Alexander Holm (https://archive.org/details/SalamanderGrandPianoV3), CC BY 3.0; four loudness layers, trimmed, re-levelled, re-mapped and re-encoded",
+  "licence": "CC BY 3.0 Unported"
  },
  {
   "id": "ebass",

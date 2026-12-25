@@ -194,7 +194,11 @@ looped where needed and re-encoded for Squelchmoth.
 - Reed Electric Piano: from "E-Pianos" by Greg Sullivan, https://github.com/sfzinstruments/GregSullivan.E-Pianos,
   licensed under Creative Commons Attribution 3.0 Unported (https://creativecommons.org/licenses/by/3.0/).
   Changes: a selection of notes and two dynamic levels, trimmed, re-tuned, levelled and re-encoded.
-- FM Electric Piano, Grand Piano, Harp, Tenor Saxophone, Vibraphone, Marimba, Glockenspiel, Kalimba: from the
+- Grand Piano: from "Salamander Grand Piano V3" by Alexander Holm, https://archive.org/details/SalamanderGrandPianoV3
+  (as packaged at https://github.com/sfzinstruments/SalamanderGrandPiano), licensed under Creative Commons
+  Attribution 3.0 Unported (https://creativecommons.org/licenses/by/3.0/).
+  Changes: four of its sixteen dynamic levels, trimmed, faded, re-tuned, levelled, re-mapped and re-encoded.
+- FM Electric Piano, Harp, Tenor Saxophone, Vibraphone, Marimba, Glockenspiel, Kalimba: from the
   Versilian Community Sample Library by Versilian Studios, https://github.com/sgossner/VCSL. Dedicated to the public
   domain (CC0 1.0); credited here as a courtesy.
 - String Section, Pizzicato Strings, Flute, Trumpet: from VSCO 2 Community Edition by Versilian Studios,
