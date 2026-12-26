@@ -122,9 +122,13 @@ namespace RefBank
         if (! a.isObject()) return a;
         if (has ("reference") && (a["reference"].isBool() ? ! (bool) a["reference"] : (a["reference"].toString() == "off" || a["reference"].toString() == "none"))) return a;
         // the caller's own audio, or the caller's own writing, comes first
-        for (auto k : { "from_reference", "reference_file", "reference_track", "kick_phrase", "snare_phrase", "hat_phrase", "sub_phrase", "perc_phrase", "rim_phrase", "open_phrase", "chords" })
-            if (has (k)) return a;
         const auto group = groupFor (a["style"].toString());
+        // 2.70.3: drum rows the caller wrote are played inside a written song of the style (they used to throw the whole beat
+        // back on the style record: another kit, other levels, the 808 an octave higher). Chords or an 808 line of the
+        // caller's own still do: a song's tune is written to its chords, its 808 to its kicks.
+        const bool written = group.isNotEmpty() && ! Songbook::forStyle (group).empty();
+        for (auto k : { "from_reference", "reference_file", "reference_track", "sub_phrase", "chords" }) if (has (k)) return a;
+        if (! written) for (auto k : { "kick_phrase", "snare_phrase", "hat_phrase", "perc_phrase", "rim_phrase", "open_phrase" }) if (has (k)) return a;
         if (group.isEmpty()) return a;
         const auto refs = forGroup (group);
         const int seed = juce::jmax (1, (int) a.getProperty ("seed", 1));
@@ -141,11 +145,16 @@ namespace RefBank
             std::vector<std::pair<const Ref*, double>> fit;
             for (auto* r : refs) for (double m : { 1.0, 2.0, 0.5 }) if (r->bpm * m >= sg.bpmLo - 0.5 && r->bpm * m <= sg.bpmHi + 0.5) { fit.push_back ({ r, std::round (r->bpm * m) }); break; }
             const Ref* r = nullptr; double bpm = sg.bpmLo + ((seed * 7 + 3) % juce::jmax (1, sg.bpmHi - sg.bpmLo + 1));
-            if (! fit.empty()) { const auto& f = fit[(size_t) ((seed - 1) / (int) book.size()) % fit.size()]; r = f.first; bpm = f.second; }
+            // (a piece written whole turns through the tempos with every seed: four pieces at one tempo were four of a kind)
+            if (! fit.empty()) { const auto& f = fit[(size_t) ((seed - 1) / (int) book.size() + (sg.manner > 0 ? seed - 1 : 0)) % fit.size()]; r = f.first; bpm = f.second; }
             else if (! refs.empty()) r = refs[(size_t) ((seed - 1) / (int) book.size()) % refs.size()];
             if (! has ("bpm")) { o->setProperty ("bpm", bpm); took.add (juce::String (bpm, 0) + " BPM"); }
             const bool fromHeard = juce::String (sg.name).startsWith ("heard ");
-            if (! has ("key") && sg.keyRoot >= 0) { static const char* const kn[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; o->setProperty ("key", juce::String (kn[sg.keyRoot % 12])); took.add ("key note " + juce::String (kn[sg.keyRoot % 12])); }
+            // 2.70.3: a piece written whole has a home key - where its 808 line lies between D1 and E2 and its tune two octaves
+            // over the hand - and goes one key up when the seed comes round again; it does not follow a reference's key
+            if (! has ("key") && sg.manner > 0 && sg.keyRoot >= 0) { static const char* const kn[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+                                                                      const int k = (sg.keyRoot + ((seed - 1) / (int) book.size()) % 2) % 12; o->setProperty ("key", juce::String (kn[k])); took.add ("key note " + juce::String (kn[k])); }
+            else if (! has ("key") && sg.keyRoot >= 0) { static const char* const kn[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; o->setProperty ("key", juce::String (kn[sg.keyRoot % 12])); took.add ("key note " + juce::String (kn[sg.keyRoot % 12])); }
             else if (! has ("key") && r != nullptr) { o->setProperty ("key", juce::String (r->key)); took.add ("key note " + juce::String (r->key)); }
             // the balance is the Ear's own (bass, chords, tune each in its place under the drums). A single reference's
             // balance, read off a finished mix, moved the music as much as ten decibels from one beat to the next.

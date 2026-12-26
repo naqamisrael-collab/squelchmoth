@@ -302,11 +302,18 @@ struct EarPass { std::vector<SqEar::Heard> parts; juce::Array<te::AudioTrack*> t
     stem over the music stem of 29 beats, 10 to 23 dB by style, 13 over all), in the Ear's own measure. */
 inline double songMusicUnder (const juce::String& style)
 {
-    static const struct { const char* style; double under; } t[] = { { "pain rap", 12.0 }, { "bay area", 11.5 }, { "laid back", 15.0 }, { "dallas", 8.5 }, { "neo soul", 8.5 },
+    // 2.70.3 pain rap: 12 left the music 3.5 dB short through the middle against the owner's eight reference beats, heard part
+    // by part the same way. With the answer in its own place under the tune, 9.3 puts the music's share of 300 Hz to 5 kHz
+    // at theirs (-5.2 dB) and the drums 10 to 11 dB over the music, as in theirs (11.1) and in the beat that passed (10.5)
+    static const struct { const char* style; double under; } t[] = { { "pain rap", 9.3 }, { "bay area", 11.5 }, { "laid back", 15.0 }, { "dallas", 8.5 }, { "neo soul", 8.5 },
                                                                      { "g-funk", 9.5 }, { "chill rap", 15.0 }, { "soul sample", 9.5 } };
     for (auto& e : t) if (style.equalsIgnoreCase (e.style)) return e.under;
     return 11.0;
 }
+
+/** 2.70.3 How far under the drums the 808 or the bass of a written beat sits. Pain rap carries its 808 a decibel OVER the
+    drums (the owner's references, heard part by part; the beat written to them that passed his ear was mixed there). */
+inline double songBassUnder (const juce::String& style) { return style.equalsIgnoreCase ("pain rap") ? -1.0 : 2.0; }
 
 /** 2.70 How dark the music of the reference beats is: the share of the music stem above 2 kHz, in dB against the whole of
     it (the sound bench, 72 beats: -12 to -29 by style; ours stood at -6 to -9, bells and bright keys). */
@@ -331,7 +338,7 @@ EarPass earListen (te::TimeRange range, const std::vector<std::pair<te::AudioTra
         SqEar::Heard h;
         if (earRender (range, w.first, b, fs)) h = SqEar::hear (b, fs);
         h.name = w.first->getName(); h.role = w.second;
-        if (auto vp = w.first->getVolumePlugin()) h.faderDb = vp->getVolumeDb();
+        if (w.first->getVolumePlugin() != nullptr) h.faderDb = Session::faderDb (*w.first);
         e.parts.push_back (h); e.tracks.add (w.first);
     }
     auto wholeMix = [&] { juce::AudioBuffer<float> b; double fs = 44100.0; e.haveMix = earRender (range, nullptr, b, fs); if (e.haveMix) { e.mix = SqEar::hear (b, fs); e.mix.name = "Mix"; } };
@@ -343,9 +350,9 @@ EarPass earListen (te::TimeRange range, const std::vector<std::pair<te::AudioTra
         {
             if (f.part < 0 || std::abs (f.moveDb) < 0.5 || leave.contains (e.parts[(size_t) f.part].role)) continue;
             auto* t = e.tracks[f.part]; auto vp = t->getVolumePlugin(); if (vp == nullptr) continue;
-            const double was = vp->getVolumeDb(), want = juce::jlimit (-36.0, 6.0, was + f.moveDb);
+            const double was = Session::faderDb (*t), want = juce::jlimit (-36.0, 6.0, was + f.moveDb);
             if (std::abs (want - was) < 0.5) continue;
-            vp->setVolumeDb ((float) want);
+            Session::setFaderDb (*t, want);
             e.parts[(size_t) f.part].loud += want - was; e.parts[(size_t) f.part].faderDb = want;      // a fader is a straight gain: no need to render the part again
             { const double g = std::pow (10.0, (want - was) / 10.0); for (auto& pw : e.parts[(size_t) f.part].spec.power) pw *= g; e.parts[(size_t) f.part].peakDb += want - was; }
             e.moved.add (t->getName() + " " + juce::String (was, 1) + " -> " + juce::String (want, 1) + " dB");
@@ -370,8 +377,8 @@ EarPass earListen (te::TimeRange range, const std::vector<std::pair<te::AudioTra
                 if (remembered && move > 0.0 && ! isBass (p.role)) { int sounding = 0; for (auto& q : e.parts) if (! q.silent() && q.role != "drums" && ! isBass (q.role) && q.on >= 0.5) ++sounding; if (sounding < 2) move = 0.0; }
                 if (std::abs (move) < 0.5) continue;
                 auto vp = e.tracks[i]->getVolumePlugin(); if (vp == nullptr) continue;
-                const double was = vp->getVolumeDb(), want = juce::jlimit (-40.0, 6.0, was + move);
-                vp->setVolumeDb ((float) want); p.loud += want - was; p.faderDb = want;
+                const double was = Session::faderDb (*e.tracks[i]), want = juce::jlimit (-40.0, 6.0, was + move);
+                Session::setFaderDb (*e.tracks[i], want); p.loud += want - was; p.faderDb = want;
                 { const double g = std::pow (10.0, (want - was) / 10.0); for (auto& pw : p.spec.power) pw *= g; }
                 e.moved.add (e.tracks[i]->getName() + " " + juce::String (was, 1) + " -> " + juce::String (want, 1) + " dB (as in the reference)");
             }
@@ -710,7 +717,8 @@ void registerArchitectTools()
                  const auto book = Songbook::forStyle (str (a, "song_style"));
                  if (! book.empty()) { song = book[(size_t) juce::jlimit (0, (int) book.size() - 1, (int) num (a, "song_pick", 1.0) - 1)]; record = nullptr; }
              }
-             auto plan = song != nullptr ? Songbook::write (*song, rq.bpm, rq.keyRoot >= 0 ? rq.keyRoot : (int) ((rq.seed * 7u) % 12u), rq.seed, rq.bars) : Architect::generate (rq);
+             Songbook::Rows ownRows { rq.kickPhrase, rq.snarePhrase, rq.hatPhrase, rq.openPhrase, rq.percPhrase, rq.rimPhrase };
+             auto plan = song != nullptr ? Songbook::write (*song, rq.bpm, rq.keyRoot >= 0 ? rq.keyRoot : (int) ((rq.seed * 7u) % 12u), rq.seed, rq.bars, ownRows.any() ? &ownRows : nullptr) : Architect::generate (rq);
              if (flag (a, "preview")) return ToolResult::ok ((referenceNote.isNotEmpty() ? referenceNote + "\n" : juce::String()) + (record != nullptr ? "Atlas record: " + record->id + "\n" : juce::String())
                                                              + Architect::describe (plan));
 
@@ -901,7 +909,7 @@ void registerArchitectTools()
                  auto& est = session.edit->state;
                  // 2.70: a written beat is held to its style's levels afterwards too, so listen (apply) sets the same balance again
                  // when an instrument on it is changed for another
-                 if (has (a, "bass_under"))  est.setProperty ("sqmRefBassUnder", num (a, "bass_under", 5.5), nullptr);   else if (song != nullptr) est.setProperty ("sqmRefBassUnder", 2.0, nullptr); else est.removeProperty ("sqmRefBassUnder", nullptr);
+                 if (has (a, "bass_under"))  est.setProperty ("sqmRefBassUnder", num (a, "bass_under", 5.5), nullptr);   else if (song != nullptr) est.setProperty ("sqmRefBassUnder", songBassUnder (plan.style), nullptr); else est.removeProperty ("sqmRefBassUnder", nullptr);
                  if (has (a, "music_under")) est.setProperty ("sqmRefMusicUnder", num (a, "music_under", 9.0), nullptr); else if (song != nullptr) est.setProperty ("sqmRefMusicUnder", songMusicUnder (plan.style), nullptr); else est.removeProperty ("sqmRefMusicUnder", nullptr);
              }
              if (flag (a, "mix", true) && flag (a, "listen", true))
@@ -918,7 +926,14 @@ void registerArchitectTools()
                      const juce::String earStyle = record != nullptr ? juce::String (record->family) : juce::String (plan.style);
                      const bool passed = earStyle.containsIgnoreCase ("trap") || earStyle.containsIgnoreCase ("drill");
                      const bool asReference = has (a, "bass_under") || has (a, "music_under");
-                     auto ear = earListen (range, who, earStyle, (! passed || asReference || song != nullptr) && flag (a, "balance", true), {}, has (a, "bass_under") ? num (a, "bass_under", 5.5) : (song != nullptr ? 2.0 : -1000.0),   /* 2.70: a written beat with an 808 carries it close under the drums, as the records of those styles do */
+                     // 2.70.3: the levels this beat is held to, the same through every later pass (the passes after the first used
+                     // to put the bass of every written beat 2 dB under the drums, whatever its style carries)
+                     const double bassWant = has (a, "bass_under") ? num (a, "bass_under", 5.5) : (song != nullptr ? songBassUnder (plan.style) : 2.0);
+                     const double musicWant = has (a, "music_under") ? num (a, "music_under", 9.0) : songMusicUnder (plan.style);
+                     // a piece written whole is finished the way the one that passed the owner's ear was: its own kit and its own
+                     // top (no shelf on the drums, no tone bands on the master), the answer darkened by 5 dB at most, a limiter
+                     const bool wholePiece = song != nullptr && song->manner > 0;
+                     auto ear = earListen (range, who, earStyle, (! passed || asReference || song != nullptr) && flag (a, "balance", true), {}, has (a, "bass_under") ? num (a, "bass_under", 5.5) : (song != nullptr ? songBassUnder (plan.style) : -1000.0),   /* 2.70: a written beat with an 808 carries it close under the drums, as the records of those styles do */
                                          has (a, "music_under") ? num (a, "music_under", 9.0) : (song != nullptr ? songMusicUnder (plan.style) : -1000.0));   /* 2.70: the music as a whole where the reference beats of the style carry it */
                      if (asReference && has (a, "ref_low_mid") && has (a, "ref_mid") && flag (a, "balance", true))
                      {
@@ -946,7 +961,7 @@ void registerArchitectTools()
                                  if (std::find (stuck.begin(), stuck.end(), i) == stuck.end())
                                      if (auto vp = ear.tracks[i]->getVolumePlugin()) vp->setVolumeDb ((float) juce::jlimit (-40.0, 6.0, (double) vp->getVolumeDb() - missing));
                              const auto movedSoFar = ear.moved;
-                             ear = earListen (range, who, earStyle, false, {}, 2.0);
+                             ear = earListen (range, who, earStyle, false, {}, bassWant);
                              ear.moved = movedSoFar; ear.moved.add ("every other part -" + juce::String (missing, 1) + " dB, so a part at the top of its fader reaches its place");
                          }
                      }
@@ -961,7 +976,7 @@ void registerArchitectTools()
                              auto& pt = ear.parts[(size_t) i]; if (pt.silent() || pt.role == "drums" || pt.role == "bass" || pt.role == "sub" || pt.role == "808") continue;
                              const double over = (pt.spec.regionDb (13, 23) - pt.spec.regionDb (0, 23)) - wantHi;
                              if (over < 2.0) continue;
-                             const double cut = -juce::jmin (14.0, over * 1.25); const auto name = ear.tracks[i]->getName();   // a shelf takes less than its gain off the octave it starts in
+                             const double cut = -juce::jmin (wholePiece ? 5.0 : 14.0, over * 1.25); const auto name = ear.tracks[i]->getName();   // a shelf takes less than its gain off the octave it starts in
                              juce::var v (new juce::DynamicObject()); set (v, "track", name); set (v, "action", "add");
                              if (call ("spectra_eq", v).isError) continue;
                              juce::var bnd (new juce::DynamicObject()); set (bnd, "track", name); set (bnd, "action", "band"); set (bnd, "shape", "high shelf"); set (bnd, "freq", 1500.0); set (bnd, "gain", cut); set (bnd, "q", 0.707);
@@ -970,7 +985,7 @@ void registerArchitectTools()
                          if (! darkened.isEmpty())
                          {
                              const auto movedSoFar = ear.moved;
-                             ear = earListen (range, who, earStyle, true, {}, 2.0, songMusicUnder (plan.style));
+                             ear = earListen (range, who, earStyle, true, {}, bassWant, musicWant);
                              auto all = movedSoFar; all.add ("dark: " + darkened.joinIntoString (", ") + " above 1.5 kHz, as dark as the music of the style's reference beats"); all.addArray (ear.moved); ear.moved = all;
                          }
                      }
@@ -980,7 +995,7 @@ void registerArchitectTools()
                          const double wanted = styleTone != nullptr ? (double) styleTone->top : (earStyle.containsIgnoreCase ("trap") || earStyle.containsIgnoreCase ("dallas") ? -14.5 : -17.0), lack = wanted - ear.mix.region (3);
                          // 2.70 and the other way: short, clicky drums over quiet music came out 2 to 9 dB brighter above 3 kHz
                          // than the reference beats of the style. The top is the hats and the snare, so it comes off the drums.
-                         if (styleTone != nullptr && lack < -2.0)
+                         if (styleTone != nullptr && lack < -2.0 && ! wholePiece)
                              for (auto& tr : plan.tracks) if (tr.role == "drums")
                              {
                                  const double cut = -juce::jmin (9.0, -lack - 1.0);
@@ -989,7 +1004,7 @@ void registerArchitectTools()
                                  juce::var bnd (new juce::DynamicObject()); set (bnd, "track", tr.name); set (bnd, "action", "band"); set (bnd, "shape", "high shelf"); set (bnd, "freq", 5500.0); set (bnd, "gain", cut); set (bnd, "q", 0.707);
                                  if (call ("spectra_eq", bnd).isError) break;
                                  const auto movedSoFar = ear.moved;
-                                 ear = earListen (range, who, earStyle, false, {}, 2.0);
+                                 ear = earListen (range, who, earStyle, false, {}, bassWant);
                                  ear.moved = movedSoFar; ear.moved.add ("top: " + tr.name + " " + juce::String (cut, 1) + " dB above 5.5 kHz, as dark as the style's reference beats");
                                  break;
                              }
@@ -1011,7 +1026,7 @@ void registerArchitectTools()
                              if (! lifted.isEmpty())
                              {
                                  const auto movedSoFar = ear.moved;
-                                 ear = earListen (range, who, earStyle, false, {}, 2.0);
+                                 ear = earListen (range, who, earStyle, false, {}, bassWant);
                                  ear.moved = movedSoFar; ear.moved.add ("air: " + lifted.joinIntoString (", "));
                              }
                          }
@@ -1032,7 +1047,7 @@ void registerArchitectTools()
                                  if (! call ("spectra_eq", v).isError) done.add (juce::String (gain > 0 ? "+" : "") + juce::String (gain, 1) + " dB at " + (freq >= 1000.0 ? juce::String (freq / 1000.0, 1) + " kHz" : juce::String (juce::roundToInt (freq)) + " Hz"));
                              };
                              { juce::var v (new juce::DynamicObject()); set (v, "track", "master"); set (v, "action", "add");
-                               if (! call ("spectra_eq", v).isError)
+                               if (! wholePiece && ! call ("spectra_eq", v).isError)
                                {
                                    band ("bell", 320.0, 0.8, juce::jlimit (-4.0, 3.0, (double) tone->lowMid - ear.mix.region (1)));
                                    band ("bell", 1200.0, 0.7, juce::jlimit (-5.0, 3.0, (double) tone->mid - ear.mix.region (2)));
@@ -1043,13 +1058,13 @@ void registerArchitectTools()
                              { juce::var v (new juce::DynamicObject()); set (v, "track", "master"); set (v, "action", "add");
                                if (! call ("summit_limiter", v).isError)
                                {
-                                   juce::var st (new juce::DynamicObject()); set (st, "track", "master"); set (st, "action", "set"); set (st, "algorithm", "Punch"); set (st, "input", drive); set (st, "ceiling", -1.0); set (st, "true_peak", true);
+                                   juce::var st (new juce::DynamicObject()); set (st, "track", "master"); set (st, "action", "set"); set (st, "algorithm", wholePiece ? "Modern" : "Punch"); set (st, "input", drive); set (st, "ceiling", -1.0); set (st, "true_peak", true);
                                    if (! call ("summit_limiter", st).isError) done.add ("a limiter driven " + juce::String (drive, 1) + " dB to " + juce::String (wantLufs, 1) + " LUFS");
                                } }
                              if (! done.isEmpty())
                              {
                                  const auto movedSoFar = ear.moved;
-                                 ear = earListen (range, who, earStyle, false, {}, 2.0);
+                                 ear = earListen (range, who, earStyle, false, {}, bassWant);
                                  // 2.70.1: the limiter takes the drum peaks off, so the mix lands under its place (on the owner's
                                  // Mac 1.0 and 1.2 LU under). Listen, give it what is missing, listen again - twice at most.
                                  double driven = drive;
@@ -1060,7 +1075,7 @@ void registerArchitectTools()
                                      driven = juce::jmin (28.0, driven + shortBy * 1.2);
                                      juce::var st (new juce::DynamicObject()); set (st, "track", "master"); set (st, "action", "set"); set (st, "input", driven);
                                      if (call ("summit_limiter", st).isError) break;
-                                     ear = earListen (range, who, earStyle, false, {}, 2.0);
+                                     ear = earListen (range, who, earStyle, false, {}, bassWant);
                                  }
                                  if (driven > drive + 0.05) for (auto& d : done) if (d.startsWith ("a limiter driven")) d = "a limiter driven " + juce::String (driven, 1) + " dB to " + juce::String (wantLufs, 1) + " LUFS";
                                  ear.moved = movedSoFar; ear.moved.add ("finished like the " + juce::String (tone->beats) + " reference beats of the style (master: " + done.joinIntoString (", ") + ")");
@@ -1080,7 +1095,7 @@ void registerArchitectTools()
                  if (flag (a, "reverb", ! dryStyle || (referenceNote.isNotEmpty() && ! roomStyle.containsIgnoreCase ("drill"))))
                  {
                      struct Send { const char* role; double db; };
-                     static const Send sends[] = { { "chords", -12.0 }, { "pad", -14.0 }, { "melody", -10.0 }, { "counter", -12.0 } };
+                     static const Send sends[] = { { "chords", -12.0 }, { "pad", -14.0 }, { "melody", -10.0 }, { "counter", -12.0 }, { "answer", -12.0 } };
                      juce::String bus; int sent = 0;
                      for (auto& sd : sends)
                          for (auto& tr : plan.tracks)
@@ -1098,6 +1113,26 @@ void registerArchitectTools()
                          mixed.add ("Room: a plate on a bus (1.5 s), " + juce::String (sent) + " music parts sent to it, drums and 808 dry");
                      }
                  }
+             }
+             // 2.70.3 the lifts: a part that plays alone for a section (the keys and the tune of a ballad's intro and outro) is
+             // carried up there, as an engineer rides it. Written last, as volume automation over the level the balance gave;
+             // a fader move afterwards moves the whole curve (Session::setFaderDb).
+             if (flag (a, "mix", true) && ! plan.lifts.empty())
+             {
+                 juce::StringArray rode;
+                 for (auto& lf : plan.lifts)
+                     for (auto* t : te::getAudioTracks (*session.edit))
+                     {
+                         if (t->getName() != lf.track || t->getVolumePlugin() == nullptr) continue;
+                         const double base = Session::faderDb (*t), top = juce::jmin (6.0, base + lf.db), from = lf.bar + off, to = lf.bar + off + lf.bars;
+                         auto& curve = t->getVolumePlugin()->volParam->getCurve(); auto* um = &session.edit->getUndoManager();
+                         auto point = [&] (double bar, double db) { curve.addPoint (session.barToTime (bar), te::decibelsToVolumeFaderPosition ((float) db), 0.0f, um); };
+                         if (lf.rampIn) { point (from, base); point (from + 1.0, top); } else { if (from > 1.01) point (from - 0.1, base); point (from, top); }
+                         point (to - 0.1, top); point (to, base);
+                         rode.addIfNotAlreadyThere (lf.track);
+                         break;
+                     }
+                 if (! rode.isEmpty()) mixed.add ("Rides: " + rode.joinIntoString (" and ") + " carried up where they play alone (volume automation)");
              }
              if (ui.refresh) ui.refresh();
              juce::String out = (referenceNote.isNotEmpty() ? referenceNote + "\n" : juce::String()) + (record != nullptr ? "Atlas record: " + record->id + " (" + record->family + ", " + record->era + ")"

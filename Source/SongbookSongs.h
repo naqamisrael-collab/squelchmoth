@@ -2,6 +2,10 @@
 // Squelchmoth - the Songbook's written loops (see Songbook.h for the notation). Original writing, every bar.
 // Each style has its own drums, its own bass habit, its own chord vocabulary and its own kind of tune:
 //   pain rap         a sad piano broken into eighths over a West Coast bounce, the 808 following the roots
+//                    2.70.3: four pieces written whole (Songbook.h, manner 1). The first is the beat the owner's ear passed,
+//                    note for note; the other three are written the same way - voicings chosen by hand, a chord struck and
+//                    left to die away, a pickup into the next bar, an eight-bar tune in phrases with rests, a music box
+//                    answering in the gaps, an 808 written on the kicks.
 //   laid back        major ninths on an electric piano, a cool vibraphone, nothing in a hurry
 //   chill rap        a guitar or keys loop with jazz in it, drums with weight, room for a voice
 //   dallas           soul strings and horns over half-time trap drums and a big 808
@@ -42,6 +46,53 @@ namespace Songbook
               "5/2 b3'/2 2'/2 b3'/2 5/2 b3'/2 2'/2 1'/2 | 5/2 b3'/2 2'/2 b3'/2 5/2 b3'/2 1'/4 | 5/2 b3'/2 2'/2 b3'/2 5/2 b7/2 2'/2 b7/2 | 4/2 2'/2 1'/2 2'/2 4/2 b7/2 2'/4",
               "1/16 | b6,/16 | b7,/16 | b7,/8 2/8",
               "Grand Piano", nullptr, "Music Box", "String Section", nullptr, -9.5, 0, 0, 0, false },
+
+            // pieces written whole (these are the book of the style; the three loops above stay for the record). The backbeat is a
+            // snare with a clap laid on it, as in the beat that passed: the clap is where its 2 to 6 kHz came from.
+            { "pain rap", "ballad 1", true, 86, 96, 0.5, "Chrome Trap",
+              "x.........x.....|x.......x.x.....|x.........x.....|x.....x...x...x.", "....x.......x...|....x.......x...|....x.......x...|....x.......x..x", "....x.......x...",
+              "X.x.X.x.X.x.X.x.|X.x.X.x.X.xgX.x.|X.x.X.x.X.x.X.x.|X.x.X.xrX.x.X.r.", "..............x.|................|..............x.|................", nullptr, nullptr, nullptr,
+              "iadd9 | bVImaj7 | iv7 | V7sus4 V7 | i7 | bVImaj7 | iv7 | V7",
+              "X--------.......|X--------.......|X--------.......|X-------x-------|X--------.......|X--------.......|X--------.......|X-------........", 4,
+              "1/10 1/6 | b6,/8 b6,/2 b6,/6 | 4/10 4/6 | 5,/6 5,/4 5,/2 ~5/4", true,
+              "-/4 5,/2 b7,/2 1/4 b7,/2 5,/2 | 1/6 b7,/2 b6,/4 5,/4 | -/4 b6,/2 b7,/2 1/3 b3/3 1/2 | 2/6 1/2 7,/6 5,/2 | -/4 5,/2 b7,/2 1/4 b3/4 | b3/4 2/2 1/2 b7,/4 b6,/2 5,/2 | b6,/6 1/2 4/4 b3/2 1/2 | 2/4 7,/4 5,/8",
+              "-/16 | -/12 b3/2 1/2 | -/16 | -/12 2/2 5/2 | -/16 | -/12 b3/2 b6/2 | -/16 | -/12 2/2 7,/2",
+              "Grand Piano", "Ooh Choir Hum", "Grand Piano", "Music Box Celesta", "Classic 808", -9.5, 0, 0, 0, false, 0, 7,
+              "b3 5 2' | 1 b3 5 | 1 b3 b6 | 1 2 4 ; 7, 2 4 | b3 5 b7 | 1 b3 5 | 1 b3 b6 | 7, 2 4",
+              "-/12 2/2 b3/2 | -/12 b3/2 1/2 | -/10 1/2 b3/2 b6/2 | -/16 | -/12 5/2 b7/2 | -/10 5/2 b3/2 1/2 | -/12 b3/2 b6/2 | -/8 5,/2 7,/2 2/2 4/2", 1 },
+            { "pain rap", "ballad 2", true, 86, 94, 0.5, "Chrome Trap",
+              "x..x..x.........|x..x..x...x.....|x..x..x.........|x..x..x.....x.x.", "....x.......x...|....x.......x...|....x.......x...|....x.......x.x.", "....x.......x...",
+              "X.x.X.x.X.x.X.x.|X.x.X.x.X.x.Xrx.|X.x.X.x.X.x.X.x.|X.x.Xrx.X.x.X.t.", "..........x.....|................|..........x.....|................", nullptr, nullptr, nullptr,
+              "bVImaj7 | bVIIadd9 | i7 | iadd9 | bVImaj7 | bVIIadd9 | v7 | isus2 i",
+              "X--------.......|X--------.......|X--------.......|X--------.......|X--------.......|X--------.......|X--------.......|X-------x-------", 4,
+              "b6,/3 b6,/3 b6,/10 | b7,/3 b7,/3 b7,/4 b7,/6 | 1/3 1/3 1/10 | 1/3 1/3 1/6 b7,/4 | b6,/3 b6,/3 b6,/10 | b7,/3 b7,/3 b7,/4 b7,/6 | 5,/3 5,/3 5,/10 | 1/3 1/3 1/6 ~1'/4", true,
+              "-/2 5/4 b3/2 1/4 b3/4 | 2/6 1/2 b7,/8 | -/2 5/4 b3/2 4/4 b3/4 | 2/4 1/4 -/8 | -/2 5/4 b3/2 1/4 b3/2 5/2 | b7/6 5/2 4/8 | b3/6 2/2 b7,/4 2/4 | 1/10 -/6",
+              "-/16 | -/12 2/2 4/2 | -/16 | -/10 5/2 b3/2 2/2 | -/16 | -/12 b7,/2 2/2 | -/16 | -/10 5/2 b3/2 1/2",
+              "Grand Piano", "Ooh Choir Hum", "Grand Piano", "Music Box Celesta", "Classic 808", -9.5, 0, 0, 0, false, 0, 7,
+              "b3 5 1' | 2 4 1' | b3 5 b7 | b3 5 2' | b3 5 1' | 2 4 1' | 2 4 b7 | 2 5 1' ; b3 5 1'",
+              "-/12 5/2 b3/2 | -/12 4/2 5/2 | -/10 b3/2 5/2 b7/2 | -/16 | -/12 b3/2 1/2 | -/10 2/2 4/2 b7/2 | -/12 b7/2 5/2 | -/16", 1 },
+            { "pain rap", "ballad 3", true, 82, 92, 0.5, "Chrome Trap",
+              "x.........x.....|x.....x...x.....|x.........x.....|x.....x...x..x..", "....x.......x...|....x.......x...|....x.......x...|....x.......x.x.", "....x.......x...",
+              "X.x.X.x.X.x.X.x.|X.x.X.x.X.xrX.x.|X.x.X.x.X.x.X.x.|X.x.X.x.Xrx.X.xr", "......x.........|................|......x.........|................", nullptr, nullptr, nullptr,
+              "isus2 | i | iv7 | bVII | bVImaj7 | bVImaj7 | V7sus4 | V7",
+              "X--------.......|X--------.......|X--------.......|X--------.......|X--------.......|X--------.......|X--------.......|X-------........", 4,
+              "1/10 1/6 | 1/6 1/4 1/6 | 4/10 4/6 | b7,/6 b7,/4 b7,/3 b7,/3 | b6,/10 b6,/6 | b6,/6 b6,/4 b6,/6 | 5,/10 5,/6 | 5,/6 5,/4 5,/3 ~5/3", true,
+              "-/4 5,/2 5,/2 5,/2 b7,/6 | 1/4 b7,/2 5,/2 -/8 | -/4 4,/2 4,/2 4,/2 b6,/6 | b7,/4 b6,/2 4,/2 -/8 | -/4 1/2 1/2 1/2 b3/6 | 4/4 b3/2 1/2 b3/4 1/4 | 2/6 1/2 5,/4 1/4 | 7,/8 5,/8",
+              "-/16 | -/8 b3/2 2/2 1/4 | -/16 | -/8 2/2 1/2 b7,/4 | -/16 | -/16 | -/16 | -/12 2/2 4/2",
+              "Grand Piano", "Ooh Choir Hum", "Grand Piano", "Music Box Celesta", "Classic 808", -9.5, 0, 0, 0, false, 0, 9,
+              "2 5 1' | b3 5 1' | b3 b6 1' | 2 4 b7 | b3 5 1' | 1 b3 5 | 1 2 4 | 7, 2 4",
+              "-/12 1/2 2/2 | -/10 5/2 b3/2 1/2 | -/12 b6/2 4/2 | -/16 | -/12 5/2 b3/2 | -/10 1/2 b3/2 5/2 | -/16 | -/10 7,/2 2/2 4/2", 1 },
+            { "pain rap", "ballad 4", true, 88, 98, 0.5, "Chrome Trap",
+              "x.....x...x.....|x..x......x.....|x.....x...x.....|x..x......x..x..", "....x.......x...|....x.......x...|....x.......x...|....x.......x..x", "....x.......x...",
+              "X.x.X.x.X.x.X.x.|X.x.X.x.Xrx.X.x.|X.x.X.x.X.x.X.x.|X.x.X.x.X.x.t.x.", "..............x.|................|................|................", nullptr, nullptr, nullptr,
+              "i7 | bIIImaj7 | bVImaj7 | V7sus4 V7 | i7 | bIIImaj7 | iv7 | bVII",
+              "X--------.......|X--------.......|X--------.......|X-------x-------|X--------.......|X--------.......|X--------.......|X-----------....", 4,
+              "1/6 1/4 1/6 | b3/3 b3/7 b3/6 | b6,/6 b6,/4 b6,/6 | 5,/3 5,/7 5,/3 ~5/3 | 1/6 1/4 1/6 | b3/3 b3/7 b3/6 | 4/6 4/4 4/6 | b7,/3 b7,/7 b7,/3 b7,/3", true,
+              "b3/6 2/2 1/2 b7,/6 | -/2 b7,/2 1/2 2/2 b3/8 | 5/6 b3/2 1/2 b3/6 | 2/8 7,/4 -/4 | b3/6 2/2 1/2 b7,/6 | -/2 b7,/2 1/2 b3/2 5/8 | b6/6 5/2 b3/4 4/4 | 2/6 b7,/2 -/8",
+              "-/16 | -/16 | -/16 | -/12 4/2 2/2 | -/12 5/2 b3/2 | -/16 | -/16 | -/8 2/2 4/2 b7/4",
+              "Grand Piano", "Ooh Choir Hum", "Grand Piano", "Music Box Celesta", "Classic 808", -9.5, 0, 0, 0, false, 0, 8,
+              "b3 5 b7 | 5 b7 2' | 5 1' b3' | 4 1' 2' ; 4 7 2' | b3 5 b7 | 5 b7 2' | b6 1' b3' | 4 b7 2'",
+              "-/12 5/2 b7/2 | -/10 2'/2 b7/2 5/2 | -/12 1'/2 5/2 | -/16 | -/12 b7/2 5/2 | -/12 5/2 b7/2 | -/10 b6/2 1'/2 b3'/2 | -/12 4/2 2/2", 1 },
 
             // ------------------------------------------------------------------ laid back
             { "laid back", "cruise 1", false, 90, 100, 0.54, "Neon Trap - Tight",

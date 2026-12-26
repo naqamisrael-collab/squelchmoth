@@ -727,6 +727,32 @@ namespace DrumKit
     }
 
     inline juce::Array<juce::File> ensureKit (Session& session, int kit) { return ensureKit (session, kit, 0); }
+
+    /** 2.70.3 Kit sounds that are no longer on disk are written again and the pads pointed at them. A kit's sounds live in
+        a folder named after the kit and its character; a session carried to another computer, or opened after that folder
+        was cleared, found none of them and played silent drums. Returns how many pads were mended. */
+    inline int restoreMissingSounds (Session& session)
+    {
+        if (session.edit == nullptr) return 0;
+        int mended = 0;
+        for (auto* t : te::getAudioTracks (*session.edit))
+            for (auto p : t->pluginList.getPlugins())
+                if (auto* sampler = dynamic_cast<te::SamplerPlugin*> (p))
+                    for (int i = 0; i < sampler->getNumSounds(); ++i)
+                    {
+                        const auto media = sampler->getSoundMedia (i);
+                        if (media.isEmpty() || ! juce::File::isAbsolutePath (media)) continue;
+                        const juce::File f (media); if (f.existsAsFile()) continue;
+                        int character = 0; const auto folder = f.getParentDirectory().getFileName();
+                        const int kit = kitAndCharacterFor (folder, {}, character);
+                        if (kit < 0 || kit >= numKits || ! kitDisplayName (kit, character).equalsIgnoreCase (folder) || ! Edition::isKitAllowed (kit)) continue;
+                        ensureKit (session, kit, character);
+                        const auto now = getKitDir (session, kit, character).getChildFile (f.getFileName());
+                        if (now.existsAsFile()) { sampler->setSoundMedia (i, now.getFullPathName()); ++mended; }
+                    }
+        if (mended > 0) session.log.add ("Squelchmoth", juce::String (mended) + " drum kit sounds were missing from disk and have been made again.");
+        return mended;
+    }
     inline juce::Array<juce::File> ensureKit (Session& session)   { return ensureKit (session, 0, 0); }
 
     /** Pattern 0 repeats for the whole clip (and keeps repeating when the clip is resized). */

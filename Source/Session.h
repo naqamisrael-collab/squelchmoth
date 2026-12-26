@@ -476,7 +476,10 @@ public:
         if (s.isEmpty()) return nullptr;
 
         if (s.containsOnly ("0123456789"))
+        {
+            for (auto t : tracks) if (t->getName() == s) return t;      // 2.70.3: a track NAMED "808" is that track, not track number 808
             return tracks[s.getIntValue() - 1];
+        }
 
         for (auto t : tracks) if (t->getName() == s) return t;
         for (auto t : tracks) if (t->getName().equalsIgnoreCase (s)) return t;
@@ -486,6 +489,36 @@ public:
     }
 
     int indexOf (te::AudioTrack* t) const   { return getTracks().indexOf (t) + 1; }
+
+    /** 2.70.3 The level a track rests at: its fader, or - when its volume is automated - the level its curve holds for the
+        longest time (a ride lifts a part for a section; the rest of the song is where it "is"). */
+    static double faderDb (te::AudioTrack& t)
+    {
+        auto vp = t.getVolumePlugin(); if (vp == nullptr) return 0.0;
+        auto& curve = vp->volParam->getCurve(); const int n = curve.getNumPoints();
+        if (n == 0) return vp->getVolumeDb();
+        // the level held for the longest time; after its last point a curve holds that value to the end of the song
+        const double tail = juce::jmax (0.0, t.edit.getLength().inSeconds() - curve.getPointTime (n - 1).inSeconds());
+        double best = -1.0; float value = curve.getPointValue (n - 1);
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = curve.getPointValue (i); double held = std::abs (curve.getPointValue (n - 1) - v) < 0.002f ? tail : 0.0;
+            for (int k = 0; k + 1 < n; ++k) if (std::abs (curve.getPointValue (k) - v) < 0.002f && std::abs (curve.getPointValue (k + 1) - v) < 0.002f) held += (curve.getPointTime (k + 1) - curve.getPointTime (k)).inSeconds();
+            if (held > best + 1e-6) { best = held; value = v; }
+        }
+        return te::volumeFaderPositionToDB (value);
+    }
+    /** Sets that level. With a ride on the track the whole curve moves, so the ride keeps its shape. */
+    static void setFaderDb (te::AudioTrack& t, double db)
+    {
+        auto vp = t.getVolumePlugin(); if (vp == nullptr) return;
+        auto& curve = vp->volParam->getCurve(); const int n = curve.getNumPoints();
+        if (n == 0) { vp->setVolumeDb ((float) db); return; }
+        const double move = db - faderDb (t);
+        for (int i = 0; i < n; ++i)
+            curve.setPointValue (i, te::decibelsToVolumeFaderPosition ((float) juce::jlimit (-100.0, 6.0, (double) te::volumeFaderPositionToDB (curve.getPointValue (i)) + move)), &t.edit.getUndoManager());
+        vp->setVolumeDb ((float) db);
+    }
 
     juce::String lastError;   // why the last addTrack / createPluginByName refused (Demo limits, locked types)
 
