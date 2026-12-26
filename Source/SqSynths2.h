@@ -52,12 +52,12 @@ namespace SqSynth
         const float x = ph - std::floor (ph);
         switch (w)
         {
-            case 0: return std::sin (x * twoPi);
-            case 1: { const float s = std::sin (x * twoPi); return s * (1.1f - 0.1f * s * s) * 0.92f; }                  // soft: a touch of 3rd harmonic
-            case 2: { const float s = std::sin (x * twoPi); return std::tanh (s * 2.2f) * 1.03f; }                     // sharp: saturated sine (odd harmonics)
-            case 3: { const float s = std::sin (x * twoPi); return std::tanh (s * 9.0f); }                            // square-ish
-            case 4: return x < 0.5f ? std::sin (x * twoPi) : 0.0f;                                                      // half sine
-            default: { const float s = std::sin (x * twoPi); return s * s * s; }                                        // cubed
+            case 0: return sinTurn (x);
+            case 1: { const float s = sinTurn (x); return s * (1.1f - 0.1f * s * s) * 0.92f; }                           // soft: a touch of 3rd harmonic
+            case 2: { const float s = sinTurn (x); return std::tanh (s * 2.2f) * 1.03f; }                              // sharp: saturated sine (odd harmonics)
+            case 3: { const float s = sinTurn (x); return std::tanh (s * 9.0f); }                                     // square-ish
+            case 4: return x < 0.5f ? sinTurn (x) : 0.0f;                                                               // half sine
+            default: { const float s = sinTurn (x); return s * s * s; }                                                 // cubed
         }
     }
 
@@ -123,7 +123,7 @@ namespace SqSynth
                     for (int k = 0; k < alg.numMods[i]; ++k) modIn += out[alg.mods[i][k]];
                     const float e = opEnv[i].next(); anyEnv = anyEnv || opEnv[i].isActive();
                     const float ph = (float) phase[i] + modIn * idx + fb[i] * fbk[i] * 0.5f;
-                    const float v = opWave (o.wave, ph) * e * lvl[i];
+                    const float v = lvl[i] == 0.0f ? 0.0f : opWave (o.wave, ph) * e * lvl[i];      // 2.70.2: an operator turned right down is not worked out (most sounds use two to four of the six)
                     fb[i] = 0.5f * (v + lastOut[i]); lastOut[i] = v;   // averaged feedback (stable, no chirp)
                     out[i] = v;
                     phase[i] += inc[i]; if (phase[i] >= 1.0) phase[i] -= 1.0;

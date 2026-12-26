@@ -996,6 +996,8 @@ inline int runSelfTest()
         std::cout << "  machine speed: reference workload " << juce::String (ms, 1) << " ms (reference machine " << juce::String (PresetAudit::referenceMachineMs, 0)
                   << " ms) - CPU limits x" << juce::String (PresetAudit::cpuBudgetScale(), 2) << std::endl;
     }
+    // 2.70.2: how big this computer is must not change what the tests measure (lighter instruments are the default on two cores)
+    Prefs::set ("pe_lightInstruments", false); SqSynth::lightWhilePlaying() = false;
     call ("new_session", R"({"name":"Selftest"})");
     call ("get_session", "{}");
     call ("set_tempo", R"({"bpm":92,"numerator":4,"denominator":4})");
@@ -4270,6 +4272,15 @@ inline int runSelfTest()
                "Automatic audio threads: one on a computer with two real cores or fewer, one per real core above that, never more than the computer has");
         check ((bool) peAuto["host_engine"]["host_processors_automatic"] && (int) peAuto["host_engine"]["host_processors"] == Prefs::automaticProcessors() && (int) peAuto["host_engine"]["cpu_real_cores"] >= 1,
                "Playback Engine: host processors 0 means automatic, and the answer says how many that is on this computer");
+        {
+            // 2.70.2: lighter instruments while playing
+            auto on = juce::JSON::parse (call ("playback_engine", R"({"light_instruments":true})"));
+            const bool reached = SqSynth::lightWhilePlaying().load();
+            auto off = juce::JSON::parse (call ("playback_engine", R"({"light_instruments":false})"));
+            check ((bool) on["host_engine"]["light_instruments"] && reached && ! (bool) off["host_engine"]["light_instruments"] && ! SqSynth::lightWhilePlaying().load(),
+                   "Playback Engine: lighter instruments while playing reaches the instruments and can be switched off again");
+            check (Prefs::lightInstrumentsDefault() == (Prefs::numPhysicalCpus() <= 2), "Lighter instruments are the default on computers with two real cores or fewer, and only there");
+        }
         check (call ("system_usage", "{}").contains ("heaviest_plugins"), "System Usage reports the heaviest plug-ins");
 
         // crash protection: a crash report naming a plug-in switches that plug-in off; a crash while opening a session with no
@@ -10640,6 +10651,8 @@ inline int runSelfTest()
     auto badMethod = rpc ("foo/bar", juce::var());
     check (badMethod["error"]["code"].toString() == "-32601", "unknown method -> -32601");
 
+    if (auto* pf = Prefs::file()) pf->removeValue ("pe_lightInstruments");      // back to this computer's own default
+    SqSynth::lightWhilePlaying() = Prefs::lightInstruments();
     std::cout << "\n== " << passes << " passed, " << failures << " failed ==\n";
 
     scannerOwner.reset();   // the scanner saves the plug-in list and must go before the engine

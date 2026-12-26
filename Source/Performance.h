@@ -77,6 +77,7 @@ namespace Perf
         dm.setCpuLimitBeforeMuting (Prefs::cpuUsageLimitPercent() / 100.0);
         dm.updateNumCPUs();
         ::dynamicPluginProcessingEnabled() = Prefs::dynamicPluginProcessing();
+        SqSynth::lightWhilePlaying() = Prefs::lightInstruments();
         te::EditPlaybackContext::setThreadPoolStrategy ((int) (Prefs::lowBufferOptimisation() ? tracktion::graph::ThreadPoolStrategy::lightweightSemHybrid
                                                                                                : tracktion::graph::ThreadPoolStrategy::semaphore));
         auto rate = currentSampleRate (e) > 0 ? currentSampleRate (e) : 48000.0;
@@ -238,8 +239,8 @@ namespace Perf
             lastEvent = juce::Time::getCurrentTime().toString (false, true) + (newXruns ? "  interface dropout" : stalled ? "  audio could not keep up (blocks skipped)" : "  CPU peak " + juce::String (juce::roundToInt (juce::jmin (1.0f, peakLoad) * 100)) + "%");
 
             if (tc.isRecording()) { overloadPendingWhileRecording = true; status ("CPU overload while recording - the take continues"); return; }
-            if (Prefs::ignoreErrors()) { status ("CPU overload ignored (Ignore Errors is on)"); return; }
-
+            // 2.70.2: protection comes first. "Ignore Errors" used to be asked first, so with both switched on the buffer was
+            // never raised and the dropouts simply went on (1,480 of them on a two-core computer, the buffer still at 512).
             if (Prefs::overloadProtection())
             {
                 if (recentEvents.size() >= 2 && now - lastRaise > 5000)
@@ -263,6 +264,8 @@ namespace Perf
                 }
                 return;
             }
+
+            if (Prefs::ignoreErrors()) { status ("CPU overload ignored (Ignore Errors is on)"); return; }
 
             // Pro Tools behaviour: stop and explain (once - the transport takes a moment to stop)
             stoppingForOverload = true;
@@ -334,6 +337,8 @@ namespace Perf
                          "When dropouts repeat during playback, Squelchmoth raises the H/W Buffer Size one step instead of stopping. Never changes anything while you record.", false);
             setupToggle (elastic, "Elastic Audio background processing", "pe_elasticBackground", Prefs::elasticBackground(),
                          "Time-stretching is prepared ahead on a background thread, which lowers the load on the audio thread when many Elastic Audio clips play.", true);
+            setupToggle (lightInstr, "Lighter instruments while playing (bounces stay full quality)", "pe_lightInstruments", Prefs::lightInstruments(),
+                         "Squelchmoth's own instruments set to HD run their voices at the session's rate while the session plays - about half the work - and at HD again for every bounce and export, so what you write to disk does not change. On by default on computers with two real cores or fewer.", false);
 
             addAndMakeVisible (usageBtn);
             usageBtn.onClick = [this] { if (onShowUsage) onShowUsage(); };
@@ -343,7 +348,7 @@ namespace Perf
             defaultsBtn.setTooltip ("Restore the recommended Host Engine settings");
             defaultsBtn.onClick = [this]
             {
-                for (auto k : { "pe_hostProcessors", "pe_cpuLimit", "pe_ignoreErrors", "pe_dynamicPlugins", "pe_lowBufferOpt", "pe_overloadProtection", "pe_elasticBackground", "pe_diskCacheSeconds" })
+                for (auto k : { "pe_hostProcessors", "pe_cpuLimit", "pe_ignoreErrors", "pe_dynamicPlugins", "pe_lowBufferOpt", "pe_overloadProtection", "pe_elasticBackground", "pe_diskCacheSeconds", "pe_lightInstruments" })
                     if (Prefs::file() != nullptr) Prefs::file()->removeValue (k);
                 Prefs::set ("pe_defaultsRestored", juce::Time::currentTimeMillis());
                 hostProc.setSelectedId (Prefs::hostProcessorsAutomatic() ? 1000 : Prefs::hostProcessors(), juce::dontSendNotification);
@@ -354,6 +359,7 @@ namespace Perf
                 lowBuffer.setToggleState (Prefs::lowBufferOptimisation(), juce::dontSendNotification);
                 protection.setToggleState (Prefs::overloadProtection(), juce::dontSendNotification);
                 elastic.setToggleState (Prefs::elasticBackground(), juce::dontSendNotification);
+                lightInstr.setToggleState (Prefs::lightInstruments(), juce::dontSendNotification);
                 applyNow (true);
             };
 
@@ -383,7 +389,7 @@ namespace Perf
             auto pair = [&] (juce::Label& l, juce::ComboBox& c) { auto row = r.removeFromTop (26); l.setBounds (row.removeFromLeft (150)); c.setBounds (row); r.removeFromTop (6); };
             pair (hostProcL, hostProc);
             pair (cpuLimitL, cpuLimit);
-            for (auto* t : { &ignoreErrors, &dynamic, &lowBuffer, &protection, &elastic }) line (*t, 26);
+            for (auto* t : { &ignoreErrors, &dynamic, &lowBuffer, &protection, &elastic, &lightInstr }) line (*t, 26);
             r.removeFromTop (6);
             line (diskTitle, 22);
             pair (cacheL, cache);
@@ -404,7 +410,7 @@ namespace Perf
         juce::Label hostTitle { {}, "HOST ENGINE" }, diskTitle { {}, "DISK PLAYBACK" },
                     hostProcL { {}, "Host Processors" }, cpuLimitL { {}, "CPU Usage Limit" }, cacheL { {}, "Cache Size" }, bufferL, liveL;
         juce::ComboBox hostProc, cpuLimit, cache;
-        juce::ToggleButton ignoreErrors, dynamic, lowBuffer, protection, elastic;
+        juce::ToggleButton ignoreErrors, dynamic, lowBuffer, protection, elastic, lightInstr;
         juce::TextButton usageBtn { "System Usage..." }, resetBtn { "Reset counters" }, defaultsBtn { "Defaults" };
 
         void setupToggle (juce::ToggleButton& b, const juce::String& text, const char* key, bool state, const juce::String& tip, bool rebuild)

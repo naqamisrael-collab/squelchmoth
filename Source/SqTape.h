@@ -165,7 +165,7 @@ namespace SqTape
         static int delayFor (double fs) { return 127 * std::max (1, (int) std::lround (fs / 48000.0)); }
         template <typename Fn> void design (double fs, Fn&& level)
         {
-            delay = delayFor (fs); taps = 2 * delay + 1; h.assign ((size_t) taps, 0.0); if ((int) hist.size() != taps) { hist.assign ((size_t) taps, 0.0); pos = 0; }
+            delay = delayFor (fs); taps = 2 * delay + 1; h.assign ((size_t) taps, 0.0); if ((int) hist.size() != 2 * taps) { hist.assign ((size_t) (2 * taps), 0.0); pos = 0; }
             const int grid = 4 * taps; mag.resize ((size_t) grid + 1); for (int k = 0; k <= grid; ++k) mag[(size_t) k] = level (0.5 * fs * k / grid);
             auto bessel = [] (double v) { double s = 1.0, term = 1.0; for (int k = 1; k < 60; ++k) { term *= (v / (2.0 * k)) * (v / (2.0 * k)); s += term; if (term < 1.0e-18 * s) break; } return s; };
             for (int n = 0; n < taps; ++n)
@@ -174,18 +174,26 @@ namespace SqTape
                 for (int k = 0; k <= grid; ++k) acc += (k == 0 || k == grid ? 0.5 : 1.0) * mag[(size_t) k] * std::cos (pi * k * m / grid);
                 const double r = m / (double) delay; h[(size_t) n] = acc / grid * bessel (5.0 * std::sqrt (std::max (0.0, 1.0 - r * r))) / bessel (5.0);
             }
+            hRev.assign ((size_t) taps, 0.0); for (int n = 0; n < taps; ++n) hRev[(size_t) n] = h[(size_t) (taps - 1 - n)];      // last tap first: process() reads history oldest first
         }
         void reset() { std::fill (hist.begin(), hist.end(), 0.0); pos = 0; }
         double process (double x)
         {
             if (taps == 0) return x;
-            hist[(size_t) pos] = x; double acc = 0.0; int idx = pos;
-            for (int n = 0; n < taps; ++n) { acc += h[(size_t) n] * hist[(size_t) idx]; if (--idx < 0) idx = taps - 1; }
-            if (++pos >= taps) pos = 0; return acc;
+            // 2.70.2: every sample is written twice, a filter's length apart, so the last `taps` samples lie in one piece,
+            // and four sums run side by side. It used to be one sum, each of its 255 additions waiting for the one before
+            // and a wrap test on every tap - on both channels, every sample. The products are the same; only the order
+            // they are added in differs (the sixteenth decimal place).
+            hist[(size_t) pos] = hist[(size_t) (pos + taps)] = x;
+            const double* q = hist.data() + pos + 1; const double* k = hRev.data();      // q[0] is the oldest of the last `taps` samples
+            double a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0; int n = 0;
+            for (; n + 4 <= taps; n += 4) { a0 += k[n] * q[n]; a1 += k[n + 1] * q[n + 1]; a2 += k[n + 2] * q[n + 2]; a3 += k[n + 3] * q[n + 3]; }
+            for (; n < taps; ++n) a0 += k[n] * q[n];
+            if (++pos >= taps) pos = 0; return (a0 + a1) + (a2 + a3);
         }
         double level (double hz, double fs) const { std::complex<double> a = 0; for (int n = 0; n < taps; ++n) a += h[(size_t) n] * std::polar (1.0, -2.0 * pi * hz * n / fs); return std::abs (a); }
     private:
-        std::vector<double> h, hist, mag; int pos = 0, taps = 0, delay = 0;
+        std::vector<double> h, hRev, hist, mag; int pos = 0, taps = 0, delay = 0;
     };
 
     //============================================================================== wow and flutter
@@ -200,19 +208,29 @@ namespace SqTape
             auto rnd = [&seed] () { seed = (int) ((unsigned) seed * 1664525u + 1013904223u); return (double) ((unsigned) seed >> 8) / 16777216.0; };
             const double hz[5] = { 0.55, 1.3, 7.3, 13.1, 29.0 }, share[5] = { 0.8, 0.2, 0.6, 0.3, 0.1 };
             for (int i = 0; i < 5; ++i) { w[i] = 2.0 * pi * hz[i] * (0.9 + 0.2 * rnd()); ph[i] = 2.0 * pi * rnd(); part[i] = share[i]; }
+            for (int i = 0; i < 5; ++i) { stepC[i] = std::cos (w[i] / rate); stepS[i] = std::sin (w[i] / rate); perW[i] = 1.0 / w[i]; }
         }
         void set (double wowPeak, double flutterPeak) { wow = wowPeak; flutter = flutterPeak; }
         /** Seconds the sound is late by (around zero) for the next sample, and the speed error at that moment. */
         double next (double* speedError = nullptr)
         {
-            double late = 0.0, sp = 0.0; const double time = (double) t / rate; ++t;
-            for (int i = 0; i < 5; ++i) { const double a = (i < 2 ? wow : flutter) * part[i]; sp += a * std::sin (w[i] * time + ph[i]); late += a / w[i] * std::cos (w[i] * time + ph[i]); }
+            // 2.70.2: the five wanderings are turned a step at a time. They used to be worked out afresh with a sine and a
+            // cosine each, for every sample at the oversampled rate - forty such calls for each sample of sound, the larger
+            // part of what the whole machine cost. Every 1024 steps they are set exactly again, so nothing drifts.
+            if ((t & 1023) == 0) { const double time = (double) t / rate; for (int i = 0; i < 5; ++i) { const double a = w[i] * time + ph[i]; sn[i] = std::sin (a); cs[i] = std::cos (a); } }
+            double late = 0.0, sp = 0.0; ++t;
+            for (int i = 0; i < 5; ++i)
+            {
+                const double a = (i < 2 ? wow : flutter) * part[i]; sp += a * sn[i]; late += a * perW[i] * cs[i];
+                const double s2 = sn[i] * stepC[i] + cs[i] * stepS[i], c2 = cs[i] * stepC[i] - sn[i] * stepS[i]; sn[i] = s2; cs[i] = c2;
+            }
             if (speedError != nullptr) *speedError = sp; return late;
         }
         /** The furthest the sound can be early or late, in seconds, at these amounts. */
         double reach() const { double r = 0; for (int i = 0; i < 5; ++i) r += (i < 2 ? wow : flutter) * part[i] / w[i]; return r; }
     private:
         double rate = 48000.0, w[5] = {}, ph[5] = {}, part[5] = {}, wow = 0, flutter = 0; long long t = 0;
+        double sn[5] = {}, cs[5] = {}, stepC[5] = { 1, 1, 1, 1, 1 }, stepS[5] = {}, perW[5] = {};
     };
 
     /** A delay that can be read between samples (cubic through four points). */

@@ -85,11 +85,13 @@ namespace SqSynth
             const float panPos = juce::jlimit (-1.0f, 1.0f, s.pan + unisonPan * s.unisonSpread + mPan);
             const float gl = std::cos ((panPos + 1.0f) * 0.25f * juce::MathConstants<float>::pi), gr = std::sin ((panPos + 1.0f) * 0.25f * juce::MathConstants<float>::pi);
             const float fm = s.osc[1].fm + mFm;
+            // 2.70.2: oscillator 2 is only worked out when something hears it - its own level, the FM it sends or the ring
+            const bool needOsc2 = s.osc[1].level != 0.0f || fm > 0.0001f || s.ring != 0.0f;
 
             for (int i = 0; i < n; ++i)
             {
                 // oscillators: osc 2 can hard-sync to osc 1; osc 1 can be FM'd by osc 2
-                float o2 = osc[1].value (s.osc[1].wave, s.osc[1].pw);
+                float o2 = needOsc2 ? osc[1].value (s.osc[1].wave, s.osc[1].pw) : 0.0f;
                 if (fm > 0.0001f) osc[0].phase += (double) (o2 * fm * 0.05f);
                 if (osc[0].phase < 0) osc[0].phase += 1.0; if (osc[0].phase >= 1.0) osc[0].phase -= 1.0;
                 float o1 = osc[0].value (s.osc[0].wave, pw);

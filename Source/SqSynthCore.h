@@ -20,6 +20,17 @@ namespace SqSynth
 {
     constexpr float twoPi = juce::MathConstants<float>::twoPi;
 
+    /** 2.70.2: sin (2 pi x) for x in [0, 1] - the turn folded onto its first quarter, then the series to the eleventh power.
+        Within 1e-7 of std::sin (the last place a float holds) at about a third of its cost; the oscillators and the FM
+        operators call it once for every sample of every voice. */
+    inline float sinTurn (float x)
+    {
+        const float t = x - 0.5f, a = std::abs (t), q = a > 0.25f ? 0.5f - a : a;      // sin (2 pi x) = -sign (t) sin (2 pi q), q in [0, 1/4]
+        const float z = q * twoPi, z2 = z * z;
+        const float p = z * (1.0f + z2 * (-1.6666667e-1f + z2 * (8.3333333e-3f + z2 * (-1.9841270e-4f + z2 * (2.7557319e-6f + z2 * -2.5052108e-8f)))));
+        return t < 0.0f ? p : -p;
+    }
+
     //==========================================================================
     // Oscillators
     enum class Wave { sine = 0, triangle, saw, square, pulse, noise, table, numWaves };
@@ -138,7 +149,7 @@ namespace SqSynth
             const double t = phase, dt = juce::jmax (1.0e-6, inc);
             switch (w)
             {
-                case Wave::sine:     return std::sin ((float) t * twoPi);
+                case Wave::sine:     return sinTurn ((float) t);
                 case Wave::saw:      return (float) (2.0 * t - 1.0) - polyBlep (t, dt);
                 case Wave::square:
                 case Wave::pulse:
@@ -313,6 +324,11 @@ namespace SqSynth
     inline juce::StringArray glideModeNames()  { return { "OFF", "ALWAYS", "LEGATO" }; }
     inline juce::StringArray qualityNames()    { return { "ECO", "HD" }; }
 
+    /** 2.70.2: Playback Engine > "Lighter instruments while playing". When set, an instrument left at HD runs its voices at
+        the session's own rate while the session PLAYS (half the work), and at HD again for every bounce, export and
+        measurement - so what is written to disk is unchanged. On by default on computers with two real cores or fewer. */
+    inline std::atomic<bool>& lightWhilePlaying()   { static std::atomic<bool> on { false }; return on; }
+
     /** The type-erased face of every 1.8 synth: what the skin, the MCP tools and the self-tests talk to
         without knowing the voice type. */
     struct SynthCommon
@@ -474,6 +490,7 @@ namespace SqSynth
 
         void initialise (const te::PluginInitialisationInfo& info) override
         {
+            (void) WaveTableBank::get();        // 2.70.2: built here, once - it used to be built by the first wavetable note, ON the audio thread (several blocks' worth of waiting)
             sr = info.sampleRate;
             mono.setSize (2, chunk * 2); os2.setSize (2, chunk * 2); hdActive = false; decimL.reset(); decimR.reset();
             // 2.45: every voice starts as the voice the instrument was built with. Resetting field by field (2.44) covered
@@ -627,7 +644,7 @@ namespace SqSynth
             // tempo for synced LFOs / delays; beat position for the sequencer instruments (Toxin FM, Larva Bass)
             bpm = edit.tempoSequence.getBpmAt (fc.editTime.getStart());
             blockStartBeat = edit.tempoSequence.toBeats (fc.editTime.getStart()).inBeats();
-            if (const bool hd = quality.get() == 1; hd != hdActive)
+            if (const bool hd = quality.get() == 1 && (fc.isRendering || ! lightWhilePlaying().load (std::memory_order_relaxed)); hd != hdActive)
             {
                 hdActive = hd;
                 for (auto& v : voices) { v.prepare (hd ? sr * 2.0 : sr); v.active = false; }
