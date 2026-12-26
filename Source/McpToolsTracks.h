@@ -355,8 +355,8 @@ void registerTrackTools2()
 
 void registerEngineTools()
 {
-    add ("playback_engine", "Setup > Playback Engine: show or change the audio interface - device_type (CoreAudio, ASIO, ALSA...), device (name), sample_rate, buffer_size (H/W Buffer Size), input_channels / output_channels (how many interface channels Squelchmoth opens) - and the Host Engine: host_processors (CPU threads for audio; 0 = automatic: one per real core, a single one on computers with two real cores or fewer), cpu_usage_limit (40-99 %), ignore_errors, dynamic_plugin_processing, low_buffer_optimization, overload_protection (raise the buffer automatically on repeated dropouts), elastic_background, disk_cache_seconds (6/15/30/60).",
-         R"json({"type":"object","properties":{"device_type":{"type":"string"},"device":{"type":"string"},"sample_rate":{"type":"number"},"buffer_size":{"type":"integer"},"input_channels":{"type":"integer","minimum":0,"maximum":256},"output_channels":{"type":"integer","minimum":0,"maximum":256},"host_processors":{"type":"integer","minimum":0,"maximum":128},"cpu_usage_limit":{"type":"integer","minimum":40,"maximum":99},"ignore_errors":{"type":"boolean"},"dynamic_plugin_processing":{"type":"boolean"},"low_buffer_optimization":{"type":"boolean"},"overload_protection":{"type":"boolean"},"elastic_background":{"type":"boolean"},"disk_cache_seconds":{"type":"integer","minimum":1,"maximum":60}}})json",
+    add ("playback_engine", "Setup > Playback Engine: show or change the audio interface - device_type (CoreAudio, ASIO, ALSA...), device (name), sample_rate, buffer_size (H/W Buffer Size), input_channels / output_channels (how many interface channels Squelchmoth opens) - and the Host Engine: host_processors (CPU threads for audio; 0 = automatic: one per real core, a single one on computers with two real cores or fewer), cpu_usage_limit (40-99 %), ignore_errors, dynamic_plugin_processing, low_buffer_optimization, overload_protection (raise the buffer automatically on repeated dropouts), elastic_background, disk_cache_seconds (6/15/30/60), light_instruments (the built-in instruments run their voices at the session rate while the session plays - about half the work - and at full quality for every bounce; on by default on computers with two real cores or fewer).",
+         R"json({"type":"object","properties":{"device_type":{"type":"string"},"device":{"type":"string"},"sample_rate":{"type":"number"},"buffer_size":{"type":"integer"},"input_channels":{"type":"integer","minimum":0,"maximum":256},"output_channels":{"type":"integer","minimum":0,"maximum":256},"host_processors":{"type":"integer","minimum":0,"maximum":128},"cpu_usage_limit":{"type":"integer","minimum":40,"maximum":99},"ignore_errors":{"type":"boolean"},"dynamic_plugin_processing":{"type":"boolean"},"low_buffer_optimization":{"type":"boolean"},"overload_protection":{"type":"boolean"},"elastic_background":{"type":"boolean"},"light_instruments":{"type":"boolean"},"disk_cache_seconds":{"type":"integer","minimum":1,"maximum":60}}})json",
          [this] (const juce::var& a)
          {
              bool hostChanged = false, rebuild = false;
@@ -367,6 +367,7 @@ void registerEngineTools()
              if (has (a, "low_buffer_optimization"))   { Prefs::set ("pe_lowBufferOpt", flag (a, "low_buffer_optimization")); hostChanged = rebuild = true; }
              if (has (a, "overload_protection"))       { Prefs::set ("pe_overloadProtection", flag (a, "overload_protection")); hostChanged = true; }
              if (has (a, "elastic_background"))        { Prefs::set ("pe_elasticBackground", flag (a, "elastic_background")); hostChanged = rebuild = true; }
+             if (has (a, "light_instruments"))         { Prefs::set ("pe_lightInstruments", flag (a, "light_instruments")); hostChanged = true; }
              if (has (a, "disk_cache_seconds"))        { Prefs::set ("pe_diskCacheSeconds", juce::jlimit (1, 60, (int) num (a, "disk_cache_seconds"))); hostChanged = true; }
              if (hostChanged) Perf::apply (session.getEngine(), session.edit.get(), rebuild);
              auto& adm = session.getEngine().getDeviceManager().deviceManager;
@@ -412,6 +413,7 @@ void registerEngineTools()
              set (host, "low_buffer_optimization", Prefs::lowBufferOptimisation());
              set (host, "overload_protection", Prefs::overloadProtection());
              set (host, "elastic_background", Prefs::elasticBackground());
+             set (host, "light_instruments", Prefs::lightInstruments());
              set (host, "disk_cache_seconds", Prefs::diskCacheSeconds());
              set (o, "host_engine", host);
              return ToolResult::ok (o);
@@ -472,7 +474,7 @@ void registerEngineTools()
              set (o, "plugins_switched_off", off);
              set (o, "crash_report", CrashGuard::reportFile().existsAsFile() ? CrashGuard::reportFile().getFullPathName() : juce::String());
              // 2.70.1: the report itself, so the assistant can read where the app stopped without the user sending a file
-             if (CrashGuard::reportFile().existsAsFile()) set (o, "crash_report_text", CrashGuard::reportFile().loadFileAsString().substring (0, 6000));
+             if (CrashGuard::reportFile().existsAsFile()) set (o, "crash_report_text", CrashGuard::reportFile().loadFileAsString().substring (0, 14000));
              // 1.91: the Safety Net
              const auto loss = Guard::net().lastLoss();
              set (o, "work_went_missing", loss.happened);

@@ -124,6 +124,7 @@ public:
 
     ToolResult call (const juce::String& name, const juce::var& args)
     {
+        CrashGuard::note ("tool: " + name + " " + juce::JSON::toString (args, true).substring (0, 110));      // 2.70.2: the trail a crash report carries
         for (auto& t : tools)
             if (t.name == name)
             {

@@ -70,9 +70,12 @@ namespace CrashGuard
         return identifier.startsWith (format + "-" + name);
     }
 
+    inline void noteThirdParty (const juce::String& identifier);      // below, with the crash trail
+
     /** Called by the engine before it loads a third-party plug-in (EngineBehaviour::isPluginDisabled). */
     inline bool isPluginDisabled (const juce::String& identifier)
     {
+        noteThirdParty (identifier);
         if (state().safeMode) return true;
         const juce::ScopedLock sl (listLock());
         for (auto& d : disabledCache()) if (matchesIdentifier (d, identifier)) return true;
@@ -80,9 +83,39 @@ namespace CrashGuard
     }
 
     //==========================================================================
+    // 2.70.2: what led up to a crash. A report used to say only which session was last OPENED; a fault in memory shows
+    // itself long after it was made, so the report now carries the last things asked of the program (each with its time)
+    // and every third-party plug-in loaded since the program started.
+    struct Trail { static constexpr int lines = 48, width = 176; char line[lines][width] {}; std::atomic<int> next { 0 }; };
+    inline Trail& trail()                       { static Trail t; return t; }
+    inline void note (const juce::String& what)
+    {
+        auto& t = trail();
+        const int i = (int) ((unsigned int) t.next.fetch_add (1, std::memory_order_relaxed) % (unsigned int) Trail::lines);
+        (juce::Time::getCurrentTime().toString (false, true, true, true) + "  " + what.replaceCharacters ("\r\n", "  ")).copyToUTF8 (t.line[i], (size_t) Trail::width - 4);
+    }
+    inline juce::String trailText()
+    {
+        auto& t = trail(); juce::String out;
+        const unsigned int from = (unsigned int) t.next.load (std::memory_order_relaxed);
+        for (int k = 0; k < Trail::lines; ++k)
+        {
+            const char* l = t.line[(from + (unsigned int) k) % (unsigned int) Trail::lines];
+            if (l[0] != 0) out << "  " << juce::String::fromUTF8 (l) << "\n";
+        }
+        return out;
+    }
+    inline juce::StringArray& thirdPartySeen()  { static juce::StringArray a; return a; }
+    inline void noteThirdParty (const juce::String& identifier)
+    {
+        const juce::ScopedLock sl (listLock());
+        if (thirdPartySeen().size() < 64) thirdPartySeen().addIfNotAlreadyThere (identifier.substring (0, 120));
+    }
+
     inline void setPhase (const juce::String& phase)
     {
         if (folder() != juce::File()) markerFile().replaceWithText (phase);
+        note ("session: " + phase);
     }
 
     inline void crashHandler (void*)
@@ -94,7 +127,12 @@ namespace CrashGuard
           << "Was doing: " << markerFile().loadFileAsString() << "\n";
         auto plugins = te::CrashStackTracer::getCrashedPlugins();
         if (! plugins.isEmpty()) r << "Plug-ins running when it crashed: " << plugins.joinIntoString (" | ") << "\n";
+        r << "Thread: " << (juce::MessageManager::existsAndIsCurrentThread() ? juce::String ("the window's (message) thread") : juce::Thread::getCurrentThread() != nullptr ? juce::Thread::getCurrentThread()->getThreadName() : juce::String ("a thread the system or the engine made (the audio device's, or an audio worker)")) << "\n";
         r << "\nBacktrace:\n" << juce::SystemStats::getStackBacktrace();
+        reportFile().replaceWithText (r);        // the essentials are on disk before anything below is tried
+        if (thirdPartySeen().isEmpty()) r << "\nThird-party plug-ins loaded since the program started: none\n";
+        else r << "\nThird-party plug-ins loaded since the program started:\n  " << thirdPartySeen().joinIntoString ("\n  ") << "\n";
+        r << "\nThe last things asked of the program (oldest first):\n" << trailText();
         reportFile().replaceWithText (r);
     }
 

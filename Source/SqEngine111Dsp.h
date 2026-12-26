@@ -296,12 +296,27 @@ namespace Eng
                 bufB[ch].assign ((size_t) (maxBlock << maxStages), 0.0f);
             }
             rate = baseRate;
-            for (int ph = 0; ph < 2; ++ph)
-                for (int f = 0; f <= maxStages; ++f)
+            // 2.70.2: the delays are measured once for each sample rate and kept. They used to be measured every time any
+            // plug-in built on this was prepared - ten passes of 32768 samples - which is every time playback is rebuilt
+            // and before every render: a third of a second on a fast computer, each time, for each such plug-in.
+            {
+                static std::mutex known; static std::map<long long, std::array<double, 2 * (maxStages + 1)>> tables;
+                const long long key = (long long) std::llround (baseRate * 16.0);
+                bool have = false;
+                { const std::lock_guard<std::mutex> lk (known); if (auto it = tables.find (key); it != tables.end()) { have = true; for (int ph = 0; ph < 2; ++ph) for (int f = 0; f <= maxStages; ++f) latencyTable[ph][f] = it->second[(size_t) (ph * (maxStages + 1) + f)]; } }
+                if (! have)
                 {
-                    stages = f; mode = ph; reset();
-                    latencyTable[ph][f] = measureLatency (baseRate * (ph == linearPhase ? 17.0 : 341.0) / 16384.0);   // whole cycles in the window; FIR ~50 Hz (latency under one period), IIR ~1 kHz   // FIR: low enough that its latency is under one period; IIR: phase delay at 1 kHz
+                    for (int ph = 0; ph < 2; ++ph)
+                        for (int f = 0; f <= maxStages; ++f)
+                        {
+                            stages = f; mode = ph; reset();
+                            latencyTable[ph][f] = measureLatency (baseRate * (ph == linearPhase ? 17.0 : 341.0) / 16384.0);   // whole cycles in the window; FIR ~50 Hz (latency under one period), IIR ~1 kHz
+                        }
+                    std::array<double, 2 * (maxStages + 1)> flat {};
+                    for (int ph = 0; ph < 2; ++ph) for (int f = 0; f <= maxStages; ++f) flat[(size_t) (ph * (maxStages + 1) + f)] = latencyTable[ph][f];
+                    const std::lock_guard<std::mutex> lk (known); tables[key] = flat;
                 }
+            }
             stages = clamp (factorLog2, 0, maxStages); mode = phase == linearPhase ? linearPhase : minimumPhase;
             reset();
         }

@@ -47,6 +47,10 @@ namespace Prefs
     inline bool   lowBufferOptimisation()   { return getBool ("pe_lowBufferOpt", true); }
     inline bool   overloadProtection()      { return getBool ("pe_overloadProtection", true); }
     inline bool   elasticBackground()       { return getBool ("pe_elasticBackground", false); }
+    /** 2.70.2: instruments run their voices at the session rate while playing and at full quality for every bounce. On by
+        default where it is needed: computers with two real cores or fewer. */
+    inline bool   lightInstrumentsDefault() { return numPhysicalCpus() <= 2; }
+    inline bool   lightInstruments()        { return getBool ("pe_lightInstruments", lightInstrumentsDefault()); }
     inline int    diskCacheSeconds()        { return juce::jlimit (1, 60, getInt ("pe_diskCacheSeconds", 6)); }
 
     //==========================================================================

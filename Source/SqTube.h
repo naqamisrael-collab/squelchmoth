@@ -628,16 +628,24 @@ namespace SqTube
         {
             std::vector<Tap> up[2], down; std::vector<double> upHist, downHist; int L = 0, upLen = 1, downLen = 1, upPos = 0, downPos = 0; bool even = true;
         };
+        /** 2.70.2: the taps summed as four running sums side by side (one sum made each addition wait for the one before it).
+            Same products; the order of adding differs, in the sixteenth decimal place. */
+        static double dot (const std::vector<Tap>& taps, const double* h)
+        {
+            const Tap* t = taps.data(); const size_t n = taps.size(); size_t i = 0; double a = 0.0, b = 0.0, c = 0.0, d = 0.0;
+            for (; i + 4 <= n; i += 4) { a += t[i].c * h[-t[i].at]; b += t[i + 1].c * h[-t[i + 1].at]; c += t[i + 2].c * h[-t[i + 2].at]; d += t[i + 3].c * h[-t[i + 3].at]; }
+            for (; i < n; ++i) a += t[i].c * h[-t[i].at];
+            return (a + b) + (c + d);
+        }
         static void up (Stage& st, double x, double& y0, double& y1)
         {
             st.upHist[(size_t) st.upPos] = st.upHist[(size_t) (st.upPos + st.upLen)] = x; const double* h = st.upHist.data() + st.upPos + st.upLen;      // h[0] newest, h[-q] q samples ago
-            double s0 = 0.0, s1 = 0.0; for (const auto& t : st.up[0]) s0 += t.c * h[-t.at]; for (const auto& t : st.up[1]) s1 += t.c * h[-t.at];
-            y0 = s0; y1 = s1; if (++st.upPos >= st.upLen) st.upPos = 0;
+            y0 = dot (st.up[0], h); y1 = dot (st.up[1], h); if (++st.upPos >= st.upLen) st.upPos = 0;
         }
         static double down (Stage& st, double v0, double v1)
         {
             st.downHist[(size_t) st.downPos] = st.downHist[(size_t) (st.downPos + st.downLen)] = v0; const double* h = st.downHist.data() + st.downPos + st.downLen;
-            double s = 0.0; for (const auto& t : st.down) s += t.c * h[-t.at];
+            const double s = dot (st.down, h);
             if (++st.downPos >= st.downLen) st.downPos = 0; st.downHist[(size_t) st.downPos] = st.downHist[(size_t) (st.downPos + st.downLen)] = v1; if (++st.downPos >= st.downLen) st.downPos = 0;
             return s;
         }

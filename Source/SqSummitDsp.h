@@ -86,20 +86,37 @@ namespace SqSummit
             }();
             return c;
         }
-        std::array<float, taps> hist {}; int pos = 0;
+        /** 2.70.2: the same numbers turned round - one row per tap with the four phases side by side - so ONE pass over the
+            history serves all four phases. Every phase is still summed newest sample first, so the result is the same to the bit. */
+        static const std::array<std::array<float, phases>, taps>& byTap()
+        {
+            static const auto k = [] {
+                std::array<std::array<float, phases>, taps> r {};
+                const auto& c = coeffs();
+                for (int t = 0; t < taps; ++t) for (int ph = 0; ph < phases; ++ph) r[(size_t) t][(size_t) ph] = c[(size_t) ph][(size_t) t];
+                return r;
+            }();
+            return k;
+        }
+        // 2.70.2: every sample is written twice, a window apart, so the last `taps` samples always lie in one piece. (It used
+        // to be one ring read through a remainder on every tap: 128 divisions a sample for each of the six detectors.)
+        std::array<float, taps * 2> hist {}; int pos = 0;
+        const std::array<std::array<float, phases>, taps>* rows = &byTap();
         void reset() { hist.fill (0); pos = 0; }
         /** Push one sample, return the largest absolute value among the 4 interpolated points (and the sample). */
         inline float push (float x)
         {
-            hist[(size_t) pos] = x; pos = (pos + 1) % taps;
-            float m = 0;
-            const auto& c = coeffs();
-            for (int p = 0; p < phases; ++p)
+            hist[(size_t) pos] = hist[(size_t) (pos + taps)] = x; pos = pos + 1 == taps ? 0 : pos + 1;
+            const float* newest = hist.data() + pos + taps - 1;            // newest[-t] is the sample pushed t pushes ago
+            const auto& k = *rows;
+            float s[phases] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            for (int t = 0; t < taps; ++t)
             {
-                float s = 0;
-                for (int t = 0; t < taps; ++t) s += c[(size_t) p][(size_t) t] * hist[(size_t) ((pos - 1 - t + taps * 2) % taps)];
-                m = std::max (m, std::abs (s));
+                const float v = newest[-t]; const float* row = k[(size_t) t].data();
+                for (int ph = 0; ph < phases; ++ph) s[ph] += row[ph] * v;
             }
+            float m = 0;
+            for (int ph = 0; ph < phases; ++ph) m = std::max (m, std::abs (s[ph]));
             return m;
         }
         static constexpr int delay = taps / 2;   // the interpolator's group delay (samples)
@@ -108,14 +125,18 @@ namespace SqSummit
     /** Sliding minimum over a window (monotonic deque, O(1) amortised). */
     struct SlidingMin
     {
-        std::deque<std::pair<long long, double>> q; long long n = 0; int win = 1;
-        void reset (int w) { q.clear(); n = 0; win = std::max (1, w); }
+        // 2.70.2: a ring of fixed size instead of std::deque, which asked the system for memory from the audio thread
+        std::vector<std::pair<long long, double>> q; int head = 0, count = 0; long long n = 0; int win = 1;
+        void reserve (int largestWindow) { if ((int) q.size() < largestWindow + 2) q.resize ((size_t) largestWindow + 2); }
+        void reset (int w) { win = std::max (1, w); reserve (win); head = count = 0; n = 0; }
         double push (double v)
         {
-            while (! q.empty() && q.back().second >= v) q.pop_back();
-            q.emplace_back (n, v);
-            while (q.front().first <= n - win) q.pop_front();
-            ++n; return q.front().second;
+            if (q.empty()) reserve (win);
+            const int cap = (int) q.size();
+            while (count > 0) { int last = head + count - 1; if (last >= cap) last -= cap; if (q[(size_t) last].second >= v) --count; else break; }
+            { int at = head + count; if (at >= cap) at -= cap; q[(size_t) at] = { n, v }; ++count; }
+            while (q[(size_t) head].first <= n - win) { if (++head >= cap) head = 0; --count; }
+            ++n; return q[(size_t) head].second;
         }
     };
 
@@ -126,7 +147,7 @@ namespace SqSummit
     struct BandGuard
     {
         static constexpr int taps = 127, delay = 63;
-        std::array<float, taps> h {};
+        std::array<float, taps> h {}, hRev {};                              // hRev: the same taps last to first, so run() reads both forwards
         std::array<std::array<float, taps * 2>, 2> buf {}; int pos = 0;
         void design (double fs)
         {
@@ -140,17 +161,23 @@ namespace SqSummit
                 h[(size_t) n] = (float) (sinc * w); sum += sinc * w;
             }
             for (auto& v : h) v = (float) (v / sum);
+            for (int n = 0; n < taps; ++n) hRev[(size_t) n] = h[(size_t) (taps - 1 - n)];
             reset();
         }
         void reset() { for (auto& b : buf) b.fill (0); pos = 0; }
         inline double run (int c, double x)
         {
             auto& b = buf[(size_t) c]; b[(size_t) pos] = b[(size_t) (pos + taps)] = (float) x;
-            double y = 0; const float* p = b.data() + pos + 1;
-            for (int t = 0; t < taps; ++t) y += h[(size_t) (taps - 1 - t)] * p[t];
-            return y;
+            // 2.70.2: four running sums instead of one. One sum made every addition wait for the one before it (127 in a
+            // row, four times a sample); four go side by side. The products are the same ones, only the order they are
+            // added in differs - a difference in the sixteenth decimal place.
+            const float* p = b.data() + pos + 1; const float* k = hRev.data();
+            double y0 = 0, y1 = 0, y2 = 0, y3 = 0; int t = 0;
+            for (; t + 4 <= taps; t += 4) { y0 += k[t] * p[t]; y1 += k[t + 1] * p[t + 1]; y2 += k[t + 2] * p[t + 2]; y3 += k[t + 3] * p[t + 3]; }
+            for (; t < taps; ++t) y0 += k[t] * p[t];
+            return (y0 + y1) + (y2 + y3);
         }
-        void advance() { pos = (pos + 1) % taps; }
+        void advance() { pos = pos + 1 == taps ? 0 : pos + 1; }
     };
 
     class Engine
@@ -168,6 +195,8 @@ namespace SqSummit
                 os[(size_t) k]->initProcessing ((size_t) block);
             }
             guard.design (fs); guard2.design (fs);
+            for (auto& m : mins) m.reserve (maxLook + 2);
+            smin.reserve (2 * safetyHold + 2); sminDelayed.reserve (safetyHold + 2);
             gainBuf.assign ((size_t) block, 1.0f); gainBufR.assign ((size_t) block, 1.0f);
             for (auto& d : sdelay) d.assign ((size_t) (safetyDelay() + 8), 0.0f);
             for (auto& d : remDelay) d.assign ((size_t) (safetyDelay() + 4096), 0.0f);

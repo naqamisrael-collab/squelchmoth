@@ -1081,6 +1081,7 @@ public:
 
     void replaceEdit (std::unique_ptr<te::Edit> newEdit, const juce::File& f)
     {
+        CrashGuard::note ("session switch to " + f.getFileName());
         Guard::expectLoss();                 // 1.91: a different session is not work going missing
         selectionManager.deselectAll();
 
@@ -1106,6 +1107,7 @@ public:
                         for (auto c : ct->getClips()) if (c->getReferenceCount() > 1) { ++held; if (who.length() < 200) who << " clip '" << c->getName() << "' x" << c->getReferenceCount(); }
                 }
                 lastSwitchHeld = held;
+                if (held > 0) CrashGuard::note ("the closing session was set aside: " + juce::String (held) + " of its objects were still held");
                 if (held > 0)
                 {
                     juce::Logger::writeToLog ("[session switch] " + juce::String (held) + " object(s) of the closing session are still held:" + who + " - the session is set aside, not torn down");
