@@ -1050,6 +1050,19 @@ void registerArchitectTools()
                              {
                                  const auto movedSoFar = ear.moved;
                                  ear = earListen (range, who, earStyle, false, {}, 2.0);
+                                 // 2.70.1: the limiter takes the drum peaks off, so the mix lands under its place (on the owner's
+                                 // Mac 1.0 and 1.2 LU under). Listen, give it what is missing, listen again - twice at most.
+                                 double driven = drive;
+                                 for (int pass = 0; pass < 2 && ear.haveMix && ! ear.mix.silent(); ++pass)
+                                 {
+                                     const double shortBy = wantLufs - ear.mix.loud;
+                                     if (shortBy < 0.4 || driven >= 27.9) break;
+                                     driven = juce::jmin (28.0, driven + shortBy * 1.2);
+                                     juce::var st (new juce::DynamicObject()); set (st, "track", "master"); set (st, "action", "set"); set (st, "input", driven);
+                                     if (call ("summit_limiter", st).isError) break;
+                                     ear = earListen (range, who, earStyle, false, {}, 2.0);
+                                 }
+                                 if (driven > drive + 0.05) for (auto& d : done) if (d.startsWith ("a limiter driven")) d = "a limiter driven " + juce::String (driven, 1) + " dB to " + juce::String (wantLufs, 1) + " LUFS";
                                  ear.moved = movedSoFar; ear.moved.add ("finished like the " + juce::String (tone->beats) + " reference beats of the style (master: " + done.joinIntoString (", ") + ")");
                              }
                          }
