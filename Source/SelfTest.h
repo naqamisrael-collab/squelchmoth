@@ -8284,7 +8284,7 @@ inline int runSelfTest()
                             if (t.role == "chords") chords = n > 40;
                             if (t.role == "melody") tune = n;
                         }
-                        if (! drums || ! low || ! chords || tune < 20 || plan.totalBars != 72 || plan.bpm < sg.bpmLo || plan.bpm > sg.bpmHi) ++thin;
+                        if (! drums || ! low || ! chords || tune < 20 || plan.totalBars != (sg.manner == 1 ? 76 : 72) || plan.bpm < sg.bpmLo || plan.bpm > sg.bpmHi) ++thin;
                     }
                 }
                 check (wrong.isEmpty() && Songbook::songs().size() >= 20, "the Songbook: " + juce::String ((int) Songbook::songs().size()) + " written loops in " + juce::String (styles.size()) + " styles, every bar adds up and every chord is one" + (wrong.isEmpty() ? juce::String() : " - " + wrong));
@@ -8327,6 +8327,65 @@ inline int runSelfTest()
                 const auto made = call ("build_beat", R"({"style":"pain rap","seed":1,"bars":12})");
                 check (made.contains ("Written from the Songbook (pain rap") && made.contains ("Recorded instruments:") && made.contains ("Grand Piano") && ! made.contains ("Couldn't"),
                        "a pain rap beat is built from its written loop, the piano a recorded one: " + made.fromFirstOccurrenceOf ("Recorded instruments:", true, false).upToFirstOccurrenceOf ("(", false, false).trim());
+                // ---- 2.70.3 pieces written whole (the writing the owner's ear passed), and what building one found
+                {
+                    const auto book = Songbook::forStyle ("pain rap"); int wholeOnes = 0, sound = 0, placed = 0, answering = 0, ringing = 0, versesAnswer = 0, keys = 0;
+                    for (auto* sg : book)
+                    {
+                        if (sg->manner == 1) ++wholeOnes; if (Songbook::check (*sg).isEmpty()) ++sound;
+                        for (int key = 0; key < 12; ++key)
+                        {
+                            const auto plan = Songbook::write (*sg, 0.0, key, 5u, 0); ++keys;
+                            int lo = 200, hi = 0; bool answer = false, verseFine = true, ring = false;
+                            for (auto& t : plan.tracks)
+                            {
+                                if (t.role == "answer") answer = ! t.clips.empty();
+                                for (auto& c : t.clips)
+                                {
+                                    if (t.role == "melody" && c.name.startsWith ("Hook")) for (auto& n : c.notes) { lo = juce::jmin (lo, n.pitch); hi = juce::jmax (hi, n.pitch); }
+                                    if (t.role == "melody" && c.name.startsWith ("Verse")) for (auto& n : c.notes) if (((int) std::floor ((n.start + 0.05) / 4.0)) % 4 < 2) verseFine = false;
+                                    if (t.role == "chords" && c.name.startsWith ("Outro")) { int late = 0, held = 0; for (auto& n : c.notes) if (n.start >= 15.9) { ++late; if (n.length > 15.0) ++held; } ring = late >= 5 && late == held; }
+                                }
+                            }
+                            if (lo >= 48 + key + 24 - 8 && hi <= 48 + key + 24 + 11) ++placed; if (answer) ++answering; if (verseFine) ++versesAnswer; if (ring && plan.lifts.size() == 4) ++ringing;
+                        }
+                    }
+                    check ((int) book.size() >= 4 && wholeOnes == (int) book.size() && sound == wholeOnes && placed == keys && answering == keys && versesAnswer == keys && ringing == keys,
+                           "2.70.3 pain rap is played from pieces written whole: " + juce::String (wholeOnes) + " of them, in every key the tune keeps its place, the verses only answer, the hooks have their answer, the last chord rings ("
+                             + juce::String (placed) + "/" + juce::String (answering) + "/" + juce::String (versesAnswer) + "/" + juce::String (ringing) + " of " + juce::String (keys) + ")");
+                    const auto sess = call ("get_session", "{}");
+                    check (made.contains ("Rides:") && sess.contains ("Answer") && made.contains ("Hook"), "the built piece has its answer and its rides, and a short one still has a hook: " + made.fromFirstOccurrenceOf ("Rides:", true, false).upToFirstOccurrenceOf (";", false, false).substring (0, 90));
+                    // a track NAMED 808 is reached by its name
+                    auto* sub = dynamic_cast<te::AudioTrack*> (session->findTrack (juce::var ("808")));
+                    check (sub != nullptr && sub->getName() == "808" && ! call ("update_track", R"({"track":"808","pan":0})").startsWith ("No track"), "a track named 808 is found by its name, not taken for track number 808");
+                    // a fader move on a ridden track moves the whole ride
+                    if (auto* keysT = dynamic_cast<te::AudioTrack*> (session->findTrack (juce::var ("Chords"))))
+                    {
+                        auto& curve = keysT->getVolumePlugin()->volParam->getCurve();
+                        const double rest = Session::faderDb (*keysT), intro = te::volumeFaderPositionToDB (curve.getValueAt (session->barToTime (2.0), 0.0f)); const int pts = curve.getNumPoints();
+                        juce::var v (new juce::DynamicObject()); v.getDynamicObject()->setProperty ("track", "Chords"); v.getDynamicObject()->setProperty ("volume_db", rest - 3.0);
+                        call ("update_track", juce::JSON::toString (v));
+                        const double rest2 = Session::faderDb (*keysT), intro2 = te::volumeFaderPositionToDB (curve.getValueAt (session->barToTime (2.0), 0.0f));
+                        check (pts >= 3 && intro > rest + 3.0 && std::abs (rest2 - (rest - 3.0)) < 0.2 && std::abs ((intro2 - rest2) - (intro - rest)) < 0.3,
+                               "a ridden fader: the keys rest at " + juce::String (rest, 1) + " dB and ride to " + juce::String (intro, 1) + " in the intro; moved 3 dB down, the ride moves with them (" + juce::String (rest2, 1) + ", " + juce::String (intro2, 1) + ")");
+                    }
+                    else check (false, "a ridden fader: no Chords track in the built piece");
+                    // kit sounds gone from disk are made again
+                    {
+                        juce::File gone; te::SamplerPlugin* smp = nullptr;
+                        if (auto* dr = dynamic_cast<te::AudioTrack*> (session->findTrack (juce::var ("Drums")))) for (auto p : dr->pluginList.getPlugins()) if (smp == nullptr) smp = dynamic_cast<te::SamplerPlugin*> (p);
+                        if (smp != nullptr && smp->getNumSounds() > 0) gone = juce::File (smp->getSoundMedia (0));
+                        const bool was = gone.existsAsFile(); if (was) gone.deleteFile();
+                        const int mended = DrumKit::restoreMissingSounds (*session);
+                        check (was && mended >= 1 && gone.existsAsFile() && gone.getSize() > 1000, "a kit sound missing from disk is made again when a session opens (" + juce::String (mended) + " mended)");
+                    }
+                    // the caller's own drum rows are played inside the written piece
+                    const auto pvRows = call ("build_beat", R"({"style":"pain rap","seed":1,"preview":true,"kick_phrase":"x..x..x.........|x.........x....."})");
+                    const auto pv5 = call ("build_beat", R"({"style":"pain rap","seed":5,"preview":true})"), pv3 = call ("build_beat", R"({"style":"pain rap","seed":3,"preview":true})");
+                    check (pvRows.contains ("G minor") && pv5.contains ("Ab minor") && pv3.contains ("A minor"), "a piece written whole is built in its home key, and a key up when the seed comes round");
+                    const auto pvChords = call ("build_beat", R"({"style":"pain rap","seed":1,"preview":true,"chords":"i - VI - iv - V"})");
+                    check (pvRows.contains ("Written from the Songbook (pain rap") && ! pvChords.contains ("Written from the Songbook"), "drum rows of the caller's own stay inside the written piece; chords of the caller's own still build from the style record");
+                }
             }
 
             std::cout << "\n-- 2.69 The reference bank (build_beat by word) and the room --\n";

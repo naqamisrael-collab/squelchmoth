@@ -84,6 +84,7 @@ namespace SqEar
         if (any ({ "drum", "kit", "kick", "snare", "hat", "perc", "clap", "beat" })) return "drums";
         if (any ({ "808", "sub", "bass" })) return "bass";
         if (any ({ "chord", "keys", "piano", "rhodes", "organ", "guitar" })) return "chords";
+        if (any ({ "answer" })) return "answer";
         if (any ({ "pad", "string", "choir", "atmos" })) return "pad";
         if (any ({ "melody", "lead", "bell", "pluck", "flute", "vocal", "vox" })) return "melody";
         return "other";
@@ -100,6 +101,9 @@ namespace SqEar
         const bool soft = style.containsIgnoreCase ("r&b") || style.containsIgnoreCase ("rnb") || style.containsIgnoreCase ("soul") || style.containsIgnoreCase ("lo-fi") || style.containsIgnoreCase ("lofi");
         if (role == "drums") return { 0.0, 0.0 };
         if (role == "sub" || role == "bass" || role == "808") return { 5.5, 1.5 };
+        // 2.70.3 the answer of a written piece (a music box in the gaps of the tune): it plays a tenth of the time, so it was
+        // taken for stabs and stood 3 dB over the drums; put under the tune by hand, the beat passed the owner's ear
+        if (role == "answer") return { 10.0, 3.0 };
         if (on < 0.2) return { -3.0, 3.5 };                                   // stabs and hits: loud while they sound, silent the rest
         if (role == "chords") return { on > 0.6 ? (soft ? 9.0 : 10.0) : 5.0, 2.0 };
         if (role == "pad") return { 13.0, 2.5 };

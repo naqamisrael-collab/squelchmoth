@@ -23,6 +23,11 @@
 //               counted on the major scale (b3 is the minor third); ' lifts an octave, , drops one; - is a rest;
 //               = holds the note before it; ~ in front glides into the note (808s); ! louder, ? softer;
 //               a length of t is a triplet eighth (three to the beat). Every bar must add up to 16.
+//   hand        (2.70.3) the right hand of the chord instrument written out, chord by chord, for a piece whose voicings
+//               matter: one voicing a bar, or two split by ';' ("b3 5 2' | 1 b3 5 | 1 2 4 ; 7, 2 4"). Steps of the key
+//               from the tonic under middle C. The left hand takes the root and the fifth from the chord symbol.
+//   pickup      (2.70.3) what that hand plays between the chords - the two or three notes that lead into the next bar. A
+//               line like the tune, counted from the same tonic as the hand.
 
 #include <deque>
 #include "BeatArchitect.h"
@@ -43,6 +48,12 @@ namespace Songbook
         bool verseMelody = false;                            // the tune keeps going, quieter, under the verses (sample-style beats)
         int bassOctave = 0;                                  // for a bass sound that speaks an octave under the key played
         int keyRoot = -1;                                    // a loop written from a heard reference keeps that reference's key (0 = C)
+        // 2.70.3: a piece written whole. The owner's ear passed one written this way by hand ("beautiful") after the loops had
+        // failed it, so the way of writing went into the notation: voicings chosen by hand, a chord struck and left to die
+        // away, a pickup into the next bar, a tune in phrases with rests in it.
+        const char* hand = nullptr; const char* pickup = nullptr;
+        int manner = 0;                                      // 1 the piano ballad: keys and tune alone in the intro, verses where the tune only answers (the back half of
+                                                             //   every four bars, an octave down), hooks with the whole tune, a pad and the answer, a last chord left ringing
     };
 
     const std::vector<Song>& songs();                        // SongbookSongs.h
@@ -80,11 +91,13 @@ namespace Songbook
 
     inline juce::String check (const Song& s);
 
-    /** The loops of a style: the ones written from heard references when the style has at least two that are sound,
-        the hand-written ones otherwise. */
+    /** The loops of a style: its pieces written whole when it has any; else the ones written from heard references when
+        the style has at least two that are sound; the hand-written loops otherwise. */
     inline std::vector<const Song*> forStyle (const juce::String& style)
     {
         std::vector<const Song*> out;
+        for (auto& s : songs()) if (style == s.style && s.manner > 0) out.push_back (&s);     // 2.70.3: pieces written whole are the book of a style that has them
+        if (! out.empty()) return out;
         for (auto& s : heard()) if (style == s.style && check (s).isEmpty()) out.push_back (&s);
         if (out.size() >= 2) return out;
         out.clear();
@@ -214,6 +227,39 @@ namespace Songbook
             return h;
         }
 
+        /** The right hand, written out: two slots a bar (one voicing a bar fills both), each a list of semitones from the
+            hand's tonic. */
+        inline std::vector<std::vector<int>> parseHand (const char* text, int& bars, juce::String& err)
+        {
+            std::vector<std::vector<int>> out; bars = 0; err = {};
+            if (text == nullptr || *text == 0) return out;
+            static const int major[] = { 0, 2, 4, 5, 7, 9, 11 };
+            juce::StringArray barTexts; barTexts.addTokens (juce::String (text), "|", "");
+            for (auto& bt : barTexts)
+            {
+                if (bt.trim().isEmpty()) continue;
+                juce::StringArray halves; halves.addTokens (bt, ";", "");
+                if (halves.size() > 2) { err = "hand bar " + juce::String (bars + 1) + " has more than two voicings"; return out; }
+                std::vector<std::vector<int>> both;
+                for (auto& h : halves)
+                {
+                    juce::StringArray toks; toks.addTokens (h, " ", ""); toks.removeEmptyStrings(); std::vector<int> v;
+                    for (auto& tk : toks)
+                    {
+                        int i = 0, sem = 0; while (tk[i] == 'b') { --sem; ++i; } while (tk[i] == '#') { ++sem; ++i; }
+                        const int d = tk[i] - '1'; if (d < 0 || d > 6) { err = "hand bar " + juce::String (bars + 1) + ": '" + tk + "' is not a scale step"; return out; }
+                        sem += major[d]; ++i;
+                        for (; i < tk.length(); ++i) { if (tk[i] == '\'') sem += 12; else if (tk[i] == ',') sem -= 12; else { err = "hand bar " + juce::String (bars + 1) + ": '" + tk + "'"; return out; } }
+                        v.push_back (sem);
+                    }
+                    if (v.empty()) { err = "hand bar " + juce::String (bars + 1) + " has an empty voicing"; return out; }
+                    std::sort (v.begin(), v.end()); both.push_back (v);
+                }
+                out.push_back (both.front()); out.push_back (both.back()); ++bars;
+            }
+            return out;
+        }
+
         inline juce::StringArray rows (const char* text) { juce::StringArray a; if (text != nullptr && *text != 0) a.addTokens (juce::String (text), "|", ""); a.removeEmptyStrings(); return a; }
     }
 
@@ -225,7 +271,9 @@ namespace Songbook
         for (auto row : { s.kick, s.snare, s.clap, s.hat, s.open, s.perc, s.rim, s.ride, s.comp })
             for (auto& r : rows (row)) if (r.length() != 16) return juce::String (s.name) + ": a row of " + juce::String (r.length()) + " steps: " + r;
         parseChords (s.chords, err); if (err.isNotEmpty()) return juce::String (s.name) + ": " + err;
-        for (auto line : { s.bass, s.melody, s.counter }) { parseLine (line, bars, err); if (err.isNotEmpty()) return juce::String (s.name) + ": " + err; }
+        for (auto line : { s.bass, s.melody, s.counter, s.pickup }) { parseLine (line, bars, err); if (err.isNotEmpty()) return juce::String (s.name) + ": " + err; }
+        parseHand (s.hand, bars, err); if (err.isNotEmpty()) return juce::String (s.name) + ": " + err;
+        if (s.manner == 1 && (s.melody == nullptr || s.hand == nullptr)) return juce::String (s.name) + ": a piece written whole needs its tune and its right hand";
         if (rows (s.kick).isEmpty() || s.bass == nullptr || s.comp == nullptr) return juce::String (s.name) + ": no kick, bass or comp";
         return {};
     }
@@ -261,8 +309,11 @@ namespace Songbook
         return 0.0;
     }
 
+    /** Drum rows the caller wrote himself (build_beat kick_phrase and the rest): they are played in place of the song's. */
+    struct Rows { juce::String kick, snare, hat, open, perc, rim; bool any() const { return (kick + snare + hat + open + perc + rim).isNotEmpty(); } };
+
     /** The song, written out as a beat plan in the given key and tempo. maxBars > 0 stops the form there. */
-    inline Architect::Plan write (const Song& s, double bpm, int keyRoot, juce::uint32 seed, int maxBars = 0)
+    inline Architect::Plan write (const Song& s, double bpm, int keyRoot, juce::uint32 seed, int maxBars = 0, const Rows* own = nullptr)
     {
         using namespace detail; using namespace Architect;
         enum { nKick = 36, nRim = 37, nSnare = 38, nClap = 39, nHat = 42, nOpen = 46, nCrash = 49, nRide = 51, nPerc = 56 };
@@ -278,22 +329,48 @@ namespace Songbook
         p.minor = s.minor; p.keyRoot = ((keyRoot % 12) + 12) % 12;
         p.keyName = juce::String (SqRef::noteNames[p.keyRoot]) + (p.minor ? " minor" : " major");
 
-        static const SectionSpec form[] = { { "Intro", 4 }, { "Hook", 8 }, { "Verse", 16 }, { "Hook", 8 }, { "Verse", 16 }, { "Hook", 16 }, { "Outro", 4 } };
+        const bool whole = s.manner == 1;
+        static const SectionSpec loopForm[] = { { "Intro", 4 }, { "Hook", 8 }, { "Verse", 16 }, { "Hook", 8 }, { "Verse", 16 }, { "Hook", 16 }, { "Outro", 4 } };
+        static const SectionSpec balladForm[] = { { "Intro", 4 }, { "Verse", 16 }, { "Hook", 16 }, { "Verse", 16 }, { "Hook", 16 }, { "Outro", 8 } };
+        const std::vector<SectionSpec> form (whole ? std::begin (balladForm) : std::begin (loopForm), whole ? std::end (balladForm) : std::end (loopForm));
+        if (whole && maxBars > 0 && maxBars < 76)
+        {   // a ballad asked for short: the intro, then as much of a hook as fits, then a verse - never an intro alone
+            static const SectionSpec brief[] = { { "Intro", 4 }, { "Hook", 16 }, { "Verse", 16 }, { "Hook", 16 }, { "Outro", 4 } };
+            int bar = 1; for (auto& f : brief) { const int room = ((maxBars - (bar - 1)) / 4) * 4, n = juce::jmin (f.bars, room); if (n < 4) break; p.sections.push_back ({ f.name, bar, n }); bar += n; }
+        }
+        else
         { int bar = 1; for (auto& f : form) { if (maxBars > 0 && bar - 1 + f.bars > maxBars) break; p.sections.push_back ({ f.name, bar, f.bars }); bar += f.bars; }
-          if (p.sections.empty()) p.sections.push_back ({ "Hook", 1, juce::jmax (4, maxBars) }); }
+        }
+        if (p.sections.empty()) p.sections.push_back ({ "Hook", 1, juce::jmax (4, maxBars) });
         p.totalBars = p.sections.back().bar - 1 + p.sections.back().bars;
 
-        juce::String err; int bassBars = 0, melBars = 0, cntBars = 0;
+        juce::String err; int bassBars = 0, melBars = 0, cntBars = 0, pickBars = 0, handBars = 0;
         const auto harm = parseChords (s.chords, err);
-        const auto bassLine = parseLine (s.bass, bassBars, err), tune = parseLine (s.melody, melBars, err), answer = parseLine (s.counter, cntBars, err);
-        const auto kickR = rows (s.kick), snareR = rows (s.snare), clapR = rows (s.clap), hatR = rows (s.hat), openR = rows (s.open), percR = rows (s.perc), rimR = rows (s.rim), rideR = rows (s.ride), compR = rows (s.comp);
+        const auto bassLine = parseLine (s.bass, bassBars, err), tune = parseLine (s.melody, melBars, err), answer = parseLine (s.counter, cntBars, err), pickups = parseLine (s.pickup, pickBars, err);
+        const auto handV = parseHand (s.hand, handBars, err);
+        auto kickR = rows (s.kick), snareR = rows (s.snare), clapR = rows (s.clap), hatR = rows (s.hat), openR = rows (s.open), percR = rows (s.perc), rimR = rows (s.rim); const auto rideR = rows (s.ride), compR = rows (s.comp);
+        if (own != nullptr)
+        {   // 2.70.3: the caller's own drum rows are played in the song. (They used to send the whole beat to the style record
+            // instead, which lost the song's kit, its levels and where its 808 sits.)
+            auto take = [] (juce::StringArray& into, const juce::String& text) { if (text.trim().isEmpty()) return false; juce::StringArray r; r.addTokens (text, "|", ""); r.trim(); r.removeEmptyStrings();
+                                                                                 for (auto& row : r) row = row.paddedRight ('.', 16).substring (0, 16); if (r.isEmpty()) return false; into = r; return true; };
+            take (kickR, own->kick); if (take (snareR, own->snare)) clapR.clear(); take (hatR, own->hat); take (openR, own->open); take (percR, own->perc); take (rimR, own->rim);
+        }
         if (harm.bars == 0) return p;
         for (int b = 0; b < harm.bars; ++b) { p.chordNames.add (chordName (harm.half[(size_t) b * 2], p.keyRoot)); if (harm.half[(size_t) b * 2 + 1].root != harm.half[(size_t) b * 2].root || harm.half[(size_t) b * 2 + 1].suffix != harm.half[(size_t) b * 2].suffix) p.chordNames.add (chordName (harm.half[(size_t) b * 2 + 1], p.keyRoot)); }
 
         // where each part sits. The tonic of the tune lies between G4 and F#5, the answer an octave under it, the chords
         // around middle D, the bass tonic between G1 and F#2.
         const int tonicHi = 60 + p.keyRoot + (p.keyRoot >= 7 ? 0 : 12);
-        const int melBase = tonicHi + 12 * s.melodyOctave, cntBase = tonicHi - 12 + 12 * s.counterOctave, centre = 62 + 12 * s.chordOctave;
+        const int handTonic = 48 + p.keyRoot;                 // C3 .. B3
+        int melBase = tonicHi + 12 * s.melodyOctave; int tuneLow = 0;
+        if (whole && ! tune.empty())
+        {   // a piece written whole keeps its tune two octaves over the hand's tonic, whatever the key: clear of the chords
+            // under it, as it was written (the verse answers come down an octave into the hand, as written too)
+            int lo = 1000; for (auto& e : tune) if (! e.rest) lo = juce::jmin (lo, e.semis);
+            tuneLow = lo; melBase = handTonic + 24 + 12 * s.melodyOctave;
+        }
+        const int cntBase = whole ? melBase + 12 * s.counterOctave : tonicHi - 12 + 12 * s.counterOctave, centre = 62 + 12 * s.chordOctave;
         int bassBase = 24 + p.keyRoot; if (bassBase < 31) bassBase += 12;      // G1 .. F#2: a written line can reach a fifth under the tonic and stay above D1
         bassBase += 12 * s.bassOctave;
         // 2.70: an 808 sits where the 808s of the reference beats sit - their deep sub (20 to 45 Hz) carries about a sixth of
@@ -312,14 +389,15 @@ namespace Songbook
         const auto melRange = rangeOf (sound (s.melodySound, "")), cntRange = rangeOf (sound (s.counterSound, "")), bassRange = rangeOf (sound (s.bassSound, ""));
         const double beatsPerMs = p.bpm / 60000.0, melEarly = speaksAfterMs (sound (s.melodySound, "")) * beatsPerMs, cntEarly = speaksAfterMs (sound (s.counterSound, "")) * beatsPerMs, chordEarly = speaksAfterMs (sound (s.chordSound, "")) * beatsPerMs;
         Track drums { "Drums", "drums", "kit", s.kit, -7.0, 0.0, {} };
-        Track sub { "808", "808", "Moth 808", "Long Trap 808", -8.0, 0.0, {} };   // 2.70: the 808s of the reference beats carry about 8 dB more grit above 150 Hz than the plain one, and hold
+        // (2.70.3: a song may name its own 808 - the piece that passed the owner's ear had the plain one that dies away, not the long gritty one)
+        Track sub { "808", "808", "Moth 808", s.bass808 && s.bassSound != nullptr && juce::String (s.bassSound).contains ("808") ? s.bassSound : "Long Trap 808", -8.0, 0.0, {} };   // 2.70: the 808s of the reference beats carry about 8 dB more grit above 150 Hz than the plain one, and hold
         Track bass = track ("Bass", "bass", s.bassSound, "Pluck Bass Soft", -10.0, 0.0);
         Track keys = track ("Chords", "chords", s.chordSound, "Electric Piano", -13.0, -0.1);
         Track pad = track ("Pad", "pad", s.padSound, "Warm Analog Pad", -19.0, 0.15);
         Track lead = track ("Melody", "melody", s.melodySound, "Soft Keys", -14.0, 0.1);
-        Track counter = track ("Counter", "counter", s.counterSound, "Harp", -17.0, -0.25);
+        Track counter = track (whole ? "Answer" : "Counter", whole ? "answer" : "counter", s.counterSound, "Harp", -17.0, -0.25);
 
-        auto line = [&] (Clip& into, const std::vector<Ev>& evs, int lineBars, int songBar, int secBar, int base, int v0, bool glides, double untilStep, int lo, int hi, double early = 0.0)
+        auto line = [&] (Clip& into, const std::vector<Ev>& evs, int lineBars, int songBar, int secBar, int base, int v0, bool glides, double untilStep, int lo, int hi, double early = 0.0, double contour = 0.0)
         {
             if (lineBars <= 0) return;
             const int lb = songBar % lineBars;
@@ -331,7 +409,8 @@ namespace Songbook
                 const double len = (endStep >= 16.0 ? 4.0 + (endStep - 16.0) * 0.25 : stepBeat (endStep)) - stepBeat (in);
                 int pitch = base + e.semis; while (pitch < lo) pitch += 12; while (pitch > hi) pitch -= 12;
                 if (glides && e.glide && ! into.notes.empty() && into.notes.back().start < start) into.notes.back().length = juce::jmax (into.notes.back().length, start - into.notes.back().start + 0.12);
-                into.notes.push_back ({ pitch, juce::jmax (0.0, start - early + (glides ? 0.0 : (rnd.nextDouble() - 0.5) * 0.012)), juce::jmax (0.12, len * (glides ? 1.0 : 0.94) - (glides ? 0.02 : 0.0)), vel (v0 + e.accent * 14, 5) });
+                into.notes.push_back ({ pitch, juce::jmax (0.0, start - early + (glides ? 0.0 : (rnd.nextDouble() - 0.5) * 0.012)), juce::jmax (0.12, len * (glides ? 1.0 : contour > 0.0 ? 1.0 : 0.94) - (glides ? 0.02 : 0.0)),
+                                        vel (v0 + e.accent * 14 + juce::roundToInt (contour * (e.semis - tuneLow)), contour > 0.0 ? 3 : 5) });   // contour: a phrase swells as it climbs, the way a hand plays it
             }
         };
 
@@ -390,9 +469,31 @@ namespace Songbook
                 // the chords
                 {
                     const auto comp = rowAt (compR); const int hb = (b % harm.bars) * 2;
-                    const int base = intro || outro ? 70 : hook ? 86 : 76;
+                    const int base = s.compStyle == 4 ? (intro ? 72 : outro ? 76 : 84) : (intro || outro ? 70 : hook ? 86 : 76);
                     int arpAt = 0;
-                    for (int i = 0; i < 16 && i < comp.length(); ++i)
+                    const bool lastChord = whole && outro && sec.bars >= 8 && b >= sec.bars / 2;      // the second half of a ballad's outro: one chord, left to ring
+                    auto rightHand = [&] (int bar, int half) -> std::vector<int>      // half 2 is the first chord of the bar after
+                    {
+                        std::vector<int> rh;
+                        if (! handV.empty()) { for (int sm : handV[(size_t) (((bar % handBars) * 2 + half) % (int) handV.size())]) rh.push_back (handTonic + sm); return rh; }
+                        const auto& ch = harm.half[(size_t) (((bar % harm.bars) * 2 + half) % (int) harm.half.size())];
+                        for (int n : voicing (ch, p.keyRoot, centre - 2, false)) if (ch.iv.size() < 4 || (n - p.keyRoot - ch.root) % 12 != 0) rh.push_back (n);   // four notes and more: the root is the left hand's
+                        return rh;
+                    };
+                    auto leftRoot = [&] (int slot) { int r = 36 + p.keyRoot + harm.half[(size_t) slot].root; while (r > 45) r -= 12; while (r < 34) r += 12; return r; };
+                    if (lastChord)
+                    {
+                        if (b == sec.bars / 2)
+                        {
+                            int home = 0; for (int q = (int) harm.half.size() - 1; q >= 0; --q) if (harm.half[(size_t) q].root == 0) home = q;      // the first tonic chord of the piece
+                            const double held = (sec.bars - b) * 4.0 - 0.05; const int r = leftRoot (home); int k = 0;
+                            for (int n : { r, r + 7, r + 12 }) kc.notes.push_back ({ n, b0 + 0.012 * k++, held, vel (64, 3) });
+                            // the hand of that bar, read where it was written (not at this bar of the outro)
+                            { std::vector<int> rh; if (! handV.empty()) for (int sm : handV[(size_t) (home % (int) handV.size())]) rh.push_back (handTonic + sm); else rh = voicing (harm.half[(size_t) home], p.keyRoot, centre - 2, false);
+                              for (int n : rh) kc.notes.push_back ({ n, b0 + 0.012 * k++, held, vel (64, 3) }); }
+                        }
+                    }
+                    else for (int i = 0; i < 16 && i < comp.length(); ++i)
                     {
                         const auto c = comp[i]; if (c != 'x' && c != 'X' && c != '>') continue;
                         int slot = hb + (i >= 8 ? 1 : 0); if (c == '>') slot = (slot + 1) % (int) harm.half.size();
@@ -401,6 +502,16 @@ namespace Songbook
                         const double t = juce::jmax (0.0, b0 + stepBeat (i) - chordEarly), len = juce::jmax (0.15, (end >= 16 ? 4.0 : stepBeat (end)) - stepBeat (i) - 0.03);
                         const auto v = voicing (ch, p.keyRoot, centre, s.compStyle == 3 || s.compStyle == 2);
                         const int accent = c == 'X' ? 10 : c == '>' ? -8 : 0;
+                        if (s.compStyle == 4)
+                        {
+                            // 2.70.3 struck and left to die away: the left hand's root and fifth, the right hand rolled up after
+                            // them a few milliseconds a note, everything held as long as the row says and then let go - so the
+                            // keys breathe. A second chord inside the bar ('x') is the right hand alone, softer.
+                            const bool strong = c == 'X' || i == 0; const double at = t + (rnd.nextDouble() - 0.5) * 0.014;
+                            if (strong) { const int r = leftRoot (slot); kc.notes.push_back ({ r, juce::jmax (0.0, at), len + 0.6, vel (base - 4, 4) }); kc.notes.push_back ({ r + 7, at + 0.03, len + 0.2, vel (base - 16, 4) }); }
+                            int k = 0; for (int n : rightHand (b, (i >= 8 ? 1 : 0) + (c == '>' ? 1 : 0))) { kc.notes.push_back ({ n, at + (strong ? 0.05 : 0.0) + 0.021 * k, len, vel (base - (strong ? 6 : 12) + 2 * k, 4) }); ++k; }
+                            continue;
+                        }
                         if (s.compStyle == 2)
                         {
                             static const int order[] = { 0, 1, 2, 3, 2, 1 }; const int n = (int) v.size();
@@ -417,17 +528,49 @@ namespace Songbook
                         for (size_t q = 0; q < v.size(); ++q)
                             kc.notes.push_back ({ v[q], t + (double) q * spread, juce::jmax (0.12, len - (double) q * spread), vel (base + accent - 6 + (q + 1 == v.size() ? 10 : (int) q * 2), 4) });
                     }
-                    if (s.padSound != nullptr && *s.padSound != 0 && (hook || intro || outro))
+                    // the pickups: the notes the hand plays into the next bar, softer than the chord and rising
+                    if (! pickups.empty() && pickBars > 0 && ! lastChord)
+                    {
+                        const int lb = b % pickBars; int k = 0;
+                        for (auto& e : pickups)
+                        {
+                            if (e.rest || e.pos < lb * 16.0 - 1e-6 || e.pos >= (lb + 1) * 16.0 - 1e-6) continue;
+                            const double in = e.pos - lb * 16.0;
+                            kc.notes.push_back ({ handTonic + e.semis, b0 + stepBeat (in) + (rnd.nextDouble() - 0.5) * 0.014 + (std::fmod (in, 4.0) >= 1.99 ? 0.006 : 0.0), e.len * 0.25 * 1.1, vel (base - 26 + 3 * k + e.accent * 8, 3) });
+                            ++k;
+                        }
+                    }
+                    if (s.padSound != nullptr && *s.padSound != 0 && (hook || (! whole && (intro || outro))))
                         for (int half = 0; half < 2; ++half)
                         {
                             const auto& ch = harm.half[(size_t) hb + (size_t) half];
-                            if (half == 1 && ch.root == harm.half[(size_t) hb].root && ch.suffix == harm.half[(size_t) hb].suffix) { for (auto& n : pc.notes) if (n.start >= b0 - 1e-6 && n.start < b0 + 0.01) n.length = 3.95; continue; }
+                            const bool sameHand = handV.empty() || handV[(size_t) (((b % juce::jmax (1, handBars)) * 2) % (int) handV.size())] == handV[(size_t) (((b % juce::jmax (1, handBars)) * 2 + 1) % (int) handV.size())];
+                            if (half == 1 && sameHand && ch.root == harm.half[(size_t) hb].root && ch.suffix == harm.half[(size_t) hb].suffix) { for (auto& n : pc.notes) if (n.start >= b0 - 1e-6 && n.start < b0 + 0.01) n.length = 3.95; continue; }
                             auto v = voicing (ch, p.keyRoot, centre + 7, false); if (v.size() > 3) v.erase (v.begin(), v.end() - 3);
+                            if (! handV.empty())
+                            {   // the pad holds the hand's own notes, gathered into one octave above it: close voice leading, no new colour
+                                v.clear();
+                                for (int n : rightHand (b, half)) { int q = n; while (q < handTonic + 3) q += 12; while (q > handTonic + 14) q -= 12; if (std::find (v.begin(), v.end(), q) == v.end()) v.push_back (q); }
+                                std::sort (v.begin(), v.end());
+                            }
                             for (int n : v) pc.notes.push_back ({ n, b0 + half * 2.0, 1.95, vel (58, 3) });
                         }
                 }
 
                 // the tune and its answer
+                if (whole)
+                {
+                    // the ballad: the whole tune in the intro and the hooks; in a verse it only answers - the back half of every
+                    // four bars, an octave down and softer - so there is room for a voice; the answer instrument plays its line
+                    // through the hooks and, in the second half of each eight, shadows the tune an octave up, barely there
+                    const bool endOfOutro = outro && sec.bars >= 8 && b >= sec.bars / 2;
+                    if (! tune.empty() && (hook || intro || (outro && ! endOfOutro))) line (lc, tune, melBars, b, b, melBase, hook ? 85 : intro ? 79 : 77, false, 16.0, 0, 127, melEarly, 1.5);
+                    else if (! tune.empty() && verse && b % 4 >= 2)                    line (lc, tune, melBars, b, b, melBase - 12, 73, false, 16.0, 0, 127, melEarly, 1.5);
+                    if (hook && ! answer.empty()) line (cc, answer, cntBars, b, b, cntBase, 60, false, 16.0, cntRange.first, cntRange.second, cntEarly);
+                    if (hook && ! tune.empty() && b % 8 >= 4) { const size_t before = cc.notes.size(); line (cc, tune, melBars, b, b, melBase + 12, 54, false, 16.0, 0, 127, cntEarly);
+                                                                for (size_t q = before; q < cc.notes.size(); ++q) cc.notes[q].velocity = vel (56, 4); }
+                    continue;
+                }
                 const bool tuneHere = hook || outro || (intro && tune.size() > 0) || (verse && s.verseMelody);
                 if (tuneHere && ! tune.empty()) line (lc, tune, melBars, b, b, melBase, hook ? 98 : verse ? 74 : 82, false, 16.0, melRange.first, melRange.second, melEarly);
                 const bool answerHere = (hook && (secondHalf || si + 2 >= p.sections.size())) || (verse && secondHalf) || (intro && tune.empty());   // the answer comes in half way through a hook: the hook grows
@@ -437,6 +580,13 @@ namespace Songbook
             keep (drums, dc); keep (sub, sc); keep (bass, bc); keep (keys, kc); keep (pad, pc); keep (lead, lc); keep (counter, cc);
         }
         for (auto& c : drums.clips) mergeDrumTies (c.notes);
+        if (whole)
+            for (auto& sec : p.sections)
+            {   // keys and tune playing alone are carried up, or the intro sits twelve decibels under the hook it leads to
+                const juce::String nm = sec.name;
+                if (nm == "Intro") { p.lifts.push_back ({ "Chords", sec.bar, sec.bars, 6.5, false }); p.lifts.push_back ({ "Melody", sec.bar, sec.bars, 6.5, false }); }
+                if (nm == "Outro") { p.lifts.push_back ({ "Chords", sec.bar, sec.bars, 5.5, true }); p.lifts.push_back ({ "Melody", sec.bar, sec.bars, 5.5, true }); }
+            }
         for (auto* t : { &drums, &sub, &bass, &keys, &pad, &lead, &counter }) if (! t->clips.empty()) p.tracks.push_back (std::move (*t));
         return p;
     }

@@ -106,7 +106,13 @@ struct UiHooks
 class McpTools
 {
 public:
-    McpTools (Session& s, PluginScanner& ps) : session (s), scanner (ps)    { registerAll(); }
+    McpTools (Session& s, PluginScanner& ps) : session (s), scanner (ps)
+    {
+        registerAll();
+        // 2.70.3: a session whose kit sounds are gone from disk (opened on another computer, or the Kits folder cleared) used
+        // to load with silent drums. The sounds are made, not shipped, so they are made again and the pads pointed at them.
+        if (! session.onEditOpened) session.onEditOpened = [this] (const juce::File&) { DrumKit::restoreMissingSounds (session); };
+    }
 
     UiHooks ui;
 
@@ -800,7 +806,7 @@ private:
                  if (t == nullptr) return ToolResult::error (err);
 
                  if (has (a, "name"))      t->setName (str (a, "name"));
-                 if (has (a, "volume_db")) t->getVolumePlugin()->setVolumeDb ((float) num (a, "volume_db"));
+                 if (has (a, "volume_db")) Session::setFaderDb (*t, num (a, "volume_db"));      // 2.70.3: with a volume ride on the track, the whole curve moves
                  if (has (a, "pan"))       t->getVolumePlugin()->setPan ((float) juce::jlimit (-1.0, 1.0, num (a, "pan")));
                  if (has (a, "stereo_pan")) session.setStereoPanEnabled (*t, flag (a, "stereo_pan"));
                  if (has (a, "pan_l") || has (a, "pan_r"))

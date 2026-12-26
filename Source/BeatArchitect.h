@@ -197,8 +197,10 @@ namespace Architect
     }
     struct Track { juce::String name, role, instrument, preset; double volumeDb = 0, pan = 0; std::vector<Clip> clips; juce::String recorded; };   // recorded (2.70): the recorded instrument that plays the part, when the Songbook names one
     struct Marker { juce::String name; int bar; int bars; };
+    struct Lift { juce::String track; int bar, bars; double db; bool rampIn; };   // 2.70.3: a part carried up while it plays alone (volume automation, written after the balance)
     struct Plan
     {
+        std::vector<Lift> lifts;
         juce::String style, keyName; double bpm = 120, swing = 0.5; int keyRoot = 0; bool minor = true; int totalBars = 0;
         juce::String kit; std::vector<Marker> sections; std::vector<Track> tracks; juce::StringArray chordNames; double lufs = -9;
         juce::uint32 seed = 0; bool fromReference = false;
