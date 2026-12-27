@@ -425,8 +425,10 @@ void registerEngineTools()
          "If a tool ever answers that a save was refused, call this with status FIRST and tell the user before doing anything else. "
          "memory_watch_on / memory_watch_off - the MEMORY WATCH, for a program that closes by itself with a crash report that names an innocent line: the session is saved and Squelchmoth restarts by itself (about 10 s; the link comes back) "
          "with the system's stricter memory bookkeeping, then checks its whole memory after every step of a session switch, after every tool call and a few times a second. Repeat what made it close; the first failed check is written down "
-         "(status: memory_watch, memory_watch_report_text - the step the damage came after and the last clean step). It runs slower while on and lasts ONE run: the next start is a normal one (memory_watch_off restarts into a normal run at once). A freeze is written down too (status: hang_report_text). Say what you are doing before you turn it on.",
-         R"json({"type":"object","properties":{"action":{"type":"string","enum":["status","rescue","all_well","turn_on_plugin","switch_off_plugin","leave_safe_mode","memory_watch_on","memory_watch_off"]},"plugin":{"type":"string"}}})json",
+         "(status: memory_watch, memory_watch_report_text - the step the damage came after and the last clean step). It runs slower while on and lasts ONE run: the next start is a normal one (memory_watch_off restarts into a normal run at once). A freeze is written down too (status: hang_report_text). Say what you are doing before you turn it on. "
+         "plugin_sessions_keep / plugin_sessions_tear_down - a closing session that holds third-party plug-ins is SET ASIDE with them (and comes straight back when it is opened again), never torn down while the program runs; "
+         "tear_down switches that off until the program is closed, ONLY to test the tearing down itself (status: sessions_set_aside, sessions_brought_back, plugin_instances).",
+         R"json({"type":"object","properties":{"action":{"type":"string","enum":["status","rescue","all_well","turn_on_plugin","switch_off_plugin","leave_safe_mode","memory_watch_on","memory_watch_off","plugin_sessions_keep","plugin_sessions_tear_down"]},"plugin":{"type":"string"}}})json",
          [this] (const juce::var& a)
          {
              auto action = str (a, "action", "status");
@@ -443,6 +445,13 @@ void registerEngineTools()
                  if (ui.refresh) ui.refresh();
                  return ToolResult::ok ("Opened " + juce::File (loss.rescueFile).getFileName() + " as a new '(restored)' session with " + juce::String ((int) te::getAllTracks (edit()).size())
                                         + " tracks. The session you were in is untouched. When you are happy, call crash_recovery action all_well.");
+             }
+             if (action == "plugin_sessions_keep" || action == "plugin_sessions_tear_down")
+             {
+                 session.tearDownPluginSessions = action == "plugin_sessions_tear_down";
+                 CrashGuard::note (session.tearDownPluginSessions ? "TEST: closing sessions with third-party plug-ins are torn down for the rest of this run" : "closing sessions with third-party plug-ins are set aside again");
+                 return ToolResult::ok (session.tearDownPluginSessions ? "For the rest of this run a closing session is torn down even when it holds third-party plug-ins (a test of the tearing down; plugin_sessions_keep puts it back)."
+                                                                         : "A closing session that holds third-party plug-ins is set aside with them and comes back when it is opened again.");
              }
              if (action == "memory_watch_on" || action == "memory_watch_off")
              {
@@ -494,6 +503,14 @@ void registerEngineTools()
              {
                  set (o, "hang_report_time", HangWatch::reportFile().getLastModificationTime().toString (true, true));
                  set (o, "hang_report_text", CrashGuard::headAndTail (HangWatch::reportFile().loadFileAsString(), 9000));
+             }
+             // 2.70.7: closed sessions kept with their third-party plug-ins, and the engine's count of instances let go
+             {
+                 const auto pc = te::getPluginDeletionCounts();
+                 set (o, "sessions_set_aside", (int) session.setAside.edits.size());
+                 set (o, "sessions_brought_back", session.sessionsBroughtBack);
+                 set (o, "plugin_sessions", session.tearDownPluginSessions ? "torn down when closed (test)" : "set aside when closed");
+                 set (o, "plugin_instances", juce::String (pc.queued) + " waiting to be deleted, " + juce::String (pc.deleted) + " deleted, " + juce::String (pc.putOff) + " deletion(s) put off while another was being made");
              }
              // 2.70.5: the memory watch
              set (o, "memory_watch", MemoryWatch::describe());

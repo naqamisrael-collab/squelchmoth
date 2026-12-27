@@ -5929,6 +5929,223 @@ index 75134e23..dce2a79a 100644
  }
  
  void ReverbPlugin::deinitialise()
+diff --git a/modules/tracktion_engine/plugins/external/tracktion_ExternalPlugin.cpp b/modules/tracktion_engine/plugins/external/tracktion_ExternalPlugin.cpp
+index ba77f686..c8e8b5b0 100644
+--- a/modules/tracktion_engine/plugins/external/tracktion_ExternalPlugin.cpp
++++ b/modules/tracktion_engine/plugins/external/tracktion_ExternalPlugin.cpp
+@@ -173,6 +173,17 @@ private:
+ 
+ 
+ //==============================================================================
++// Squelchmoth 2.70.7 (see ScopedPluginDeletionHold)
++static std::atomic<int>& pluginDeletionHolds()   { static std::atomic<int> n { 0 }; return n; }
++static std::atomic<int>& pluginsDeletedCount()   { static std::atomic<int> n { 0 }; return n; }
++static std::atomic<int>& pluginDeletionsPutOff() { static std::atomic<int> n { 0 }; return n; }
++std::function<void (const juce::String&)>& pluginLifetimeNote()   { static std::function<void (const juce::String&)> f; return f; }
++static void notePluginLifetime (const juce::String& what)
++{
++    if (auto& f = pluginLifetimeNote())
++        f (what + (juce::MessageManager::existsAndIsCurrentThread() ? "" : "  [NOT on the window thread]"));
++}
++
+ struct AsyncPluginDeleter  : private juce::Timer,
+                              private juce::DeletedAtShutdown
+ {
+@@ -183,18 +194,29 @@ struct AsyncPluginDeleter  : private juce::Timer,
+         stopTimer();
+ 
+         while (plugins.size() > 0)
+-            timerCallback();
++            deleteOne();            // at shutdown nothing is being made any more: a hold left over must not keep them
+ 
+         clearSingletonInstance();
+     }
+ 
++    int numQueued() const       { return plugins.size(); }
++
+     JUCE_DECLARE_SINGLETON (AsyncPluginDeleter, false)
+ 
+     void deletePlugin (std::unique_ptr<juce::AudioPluginInstance> p)
+     {
+         if (p)
+         {
+-            plugins.add (p.release());
++            int waiting = 0;
++            const auto name = p->getName();
++
++            {
++                const juce::ScopedLock sl (queueLock);      // Squelchmoth 2.70.7: the queue is safe whichever thread lets a plug-in go
++                plugins.add (p.release());
++                waiting = plugins.size();
++            }
++
++            notePluginLifetime ("plug-in instance let go: " + name + " (" + juce::String (waiting) + " waiting to be deleted)");
+             startTimer (100);
+         }
+     }
+@@ -212,8 +234,8 @@ struct AsyncPluginDeleter  : private juce::Timer,
+     /** Deletes all the queued plugins now, rather than one per timer callback. */
+     void deleteQueuedPlugins()
+     {
+-        while (! plugins.isEmpty() && ! recursive)
+-            timerCallback();
++        while (! plugins.isEmpty() && ! recursive && pluginDeletionHolds().load() == 0)
++            deleteOne();
+     }
+ 
+     void timerCallback() override
+@@ -231,18 +253,49 @@ struct AsyncPluginDeleter  : private juce::Timer,
+         if (recursive)
+             return;
+ 
+-        CRASH_TRACER_PLUGIN (plugins.getLast()->getName().toUTF8());
++        // Squelchmoth 2.70.7: never while an instance is being made (the timer stays on and tries again)
++        if (pluginDeletionHolds().load() > 0)
++        {
++            pluginDeletionsPutOff().fetch_add (1);
++            return;
++        }
++
++        deleteOne();
++    }
++
++    void deleteOne()
++    {
++        if (recursive)
++            return;
++
++        std::unique_ptr<juce::AudioPluginInstance> going;
++
++        {
++            const juce::ScopedLock sl (queueLock);
++
++            if (plugins.isEmpty())
++                return;
++
++            going.reset (plugins.removeAndReturn (plugins.size() - 1));
++        }
++
++        const auto name = going->getName();
++        CRASH_TRACER_PLUGIN (name.toUTF8());
++        notePluginLifetime ("deleting plug-in instance: " + name);
+ 
+         const juce::ScopedValueSetter<bool> setter (recursive, true, false);
+ 
+         juce::Component modal;
+         modal.enterModalState (false);
+ 
+-        plugins.removeLast();
++        going.reset();
++        pluginsDeletedCount().fetch_add (1);
++        notePluginLifetime ("deleted plug-in instance: " + name);
+     }
+ 
+ private:
+     juce::OwnedArray<juce::AudioPluginInstance> plugins;
++    juce::CriticalSection queueLock;
+     bool recursive = false;
+     std::function<void()> onEmptyCallback;
+ 
+@@ -264,6 +317,25 @@ void deleteQueuedPlugins()
+         d->deleteQueuedPlugins();
+ }
+ 
++ScopedPluginDeletionHold::ScopedPluginDeletionHold()     { pluginDeletionHolds().fetch_add (1); }
++
++// (What was put off is deleted by the timer at its next turn, never here: this can run inside a plug-in's own call -
++// a plug-in asking to be restarted - and the instance waiting to be deleted may be the very one that is calling.)
++ScopedPluginDeletionHold::~ScopedPluginDeletionHold()    { pluginDeletionHolds().fetch_sub (1); }
++
++void queuePluginInstanceForDeletion (std::unique_ptr<juce::AudioPluginInstance> p)
++{
++    AsyncPluginDeleter::getInstance()->deletePlugin (std::move (p));
++}
++
++PluginDeletionCounts getPluginDeletionCounts()
++{
++    PluginDeletionCounts c;
++    if (auto d = AsyncPluginDeleter::getInstanceWithoutCreating()) c.queued = d->numQueued();
++    c.deleted = pluginsDeletedCount().load(); c.putOff = pluginDeletionsPutOff().load();
++    return c;
++}
++
+ void waitForPluginDeletion (std::function<void()> onComplete)
+ {
+     if (auto d = AsyncPluginDeleter::getInstanceWithoutCreating())
+@@ -1863,14 +1935,18 @@ void ExternalPlugin::startPluginInstanceCreation (const juce::PluginDescription&
+ 
+     auto& dm = engine.getDeviceManager();
+ 
++    // Squelchmoth 2.70.7: nothing is deleted from the timer until this instance is made (ScopedPluginDeletionHold)
++    notePluginLifetime ("making plug-in instance: " + description.name + " [" + description.pluginFormatName + "] ("
++                          + juce::String (getPluginDeletionCounts().queued) + " waiting to be deleted)");
+     if (requiresAsyncInstantiation (engine, description))
+     {
+         isAsyncInitialising = true;
++        auto hold = std::make_shared<ScopedPluginDeletionHold>();
+ 
+         // The plugin might be deleted before the instance is created so use a weak-ref
+         engine.getPluginManager().pluginFormatManager
+             .createPluginInstanceAsync (description, dm.getSampleRate(), dm.getBlockSize(),
+-                                        [ep = makeSafeRef (*this)]
++                                        [ep = makeSafeRef (*this), hold]
+                                         (auto instance, auto err)
+                                         {
+                                             if (! ep)
+@@ -1892,6 +1968,8 @@ void ExternalPlugin::startPluginInstanceCreation (const juce::PluginDescription&
+     }
+     else
+     {
++        const ScopedPluginDeletionHold hold;
++
+         if (auto newInstance = engine.getPluginManager().createPluginInstance (description,
+                                                                                dm.getSampleRate(), dm.getBlockSize(),
+                                                                                loadError))
+@@ -1909,6 +1987,7 @@ void ExternalPlugin::completePluginInstanceCreation (std::unique_ptr<juce::Audio
+         return;
+     }
+ 
++    notePluginLifetime ("made plug-in instance: " + newInstance->getName());
+     newInstance->enableAllBuses();
+     loadedInstance = LoadedInstance::create (*this, std::move (newInstance));
+     hasLoadedInstance = true;
+diff --git a/modules/tracktion_engine/plugins/external/tracktion_ExternalPlugin.h b/modules/tracktion_engine/plugins/external/tracktion_ExternalPlugin.h
+index 4ecc96d7..c91b9f8e 100644
+--- a/modules/tracktion_engine/plugins/external/tracktion_ExternalPlugin.h
++++ b/modules/tracktion_engine/plugins/external/tracktion_ExternalPlugin.h
+@@ -24,6 +24,32 @@ class ARAPluginBinding;
+     Handles lifecycle (async loading, state persistence), parameter bridging,
+     bus layout management, and dry/wet mixing for hosted third-party plugins.
+ */
++//==============================================================================
++/** Squelchmoth 2.70.7. A third-party plug-in instance that is let go is deleted a moment later, from a timer. A timer
++    fires whenever the message loop turns - and some plug-ins turn it inside their own start-up (licence checks, their
++    interface toolkit). So an old instance could be deleted in the MIDDLE of a new instance of the same plug-in being
++    made: on the owner's Mac that froze the program (and, before, damaged memory) when a session holding such a plug-in
++    could go wrong when a session holding such a plug-in was closed during playback and opened again. While one of
++    these objects exists, no queued instance is deleted; the timer deletes them at its next turn afterwards.
++*/
++struct ScopedPluginDeletionHold
++{
++    ScopedPluginDeletionHold();
++    ~ScopedPluginDeletionHold();
++    JUCE_DECLARE_NON_COPYABLE (ScopedPluginDeletionHold)
++};
++
++/** Deletes every queued third-party instance now (message thread; does nothing while a hold exists). */
++void deleteQueuedPlugins();
++/** How many instances wait to be deleted, how many have been deleted, and how many timer turns a hold has put off. */
++struct PluginDeletionCounts { int queued = 0, deleted = 0, putOff = 0; };
++PluginDeletionCounts getPluginDeletionCounts();
++/** One line for every third-party instance that is made, handed over to be deleted, and deleted - with the thread it
++    happened on. The host program hangs its trail on this, so a crash or a freeze report says which of them came last. */
++std::function<void (const juce::String&)>& pluginLifetimeNote();
++/** Test hook: puts an instance in the deletion queue the way a closing plug-in does. */
++void queuePluginInstanceForDeletion (std::unique_ptr<juce::AudioPluginInstance>);
++
+ class ExternalPlugin  : public Plugin
+ {
+ public:
 diff --git a/modules/tracktion_engine/plugins/tracktion_Plugin.cpp b/modules/tracktion_engine/plugins/tracktion_Plugin.cpp
 index 78b5ce99..2528141a 100644
 --- a/modules/tracktion_engine/plugins/tracktion_Plugin.cpp

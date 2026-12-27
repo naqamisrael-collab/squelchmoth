@@ -4304,6 +4304,48 @@ inline int runSelfTest()
         check (cg2.crashedWhileLoading && cg2.safeMode && CrashGuard::isPluginDisabled ("AudioUnit-Anything"), "crash while opening a session -> next launch is Safe Mode");
         CrashGuard::state() = {};
         CrashGuard::end();
+        {   // 2.70.7 a third-party instance waiting to be deleted is never deleted while another instance is being made
+            struct Stub : juce::AudioPluginInstance
+            {
+                std::atomic<int>& gone;
+                explicit Stub (std::atomic<int>& g) : gone (g) {}
+                ~Stub() override                                                        { gone.fetch_add (1); }
+                const juce::String getName() const override                             { return "Selftest Stub"; }
+                void prepareToPlay (double, int) override                               {}
+                void releaseResources() override                                        {}
+                void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+                double getTailLengthSeconds() const override                            { return 0.0; }
+                bool acceptsMidi() const override                                       { return false; }
+                bool producesMidi() const override                                      { return false; }
+                juce::AudioProcessorEditor* createEditor() override                     { return nullptr; }
+                bool hasEditor() const override                                         { return false; }
+                int getNumPrograms() override                                           { return 1; }
+                int getCurrentProgram() override                                        { return 0; }
+                void setCurrentProgram (int) override                                   {}
+                const juce::String getProgramName (int) override                        { return {}; }
+                void changeProgramName (int, const juce::String&) override              {}
+                void getStateInformation (juce::MemoryBlock&) override                  {}
+                void setStateInformation (const void*, int) override                    {}
+                void fillInPluginDescription (juce::PluginDescription& d) const override { d.name = "Selftest Stub"; }
+            };
+            auto turn = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+            te::pluginLifetimeNote() = [] (const juce::String& what) { CrashGuard::note (what); };
+            std::atomic<int> gone { 0 };
+            const auto before = te::getPluginDeletionCounts();
+            int goneInHold = -1, queuedInHold = -1, putOff = 0;
+            {
+                const te::ScopedPluginDeletionHold making;          // what the engine holds while it makes an instance
+                te::queuePluginInstanceForDeletion (std::make_unique<Stub> (gone));
+                turn (460);                                         // the deleter's 100 ms timer has had four turns
+                goneInHold = gone.load();
+                const auto c = te::getPluginDeletionCounts(); queuedInHold = c.queued - before.queued; putOff = c.putOff - before.putOff;
+            }
+            turn (360);
+            const auto after = te::getPluginDeletionCounts(); const auto tr = CrashGuard::trailText();
+            check (goneInHold == 0 && queuedInHold == 1 && putOff >= 2 && gone.load() == 1 && after.queued == before.queued && after.deleted == before.deleted + 1
+                   && tr.contains ("plug-in instance let go: Selftest Stub") && tr.contains ("deleted plug-in instance: Selftest Stub"),
+                   "2.70.7 a plug-in instance waiting to be deleted is left alone while another is being made, and deleted afterwards (" + juce::String (putOff) + " turns put off; the trail names it)");
+        }
        #if JUCE_MAC || JUCE_LINUX
         {   // 2.70.6 the hang watch: asked from another thread while this one is busy, it writes down this thread's call stack
             HangWatch::begin();
@@ -8333,6 +8375,35 @@ inline int runSelfTest()
                    "a track of a closed session still held by a window: the session is set aside, letting go later is safe (" + juce::String (counted) + " held, " + juce::String (aside) + " set aside)");
             call ("new_session", R"({"name":"Held C"})");
             check (session->lastSwitchHeld == 0 && (int) session->setAside.edits.size() == aside, "an ordinary change of session holds nothing and sets nothing aside");
+        }
+        // ---- 2.70.7 a closing session that holds third-party plug-ins is set aside with them and comes back when it is opened again
+        {
+            call ("new_session", R"({"name":"Kept A"})");
+            call ("add_track", R"({"kind":"audio","name":"Kept Mark"})");
+            const auto fileA = session->getFile(); const auto* editA = session->edit.get();
+            const int asideBefore = (int) session->setAside.edits.size(), backBefore = session->sessionsBroughtBack;
+            session->keepClosedSessions = true;                             // stands in for "holds a third-party plug-in"
+            call ("new_session", R"({"name":"Kept B"})");
+            const int asideMid = (int) session->setAside.edits.size();
+            const auto fileB = session->getFile(); const auto* editB = session->edit.get();
+            call ("open_session", R"({"path":")" + fileA.getFullPathName().replace ("\\", "/") + "\"}");
+            bool mark = false; for (auto t : session->getTracks()) if (t->getName() == "Kept Mark") mark = true;
+            const bool sameBack = session->edit.get() == editA && mark && session->sessionsBroughtBack == backBefore + 1 && session->edit->getTransport().isPlayContextActive();
+            const int asideAfterBack = (int) session->setAside.edits.size();       // A left the store, B went in
+            call ("add_track", R"({"kind":"audio","name":"Kept Later"})");          // the session that came back is a working one
+            const int tracksA = session->getTracks().size();
+            // B's file changes on disk while B is set aside: the copy must NOT come back, the file is loaded
+            fileB.appendText ("\n");
+            call ("open_session", R"({"path":")" + fileB.getFullPathName().replace ("\\", "/") + "\"}");
+            const bool freshB = session->edit.get() != editB && session->edit.get() != editA && session->sessionsBroughtBack == backBefore + 1;
+            // and A, saved with its new track when it closed, comes back once more with that track
+            call ("open_session", R"({"path":")" + fileA.getFullPathName().replace ("\\", "/") + "\"}");
+            const bool againA = session->edit.get() == editA && session->getTracks().size() == tracksA && session->sessionsBroughtBack == backBefore + 2;
+            session->keepClosedSessions = false;
+            call ("new_session", R"({"name":"Kept C"})");
+            check (asideMid == asideBefore + 1 && sameBack && asideAfterBack == asideBefore + 1 && freshB && againA,
+                   juce::String ("2.70.7 a session set aside with its plug-ins comes back as the same session when it is opened again, and a file changed on disk is loaded instead")
+                   + " (set aside " + juce::String (asideMid - asideBefore) + ", same " + juce::String ((int) sameBack) + ", fresh " + juce::String ((int) freshB) + ", again " + juce::String ((int) againA) + ")");
         }
                 call ("new_session", R"({"name":"Songbook"})");
                 const auto pv1 = call ("build_beat", R"({"style":"neo soul","seed":1,"preview":true})"), pv2 = call ("build_beat", R"({"style":"neo soul","seed":2,"preview":true})");

@@ -256,6 +256,7 @@ public:
         CrashGuard::begin (props->getFile().getParentDirectory(), juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown());
         MemoryWatch::begin();      // 2.70.5: does nothing unless this run was started in watch mode
         HangWatch::begin();        // 2.70.6: a freeze writes down where it is
+        te::pluginLifetimeNote() = [] (const juce::String& what) { CrashGuard::note (what); };      // 2.70.7: every third-party instance made, let go and deleted, in the trail
 
         auto ui = std::make_unique<SquelchmothUIBehaviour>();
         auto* uiRaw = ui.get();

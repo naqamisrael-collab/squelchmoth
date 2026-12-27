@@ -119,6 +119,18 @@ public:
         if (! f.existsAsFile())
             return false;
 
+        // 2.70.7: the session was set aside (it holds third-party plug-ins, or a window still held part of it) and its file
+        // has not changed since: the very same session comes back, its plug-ins already loaded, instead of a second copy
+        // being made beside it.
+        if (auto kept = takeSetAside (f))
+        {
+            CrashGuard::note ("the set-aside copy of " + f.getFileName() + " comes back (nothing is loaded again)");
+            ++sessionsBroughtBack;
+            replaceEdit (std::move (kept), f);
+            CrashGuard::setPhase ("running " + f.getFullPathName());
+            return true;
+        }
+
         CrashGuard::setPhase ("loading " + f.getFullPathName());
         MemoryWatch::check ("about to load " + f.getFileName());
         auto newEdit = te::loadEditFromFile (engine, f);
@@ -1127,7 +1139,8 @@ public:
             const auto closing = getFile().getFileName();
             edit->getTransport().stop (false, true);
             MemoryWatch::check ("playback of the closing session " + closing + " stopped");
-            if (std::exchange (saveOnNextReplace, true)) save();
+            const auto closingFile = getFile();
+            const bool closingSaved = std::exchange (saveOnNextReplace, true) && save();     // true: the file now holds exactly what the session holds
             MemoryWatch::check ("the closing session " + closing + " saved");
 
             // Let every view drop its references to the old Edit's tracks/plugins/clips
@@ -1148,15 +1161,40 @@ public:
                         for (auto c : ct->getClips()) if (c->getReferenceCount() > 1) { ++held; if (who.length() < 200) who << " clip '" << c->getName() << "' x" << c->getReferenceCount(); }
                 }
                 lastSwitchHeld = held;
+                auto setItAside = [&]
+                {
+                    for (auto pl : old->getPluginCache().getPlugins()) if (pl != nullptr && pl->windowState != nullptr) pl->windowState->closeWindowExplicitly();
+                    old->getTransport().freePlaybackContext();
+                    for (auto& k : setAside.edits) if (k.file == closingFile) k.mayComeBack = false;      // an older copy of the same file is out of date now
+                    // it may come back only if its file now holds exactly what it holds, and it is not the very file being opened
+                    // (opening the open session again means "load it from the file")
+                    const bool mayComeBack = closingSaved && closingFile.existsAsFile() && closingFile != f;
+                    setAside.edits.push_back ({ std::move (old), closingFile, closingFile.getSize(), mayComeBack ? juce::MD5 (closingFile).toHexString() : juce::String(),
+                                                mayComeBack, pluginAvailability() });
+                    MemoryWatch::check ("the closing session " + closing + " was set aside (its playback freed, nothing torn down)");
+                };
                 if (held > 0) CrashGuard::note ("the closing session was set aside: " + juce::String (held) + " of its objects were still held");
                 if (held > 0)
                 {
                     juce::Logger::writeToLog ("[session switch] " + juce::String (held) + " object(s) of the closing session are still held:" + who + " - the session is set aside, not torn down");
                     log.add ("Squelchmoth", "A window was still using part of the session that just closed. It was set aside safely (nothing is lost).");
-                    for (auto t : te::getAllTracks (*old)) for (auto* pl : t->pluginList.getPlugins()) if (pl != nullptr && pl->windowState != nullptr) pl->windowState->closeWindowExplicitly();
-                    old->getTransport().freePlaybackContext();
-                    setAside.edits.push_back (std::move (old));
-                    MemoryWatch::check ("the closing session " + closing + " was set aside (its playback freed, nothing torn down)");
+                    setItAside();
+                }
+                // 2.70.7: a session that holds third-party plug-ins is not torn down while the program runs. Tearing one down
+                // and then loading the same plug-in again froze the program on the owner's Mac (one equaliser was enough),
+                // and before that it damaged memory. Set aside, its plug-ins stay exactly as they are - stopped, their
+                // windows shut - which is the state every plug-in is built to sit in. (crash_recovery action
+                // plugin_sessions_tear_down switches this off for one run, to test the tearing down itself.)
+                else if (juce::String names; keepClosedSessions || thirdPartyPluginsIn (*old, &names) > 0)
+                {
+                    const int n = thirdPartyPluginsIn (*old);
+                    if (n > 0) CrashGuard::note ("the closing session holds " + juce::String (n) + " third-party plug-in(s):" + names);
+                    if (! tearDownPluginSessions)
+                    {
+                        CrashGuard::note ("the closing session was set aside with its plug-ins (not torn down)");
+                        ++pluginSessionsKept;
+                        setItAside();
+                    }
                 }
             }
             if (old != nullptr)
@@ -1187,8 +1225,48 @@ public:
 
     std::function<void (const juce::File&)> onEditOpened;
     int lastSwitchHeld = 0;   // objects of the last closed session that something still held (0 = clean)
+    int pluginSessionsKept = 0;           // 2.70.7: closed sessions set aside because they hold third-party plug-ins
+    bool tearDownPluginSessions = false;  // test switch: tear such sessions down as before
+    bool keepClosedSessions = false;      // test switch: set every closing session aside as if it held third-party plug-ins
+    int sessionsBroughtBack = 0;          // 2.70.7: times a set-aside session came back instead of being loaded again
+    /** 2.70.7: how many third-party plug-in instances a session holds (and, for the trail, which, with how many hold each). */
+    static int thirdPartyPluginsIn (te::Edit& e, juce::String* names = nullptr)
+    {
+        int n = 0;
+        for (auto pl : e.getPluginCache().getPlugins())
+            if (auto* ep = dynamic_cast<te::ExternalPlugin*> (pl))
+            {
+                ++n;
+                if (names != nullptr && names->length() < 110) *names << " " << ep->getName() << " x" << ep->getReferenceCount();
+            }
+        return n;
+    }
     /** Closed sessions that something still held (see replaceEdit). Never torn down: at exit they are simply left. */
-    struct SetAside { std::vector<std::unique_ptr<te::Edit>> edits; ~SetAside() { for (auto& e : edits) (void) e.release(); } } setAside;
+    struct Kept { std::unique_ptr<te::Edit> edit; juce::File file; juce::int64 fileSize = 0; juce::String fileSum; bool mayComeBack = false; juce::String plugins; };
+    /** Which third-party plug-ins a session would get if it were loaded now: Safe Mode, the plug-ins switched off, how many are
+        known. A set-aside session comes back only while this is what it was when the session was set aside. */
+    juce::String pluginAvailability() const
+    {
+        juce::String a (CrashGuard::state().safeMode ? "safe|" : "all|");
+        for (auto& d : CrashGuard::disabledPlugins()) a << d << ",";
+        return a << "|" << engine.getPluginManager().knownPluginList.getNumTypes();
+    }
+    struct SetAside { std::vector<Kept> edits; ~SetAside() { for (auto& k : edits) (void) k.edit.release(); } } setAside;
+    /** 2.70.7: the set-aside copy of this file, if there is one and the file is still exactly as that copy was saved.
+        (Before this, every session closed while a window still held part of it stayed in memory for good and a second copy
+        was loaded beside it the next time; now the one copy is the session.) */
+    std::unique_ptr<te::Edit> takeSetAside (const juce::File& f)
+    {
+        for (auto it = setAside.edits.begin(); it != setAside.edits.end(); ++it)
+            if (it->mayComeBack && it->edit != nullptr && it->file == f && f.getSize() == it->fileSize && it->plugins == pluginAvailability()
+                && juce::MD5 (f).toHexString() == it->fileSum)       // the file's very contents, not its date: only what was written when it closed
+            {
+                auto e = std::move (it->edit);
+                setAside.edits.erase (it);
+                return e;
+            }
+        return {};
+    }
 
     te::Engine& getEngine() { return engine; }
 
