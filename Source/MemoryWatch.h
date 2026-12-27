@@ -113,7 +113,9 @@ namespace MemoryWatch
     {
        #if JUCE_MAC
         const auto app = juce::File::getSpecialLocation (juce::File::currentApplicationFile).getFullPathName();
-        const auto cmd = "(sleep 2; /usr/bin/open -n " + app.quoted ('\'') + ") >/dev/null 2>&1 &";
+        // 2.70.8: the new copy must not inherit this run's watch settings ("open" hands the environment on - a restart
+        // out of a watched run was a watched run again, whatever had been asked)
+        const auto cmd = "(sleep 2; /usr/bin/env -u SQUELCH_MEMORY_WATCH -u MallocNanoZone -u MallocScribble /usr/bin/open -n " + app.quoted ('\'') + ") >/dev/null 2>&1 &";
         (void) std::system (cmd.toRawUTF8());
        #elif JUCE_LINUX
         const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName();

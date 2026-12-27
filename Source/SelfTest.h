@@ -4304,6 +4304,27 @@ inline int runSelfTest()
         check (cg2.crashedWhileLoading && cg2.safeMode && CrashGuard::isPluginDisabled ("AudioUnit-Anything"), "crash while opening a session -> next launch is Safe Mode");
         CrashGuard::state() = {};
         CrashGuard::end();
+        {   // 2.70.8 a meter that goes without being taken off its measurer takes itself off; a measurer that goes first leaves its meters safe
+            auto m = std::make_unique<te::LevelMeasurer>();
+            juce::AudioBuffer<float> buf (2, 64); buf.clear(); buf.setSample (0, 0, 0.5f);
+            bool wasOn = false; float heard = -100.0f;
+            {
+                te::LevelMeasurer::Client gone;
+                m->addClient (gone); wasOn = gone.getMeasurer() == m.get();
+                m->processBuffer (buf, 0, 64); heard = gone.getAndClearAudioLevel (0).dB;
+            }                                                   // destroyed with no removeClient(): what the master strip did when a session closed
+            m->processBuffer (buf, 0, 64);                      // used to write the levels into the destroyed meter
+            te::LevelMeasurer::Client stays, moves; te::LevelMeasurer other;
+            m->addClient (stays); m->addClient (moves); other.addClient (moves);       // a client is on one measurer at a time
+            const bool moved = moves.getMeasurer() == &other;
+            m->processBuffer (buf, 0, 64);
+            const float movedHeard = moves.getAndClearAudioLevel (0).dB;               // nothing: it left the first measurer
+            m.reset();                                          // the measurer goes first
+            const bool freed = stays.getMeasurer() == nullptr;
+            stays.detach(); moves.detach();                     // both harmless
+            check (wasOn && heard > -7.0f && heard < -5.0f && moved && movedHeard < -90.0f && freed && moves.getMeasurer() == nullptr,
+                   "2.70.8 a meter destroyed without being taken off its measurer takes itself off, and a measurer destroyed first leaves its meters safe");
+        }
         {   // 2.70.7 a third-party instance waiting to be deleted is never deleted while another instance is being made
             struct Stub : juce::AudioPluginInstance
             {

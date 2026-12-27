@@ -24,10 +24,15 @@ class PeakReader
 {
 public:
     ~PeakReader()   { setMeasurer (nullptr); }
-    void setMeasurer (te::LevelMeasurer* m, bool oldOneStillExists = true)
+    /** 2.70.8: the client knows which measurer it is on and whether that one still exists (see LevelMeasurer::Client), so
+        it is ALWAYS taken off. This used to be skipped whenever the caller guessed the old measurer "may be gone" - and when
+        a session closed, the guess was wrong: the master strip was destroyed while still on the closing session's master
+        meter, and the audio thread wrote levels into the freed strip until that session's playback was let go. That was
+        the damaged memory behind the program closing or freezing after a change of session. */
+    void setMeasurer (te::LevelMeasurer* m, bool = true)
     {
-        if (m == measurer) return;
-        if (measurer != nullptr && oldOneStillExists) measurer->removeClient (client);
+        if (m == measurer && client.getMeasurer() == m) return;
+        client.detach();
         measurer = m;
         if (measurer != nullptr) measurer->addClient (client);
     }
@@ -36,6 +41,7 @@ public:
     {
         if (seenReset != clipIndicatorResetCounter()) resetPeak();
         if (measurer == nullptr) return;
+        if (client.getMeasurer() == nullptr) { measurer = nullptr; return; }      // its measurer has gone
         feed (client.getAndClearAudioLevel (0).dB, client.getAndClearAudioLevel (1).dB);
     }
     /** Feed one reading per channel (used for tap-based meters too, so ballistics match exactly). */

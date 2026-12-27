@@ -510,7 +510,7 @@ namespace Skins
                         measurer->addClient (client);
                     }
         }
-        ~Viz() override   { if (measurer != nullptr) measurer->removeClient (client); }
+        ~Viz() override   { client.detach(); }
 
         float v (const juce::String& name, float fallback = 0.5f) const   { auto it = handles.find (name); return it != handles.end() ? it->second->get() : fallback; }
         Handle* h (const juce::String& name) const                          { auto it = handles.find (name); return it != handles.end() ? it->second : nullptr; }
@@ -3027,7 +3027,7 @@ namespace Skins
             startTimerHz (24);
         }
 
-        ~SkinEditor() override   { if (trackMeter != nullptr) trackMeter->removeClient (meterClient); plugin.edit.flushPluginStateIfNeeded (plugin); }
+        ~SkinEditor() override   { meterClient.detach(); plugin.edit.flushPluginStateIfNeeded (plugin); }
         static constexpr int meterColumn = 92;
 
         bool allowWindowResizing() override                                 { return spec.resizable; }

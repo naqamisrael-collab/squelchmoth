@@ -5645,6 +5645,95 @@ index 9000b7e2..37c30eec 100644
  
      //==============================================================================
      void initialisePlugin (double sampleRateToUse, int blockSizeToUse);
+diff --git a/modules/tracktion_engine/playback/tracktion_LevelMeasurer.cpp b/modules/tracktion_engine/playback/tracktion_LevelMeasurer.cpp
+index 65aa6986..5738ba2e 100644
+--- a/modules/tracktion_engine/playback/tracktion_LevelMeasurer.cpp
++++ b/modules/tracktion_engine/playback/tracktion_LevelMeasurer.cpp
+@@ -49,6 +49,25 @@ LevelMeasurer::LevelMeasurer()
+ LevelMeasurer::~LevelMeasurer()
+ {
+     TRACKTION_ASSERT_MESSAGE_THREAD
++
++    // Squelchmoth 2.70.8: clients that outlive this measurer must not come back to it
++    const std::scoped_lock sl (clientsMutex);
++
++    for (auto c : clients)
++        c->owner = nullptr;
++
++    clients.clear();
++}
++
++LevelMeasurer::Client::~Client()
++{
++    detach();
++}
++
++void LevelMeasurer::Client::detach() noexcept
++{
++    if (auto o = owner)
++        o->removeClient (*this);
+ }
+ 
+ //==============================================================================
+@@ -288,15 +307,22 @@ void LevelMeasurer::setMode (LevelMeasurer::Mode m)
+ 
+ void LevelMeasurer::addClient (Client& c)
+ {
++    // Squelchmoth 2.70.8: a client is on one measurer at a time, and knows which
++    if (c.owner != nullptr && c.owner != this)
++        c.owner->removeClient (c);
++
+     const std::scoped_lock sl (clientsMutex);
+-    jassert (! clients.contains (&c));
+-    clients.add (&c);
++    clients.addIfNotAlreadyThere (&c);
++    c.owner = this;
+ }
+ 
+ void LevelMeasurer::removeClient (Client& c)
+ {
+     const std::scoped_lock sl (clientsMutex);
+     clients.removeFirstMatchingValue (&c);
++
++    if (c.owner == this)
++        c.owner = nullptr;
+ }
+ 
+ void LevelMeasurer::setShowMidi (bool show)
+diff --git a/modules/tracktion_engine/playback/tracktion_LevelMeasurer.h b/modules/tracktion_engine/playback/tracktion_LevelMeasurer.h
+index 60e9eca3..cf394b45 100644
+--- a/modules/tracktion_engine/playback/tracktion_LevelMeasurer.h
++++ b/modules/tracktion_engine/playback/tracktion_LevelMeasurer.h
+@@ -64,6 +64,19 @@ public:
+     {
+         Client() = default;
+ 
++        /** Squelchmoth 2.70.8: a client takes itself off its measurer when it goes. Before this, a meter that was
++            destroyed without removeClient() left its address in the measurer's list, and the audio thread went on
++            writing levels into memory that had been given back - damage that closed or froze the program at some
++            later, innocent line. */
++        ~Client();
++
++        /** The measurer this client is on, or nullptr (on none, or its measurer has gone). */
++        LevelMeasurer* getMeasurer() const noexcept         { return owner; }
++
++        /** Takes the client off whichever measurer it is on. Safe when it is on none and when the measurer has
++            already been destroyed - so a meter never needs to know which of the two outlives the other. */
++        void detach() noexcept;
++
+         int getNumChannelsUsed() const noexcept;
+         void reset() noexcept;
+         bool getAndClearOverload() noexcept;
+@@ -94,6 +107,9 @@ public:
+         bool clearPeak = true;
+ 
+         juce::SpinLock mutex;
++
++        friend class LevelMeasurer;
++        LevelMeasurer* owner = nullptr;     // set by addClient / removeClient / the measurer's destructor (message thread)
+     };
+ 
+     //==============================================================================
 diff --git a/modules/tracktion_engine/plugins/airwindows/tracktion_AirWindows.h b/modules/tracktion_engine/plugins/airwindows/tracktion_AirWindows.h
 index 43183a20..cd021c62 100644
 --- a/modules/tracktion_engine/plugins/airwindows/tracktion_AirWindows.h

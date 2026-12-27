@@ -74,7 +74,8 @@ private:
     static float prop (float db)   { return juce::jlimit (0.0f, 1.0f, (db + 48.0f) / 51.0f); }
     void detach (bool contextStillExists)
     {
-        if (ctx != nullptr && contextStillExists) ctx->masterLevels.removeClient (client);
+        juce::ignoreUnused (contextStillExists);
+        client.detach();        // 2.70.8: the client knows whether its measurer still exists - it is always taken off
         ctx = nullptr;
     }
     void timerCallback() override
