@@ -85,6 +85,7 @@
 #include "Analyzer.h"
 #include "MainComponent.h"
 #include "Licence.h"
+#include "LoadNote.h"
 #include "SelfTest.h"
 
 class SquelchmothApp : public juce::JUCEApplication,
@@ -99,6 +100,67 @@ public:
         auto cl = getCommandLineParameters();
         return cl.contains ("--selftest") || cl.contains ("--preset-audit") || cl.contains ("--render-faces") || cl.contains ("--cpu-bench") || cl.contains ("--site-shots") || cl.contains ("--voice-demo") || cl.contains ("--make-") || cl.contains ("--check-key") || cl.contains ("--dump-catalog") || cl.contains ("PluginScan");
     }
+
+   #if JUCE_MAC
+    /** 2.70.9: a copy opened straight from its download folder is a different program to the Dock than the copy in
+        Applications - each folder it has been opened from shows as its own Squelchmoth icon among the recent programs
+        (three of them on the owner's Mac after three test builds). So a copy that is not in Applications says so once
+        and offers to run the installer that came with it, which replaces the copy in Applications and opens that. */
+    static juce::File installerNearThisCopy()
+    {
+        auto app = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
+        auto beside = app.getSiblingFile ("Install Squelchmoth.app");
+        if (beside.isDirectory()) return beside;
+        // opened by macOS from a read-only stand-in of the download: look where downloads are unzipped, newest first
+        juce::File best; juce::Time bestTime;
+        const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+        auto consider = [&] (const juce::File& folder)
+        {
+            const auto f = folder.getChildFile ("Install Squelchmoth.app");
+            if (f.isDirectory() && folder.getChildFile ("Squelchmoth.app").isDirectory() && (best == juce::File() || f.getLastModificationTime() > bestTime)) { best = f; bestTime = f.getLastModificationTime(); }
+        };
+        for (auto* sub : { "Downloads", "Desktop", "Documents" })       // the unzipped folder, or a folder holding it: two levels, no deeper
+            for (const auto& d1 : juce::RangedDirectoryIterator (home.getChildFile (sub), false, "*", juce::File::findDirectories))
+            {
+                consider (d1.getFile());
+                if (d1.getFile().getFileName().containsIgnoreCase ("squelchmoth"))
+                    for (const auto& d2 : juce::RangedDirectoryIterator (d1.getFile(), false, "*", juce::File::findDirectories))
+                        consider (d2.getFile());
+            }
+        return best;
+    }
+    void offerToInstallIfRunFromElsewhere()
+    {
+        const auto app = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
+        const auto path = app.getFullPathName();
+        const auto userApps = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Applications").getFullPathName() + "/";
+        if (! path.endsWithIgnoreCase (".app") || path.startsWith ("/Applications/") || path.startsWith (userApps)) return;
+        session->log.add ("Squelchmoth", "This copy is not in Applications: it shows as its own icon in the Dock. Install Squelchmoth (in the folder it came in) puts it there.", false);
+        if (props->getBoolValue ("mac_installOfferDeclined_" + juce::String (ProjectInfo::versionString).replaceCharacter ('.', '_'), false)) return;
+        juce::Timer::callAfterDelay (2500, [this]
+        {
+            const auto installer = installerNearThisCopy();
+            const auto v = juce::String (ProjectInfo::versionString);
+            if (! installer.isDirectory())
+            {
+                Ui::message (juce::MessageBoxIconType::InfoIcon, "Squelchmoth " + v + " is not in Applications",
+                             "This copy was opened straight from the folder it was unzipped into. Each copy opened that way shows as its own Squelchmoth icon in the Dock.\n\n"
+                             "To have one Squelchmoth: quit, then open \"Install Squelchmoth\" in that folder. It replaces the copy in Applications and keeps your sessions, settings and licence.");
+                return;
+            }
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Install Squelchmoth " + v + " in Applications?",
+                "This copy was opened straight from the folder it was unzipped into. Each copy opened that way shows as its own Squelchmoth icon in the Dock.\n\n"
+                "Install puts this version in Applications (replacing the older one there), keeps your sessions, settings and licence, and opens it from there.",
+                "Install", "Not now", nullptr,
+                juce::ModalCallbackFunction::create ([this, installer, v] (int r)
+                {
+                    if (r != 1) { props->setValue ("mac_installOfferDeclined_" + v.replaceCharacter ('.', '_'), true); props->saveIfNeeded(); return; }
+                    if (session != nullptr && session->edit != nullptr && session->savingAllowed()) session->save();
+                    installer.startAsProcess();      // it asks once, closes this copy, replaces the one in Applications and offers to open it
+                }));
+        });
+    }
+   #endif
 
     void initialise (const juce::String& commandLine) override
     {
@@ -256,7 +318,7 @@ public:
         CrashGuard::begin (props->getFile().getParentDirectory(), juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown());
         MemoryWatch::begin();      // 2.70.5: does nothing unless this run was started in watch mode
         HangWatch::begin();        // 2.70.6: a freeze writes down where it is
-        te::pluginLifetimeNote() = [] (const juce::String& what) { CrashGuard::note (what); };      // 2.70.7: every third-party instance made, let go and deleted, in the trail
+        te::pluginLifetimeNote() = [] (const juce::String& what) { CrashGuard::note (what); LoadNote::heard (what); };      // 2.70.7: every third-party instance made, let go and deleted, in the trail
 
         auto ui = std::make_unique<SquelchmothUIBehaviour>();
         auto* uiRaw = ui.get();
@@ -410,6 +472,7 @@ public:
         juce::File toOpen (commandLine.unquoted().trim());
         if (! toOpen.existsAsFile())
             toOpen = juce::File (props->getValue ("lastSession"));
+        LoadNote::enabled() = true;       // 2.70.9: from here on (the session opened at start-up included) a loading third-party plug-in is named on screen
         if (! (toOpen.existsAsFile() && session->openSession (toOpen)))
             session->newSession ("My First Session");
 
@@ -422,6 +485,9 @@ public:
             tunnel->startTunnel (server->getPort());
 
         mainWindow = std::make_unique<MainWindow> (*session, *tools, *server, *tunnel, *scanner, *props, *licence);
+       #if JUCE_MAC
+        offerToInstallIfRunFromElsewhere();
+       #endif
         if (auto why = CrashGuard::explanation(); why.isNotEmpty())
         {
             session->log.add ("Squelchmoth", why.upToFirstOccurrenceOf ("\n", false, false), false);
@@ -478,6 +544,7 @@ public:
             props->setValue ("lastSession", session->getFile().getFullPathName());
             props->saveIfNeeded();
         }
+        LoadNote::end();
         mainWindow.reset();
         autoSaver.reset();
         tunnel.reset();

@@ -4304,6 +4304,25 @@ inline int runSelfTest()
         check (cg2.crashedWhileLoading && cg2.safeMode && CrashGuard::isPluginDisabled ("AudioUnit-Anything"), "crash while opening a session -> next launch is Safe Mode");
         CrashGuard::state() = {};
         CrashGuard::end();
+        {   // 2.70.9 a loading third-party plug-in is named on screen before it is made, and the note goes when the window thread is free
+            const bool was = LoadNote::enabled(); LoadNote::enabled() = true; const int before = LoadNote::shownCount();
+            LoadNote::heard ("making plug-in instance: Selftest Comp Stereo [VST3] (0 waiting to be deleted)");
+            const bool up = LoadNote::panel() != nullptr && LoadNote::panel()->isOnDesktop() && LoadNote::panel()->isVisible();
+            const auto shot = up ? LoadNote::panel()->createComponentSnapshot (LoadNote::panel()->getLocalBounds(), true, 1.0f) : juce::Image();
+            int inked = 0; if (shot.isValid()) { const auto bgc = shot.getPixelAt (4, 4); for (int y = 14; y < 40; y += 2) for (int x = 16; x < 400; x += 2) if (shot.getPixelAt (x, y) != bgc) ++inked; }
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (600);        // the window thread turns, but the plug-in is not ready: the note stays
+            const bool stays = LoadNote::panel() != nullptr && LoadNote::panel()->isVisible();
+            LoadNote::heard ("made plug-in instance: Selftest Comp Stereo");
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
+            const bool gone = LoadNote::panel() != nullptr && ! LoadNote::panel()->isVisible() && ! LoadNote::panel()->isOnDesktop();
+            LoadNote::heard ("making plug-in instance: Selftest Gone [AudioUnit] (0 waiting to be deleted)");
+            LoadNote::heard ("could not make plug-in instance: Selftest Gone - not found");
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
+            const bool goneAfterFailure = LoadNote::panel() != nullptr && ! LoadNote::panel()->isVisible();
+            check (up && inked > 60 && stays && gone && goneAfterFailure && LoadNote::shownCount() == before + 2 && LoadNote::lastShown() == "Selftest Gone",
+                   "2.70.9 a loading third-party plug-in is named on screen before it is made; the note stays while it loads and goes when it is ready or has failed (" + juce::String (inked) + " lettered points)");
+            LoadNote::panel().reset(); LoadNote::enabled() = was;
+        }
         {   // 2.70.8 a meter that goes without being taken off its measurer takes itself off; a measurer that goes first leaves its meters safe
             auto m = std::make_unique<te::LevelMeasurer>();
             juce::AudioBuffer<float> buf (2, 64); buf.clear(); buf.setSample (0, 0, 0.5f);
