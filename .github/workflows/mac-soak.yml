@@ -1,0 +1,87 @@
+name: Mac soak (session switches with plug-ins, with the memory checks of macOS)
+
+# Runs the shipped Mac download on real Macs, loads Audio Unit plug-ins that every Mac has, and opens sessions in turn
+# during playback: once as it is, once with freed memory scribbled over and the heap checked as it goes, and once under
+# Guard Malloc, which stops the program at the very instruction that touches memory it no longer owns.
+
+on:
+  push:
+    branches: [ "soak-**" ]          # a soak branch carries the download to test in dist/
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac-soak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  soak:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: intel
+            runner: macos-15-intel
+            zip: Squelchmoth-Mac-Intel.zip
+            dir: Squelchmoth-Intel
+          - arch: applesilicon
+            runner: macos-15
+            zip: Squelchmoth-Mac-AppleSilicon.zip
+            dir: Squelchmoth-AppleSilicon
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip like a customer
+        run: |
+          uname -m; sw_vers
+          ditto -x -k "dist/${{ matrix.zip }}" m
+          APP="$PWD/m/${{ matrix.dir }}/Squelchmoth.app"
+          xattr -dr com.apple.quarantine "$APP" || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          mkdir -p out
+
+      - name: A sound device (the runners have none)
+        continue-on-error: true
+        run: |
+          system_profiler SPAudioDataType | head -30 || true
+          brew install --cask blackhole-2ch 2>&1 | tail -5 || true
+          sudo killall coreaudiod 2>/dev/null || true
+          sleep 5
+          system_profiler SPAudioDataType | head -40 || true
+
+      - name: Microphone permission (the program opens the input when it starts; a prompt nobody answers would hold it)
+        continue-on-error: true
+        run: |
+          BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist"); echo "bundle id: $BID"
+          for DB in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceMicrophone','$BID',0,2,3,1,'UNUSED',0);" 2>&1 | tail -1
+            sudo sqlite3 "$DB" "select service, client, auth_value from access where service='kTCCServiceMicrophone';" 2>&1 | head -8
+          done
+
+      - name: Run 1 - as shipped
+        continue-on-error: true
+        run: bash tests/soak/run_mac.sh plain 10 --beat --minutes=30
+
+      - name: Run 2 - freed memory scribbled, heap checked every 2000 allocations
+        continue-on-error: true
+        run: bash tests/soak/run_mac.sh scribble 8 --beat --minutes=45
+
+      - name: Run 3 - Guard Malloc
+        continue-on-error: true
+        run: bash tests/soak/run_mac.sh gmalloc 6 --slow --minutes=60
+
+      - name: Save results to the mac-soak-results branches (readable with git)
+        if: always()
+        run: |
+          ls -la out
+          echo "run: ${{ github.run_id }}  sha: ${{ github.sha }}  arch: ${{ matrix.arch }} ($(uname -m), macOS $(sw_vers -productVersion))  $(date -u)" > out/README.txt
+          cd out
+          git init -q -b mac-soak-results-${{ matrix.arch }}
+          git config user.name "mac-soak"; git config user.email "actions@github.com"
+          git add -A; git commit -qm "Mac soak results (${{ matrix.arch }}) for ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" mac-soak-results-${{ matrix.arch }}
