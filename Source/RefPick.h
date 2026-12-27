@@ -159,6 +159,18 @@ namespace RefBank
             // the balance is the Ear's own (bass, chords, tune each in its place under the drums). A single reference's
             // balance, read off a finished mix, moved the music as much as ten decibels from one beat to the next.
             o->setProperty ("ref_group", group); o->setProperty ("song_style", group); o->setProperty ("song_pick", songPick);
+            // 2.70.4: write true - the Song Writer composes a new piece for this seed instead of playing a written one
+            if (has ("write") && (bool) a["write"])
+                if (const auto* w = Songbook::compose (group, (juce::uint32) seed))
+                {
+                    static const char* const kn[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+                    if (! a.hasProperty ("key")) o->setProperty ("key", juce::String (kn[w->song.keyRoot % 12]));
+                    if (! a.hasProperty ("bpm")) o->setProperty ("bpm", (double) juce::jlimit (w->song.bpmLo, w->song.bpmHi, (int) std::round (bpm)));
+                    o->setProperty ("song_write", true);
+                    note = "Written new by the Song Writer (" + group + ", seed " + juce::String (seed) + "): the harmony, the hand's voicings, the pickups, the tune, its answers, the 808 line and the drums were composed for this seed - it is not one of the pieces written by hand. "
+                           + w->summary + "\n  write false plays a written piece instead.";
+                    return out;
+                }
             note = "Written from the Songbook (" + group + ", loop " + juce::String (songPick) + " of " + juce::String ((int) book.size()) + "" + juce::String (fromHeard ? ": one reference beat of the style heard part by part - its drum pattern, its chord movement, an 808 or bass on its kicks, a new tune on the rhythm of its tune)" : ": drums, bass, chords and tune written by hand in the style)")
                  + (took.isEmpty() ? juce::String() : (fromHeard ? ", at that beat's tempo and key: " : r != nullptr ? ", at the tempo and key of a reference of that style: " : ": ") + took.joinIntoString (", "))
                  + ". song chooses another loop; reference false builds from the style record alone.";

@@ -407,7 +407,7 @@ namespace Songbook
                 const double in = e.pos - lb * 16.0; if (in >= untilStep) continue;
                 const double start = secBar * 4.0 + stepBeat (in), endStep = untilStep < 16.0 ? juce::jmin (in + e.len, untilStep) : in + e.len;   // a held note may cross the bar line
                 const double len = (endStep >= 16.0 ? 4.0 + (endStep - 16.0) * 0.25 : stepBeat (endStep)) - stepBeat (in);
-                int pitch = base + e.semis; while (pitch < lo) pitch += 12; while (pitch > hi) pitch -= 12;
+                int pitch = base + e.semis; while (pitch < lo) pitch += 12; while (pitch > hi && ! (glides && e.glide && hi < 40)) pitch -= 12;      // (a glide up out of a narrow 808 compass keeps its octave)
                 if (glides && e.glide && ! into.notes.empty() && into.notes.back().start < start) into.notes.back().length = juce::jmax (into.notes.back().length, start - into.notes.back().start + 0.12);
                 into.notes.push_back ({ pitch, juce::jmax (0.0, start - early + (glides ? 0.0 : (rnd.nextDouble() - 0.5) * 0.012)), juce::jmax (0.12, len * (glides ? 1.0 : contour > 0.0 ? 1.0 : 0.94) - (glides ? 0.02 : 0.0)),
                                         vel (v0 + e.accent * 14 + juce::roundToInt (contour * (e.semis - tuneLow)), contour > 0.0 ? 3 : 5) });   // contour: a phrase swells as it climbs, the way a hand plays it
@@ -462,7 +462,9 @@ namespace Songbook
                 // the bass: an 808 or a played bass, as written
                 if (drumsHere)
                 {
-                    if (s.bass808) line (sc, bassLine, bassBars, b, b, bassBase, 112, true, until, 22, 50);
+                    // 2.70.4: the 808 of a piece written whole stays between C#1 and C2 (35 to 65 Hz), whatever the key: twelve
+                    // composed drafts put roots at 70 and 83 Hz, where the reference beats' 808s do not sit
+                    if (s.bass808) line (sc, bassLine, bassBars, b, b, bassBase, 112, true, until, whole ? 25 : 22, whole ? 36 : 50);
                     else           line (bc, bassLine, bassBars, b, b, bassBase, 100, false, until, juce::jmax (24, bassRange.first) + 12 * s.bassOctave, (isRecorded (sound (s.bassSound, "")) ? bassRange.second : 58) + 12 * s.bassOctave);
                 }
 
@@ -584,8 +586,10 @@ namespace Songbook
             for (auto& sec : p.sections)
             {   // keys and tune playing alone are carried up, or the intro sits twelve decibels under the hook it leads to
                 const juce::String nm = sec.name;
-                if (nm == "Intro") { p.lifts.push_back ({ "Chords", sec.bar, sec.bars, 6.5, false }); p.lifts.push_back ({ "Melody", sec.bar, sec.bars, 6.5, false }); }
-                if (nm == "Outro") { p.lifts.push_back ({ "Chords", sec.bar, sec.bars, 5.5, true }); p.lifts.push_back ({ "Melody", sec.bar, sec.bars, 5.5, true }); }
+                // (2.70.4: measured on twelve composed pieces, 6.5 dB left the intro 10 dB under the hook; the piece that passed
+                // had it 5.6 under and its outro 7.5 under)
+                if (nm == "Intro") { p.lifts.push_back ({ "Chords", sec.bar, sec.bars, 10.5, false }); p.lifts.push_back ({ "Melody", sec.bar, sec.bars, 10.5, false }); }
+                if (nm == "Outro") { p.lifts.push_back ({ "Chords", sec.bar, sec.bars, 10.0, true }); p.lifts.push_back ({ "Melody", sec.bar, sec.bars, 10.0, true }); }
             }
         for (auto* t : { &drums, &sub, &bass, &keys, &pad, &lead, &counter }) if (! t->clips.empty()) p.tracks.push_back (std::move (*t));
         return p;
@@ -593,3 +597,4 @@ namespace Songbook
 }
 
 #include "SongbookSongs.h"
+#include "SongWriter.h"

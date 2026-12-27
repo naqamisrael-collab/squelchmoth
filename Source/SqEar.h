@@ -103,7 +103,9 @@ namespace SqEar
         if (role == "sub" || role == "bass" || role == "808") return { 5.5, 1.5 };
         // 2.70.3 the answer of a written piece (a music box in the gaps of the tune): it plays a tenth of the time, so it was
         // taken for stabs and stood 3 dB over the drums; put under the tune by hand, the beat passed the owner's ear
-        if (role == "answer") return { 10.0, 3.0 };
+        // (2.70.4: 14, not 10. On a composed piece 10 left the music 2.8 dB brighter above 2 kHz than the reference beats and 5 dB
+        // brighter than the piece that passed; with the answer 4 dB lower it measured within a decibel of the references)
+        if (role == "answer") return { 14.0, 3.0 };
         if (on < 0.2) return { -3.0, 3.5 };                                   // stabs and hits: loud while they sound, silent the rest
         if (role == "chords") return { on > 0.6 ? (soft ? 9.0 : 10.0) : 5.0, 2.0 };
         if (role == "pad") return { 13.0, 2.5 };

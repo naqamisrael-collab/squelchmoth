@@ -8381,6 +8381,26 @@ inline int runSelfTest()
                     }
                     // the caller's own drum rows are played inside the written piece
                     const auto pvRows = call ("build_beat", R"({"style":"pain rap","seed":1,"preview":true,"kick_phrase":"x..x..x.........|x.........x....."})");
+                    {   // ---- 2.70.4 the Song Writer: a new piece for every seed
+                        juce::StringArray tunes, plansUsed; int sound = 0, wholeBeats = 0, keysFine = 0;
+                        for (juce::uint32 sd = 1; sd <= 24; ++sd)
+                            if (const auto* w = Songbook::compose ("pain rap", sd))
+                            {
+                                if (Songbook::check (w->song).isEmpty()) ++sound;
+                                tunes.addIfNotAlreadyThere (w->song.melody); plansUsed.addIfNotAlreadyThere (juce::String (w->plan));
+                                if (w->song.keyRoot >= 6 && w->song.keyRoot <= 9) ++keysFine;
+                                const auto plan = Songbook::write (w->song, 0.0, w->song.keyRoot, sd, 0); int parts = 0, lowest = 200;
+                                for (auto& t : plan.tracks) { int n = 0; for (auto& c : t.clips) for (auto& nt : c.notes) { ++n; if (t.role == "808") lowest = juce::jmin (lowest, nt.pitch); } if (n > 20) ++parts; }
+                                if (parts >= 6 && plan.totalBars == 76 && lowest >= 25) ++wholeBeats;
+                            }
+                        bool authored = false; for (auto& sg : Songbook::songs()) if (sg.melody != nullptr && tunes.contains (juce::String (sg.melody))) authored = true;
+                        check (sound == 24 && tunes.size() == 24 && plansUsed.size() >= 6 && wholeBeats == 24 && keysFine == 24 && ! authored && Songbook::compose ("pain rap", 3u) == Songbook::compose ("pain rap", 3u),
+                               "2.70.4 the Song Writer composes a new pain rap piece for every seed: 24 seeds, " + juce::String (sound) + " sound, " + juce::String (tunes.size()) + " different tunes on " + juce::String (plansUsed.size())
+                                 + " harmonic plans, " + juce::String (wholeBeats) + " whole beats with the 808 at C#1 or above, none of them a hand-written tune, the same seed the same piece");
+                        const auto pvW = call ("build_beat", R"({"style":"pain rap","seed":7,"write":true,"preview":true})"), pvP = call ("build_beat", R"({"style":"pain rap","seed":7,"preview":true})");
+                        check (pvW.contains ("Written new by the Song Writer") && pvW.contains ("tune:") && ! pvP.contains ("Song Writer") && pvP.contains ("Written from the Songbook"),
+                               "build_beat write true composes; without it a written piece is played, and the two are told apart in the answer");
+                    }
                     const auto pv5 = call ("build_beat", R"({"style":"pain rap","seed":5,"preview":true})"), pv3 = call ("build_beat", R"({"style":"pain rap","seed":3,"preview":true})");
                     check (pvRows.contains ("G minor") && pv5.contains ("Ab minor") && pv3.contains ("A minor"), "a piece written whole is built in its home key, and a key up when the seed comes round");
                     const auto pvChords = call ("build_beat", R"({"style":"pain rap","seed":1,"preview":true,"chords":"i - VI - iv - V"})");
