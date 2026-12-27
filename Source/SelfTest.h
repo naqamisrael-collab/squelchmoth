@@ -4268,8 +4268,8 @@ inline int runSelfTest()
                "Playback Engine: host processors, CPU usage limit and cache size are set");
         check (::dynamicPluginProcessingEnabled().load(), "Dynamic Plug-in Processing reaches the engine");
         auto peAuto = juce::JSON::parse (call ("playback_engine", R"({"host_processors":0,"cpu_usage_limit":95,"disk_cache_seconds":6})"));
-        check (Prefs::automaticProcessorsFor (2, 4) == 1 && Prefs::automaticProcessorsFor (1, 2) == 1 && Prefs::automaticProcessorsFor (4, 8) == 4 && Prefs::automaticProcessorsFor (8, 8) == 8 && Prefs::automaticProcessorsFor (16, 4) == 4,
-               "Automatic audio threads: one on a computer with two real cores or fewer, one per real core above that, never more than the computer has");
+        check (Prefs::automaticProcessorsFor (2, 4) == 2 && Prefs::automaticProcessorsFor (2, 2) == 1 && Prefs::automaticProcessorsFor (1, 2) == 1 && Prefs::automaticProcessorsFor (4, 8) == 4 && Prefs::automaticProcessorsFor (8, 8) == 8 && Prefs::automaticProcessorsFor (16, 4) == 4,
+               "Automatic audio threads: one on a single core or on two cores without hyper-threading, two on two cores with it (2.70.5), one per real core above that, never more than the computer has");
         check ((bool) peAuto["host_engine"]["host_processors_automatic"] && (int) peAuto["host_engine"]["host_processors"] == Prefs::automaticProcessors() && (int) peAuto["host_engine"]["cpu_real_cores"] >= 1,
                "Playback Engine: host processors 0 means automatic, and the answer says how many that is on this computer");
         {
@@ -8382,18 +8382,25 @@ inline int runSelfTest()
                     // the caller's own drum rows are played inside the written piece
                     const auto pvRows = call ("build_beat", R"({"style":"pain rap","seed":1,"preview":true,"kick_phrase":"x..x..x.........|x.........x....."})");
                     {   // ---- 2.70.4 the Song Writer: a new piece for every seed
-                        juce::StringArray tunes, plansUsed; int sound = 0, wholeBeats = 0, keysFine = 0;
+                        juce::StringArray tunes, plansUsed; int sound = 0, wholeBeats = 0, keysFine = 0, liesFine = 0; juce::StringArray keysUsed;
                         for (juce::uint32 sd = 1; sd <= 24; ++sd)
                             if (const auto* w = Songbook::compose ("pain rap", sd))
                             {
                                 if (Songbook::check (w->song).isEmpty()) ++sound;
                                 tunes.addIfNotAlreadyThere (w->song.melody); plansUsed.addIfNotAlreadyThere (juce::String (w->plan));
-                                if (w->song.keyRoot >= 6 && w->song.keyRoot <= 9) ++keysFine;
+                                if (w->song.keyRoot >= 4 && w->song.keyRoot <= 9) ++keysFine;
+                                keysUsed.addIfNotAlreadyThere (juce::String (w->song.keyRoot));
+                                // 2.70.5: no composed tune lies higher on the piano than the one that passed by ear (or it would have gone down to E trying)
+                                if (w->song.keyRoot == 4 || (w->tuneTop <= 86 && w->tuneMean <= 81.0 + 1e-9 && w->tuneOpening <= 79.0 + 1e-9)) ++liesFine;
                                 const auto plan = Songbook::write (w->song, 0.0, w->song.keyRoot, sd, 0); int parts = 0, lowest = 200;
                                 for (auto& t : plan.tracks) { int n = 0; for (auto& c : t.clips) for (auto& nt : c.notes) { ++n; if (t.role == "808") lowest = juce::jmin (lowest, nt.pitch); } if (n > 20) ++parts; }
                                 if (parts >= 6 && plan.totalBars == 76 && lowest >= 25) ++wholeBeats;
                             }
                         bool authored = false; for (auto& sg : Songbook::songs()) if (sg.melody != nullptr && tunes.contains (juce::String (sg.melody))) authored = true;
+                        { const auto* seven = Songbook::compose ("pain rap", 7u);
+                          check (seven != nullptr && seven->song.keyRoot == 7 && seven->tuneTop == 86 && liesFine == 24 && keysUsed.size() >= 3,
+                                 "2.70.5 a composed tune is put in the key where it lies no higher than the piece that passed by ear: " + juce::String (liesFine) + " of 24 lie right, in " + juce::String (keysUsed.size())
+                                 + " keys; the piece that passed is still in G minor with D6 on top (" + (seven != nullptr ? juce::String (seven->song.keyRoot) + ", " + juce::String (seven->tuneTop) : juce::String ("none")) + ")"); }
                         check (sound == 24 && tunes.size() == 24 && plansUsed.size() >= 6 && wholeBeats == 24 && keysFine == 24 && ! authored && Songbook::compose ("pain rap", 3u) == Songbook::compose ("pain rap", 3u),
                                "2.70.4 the Song Writer composes a new pain rap piece for every seed: 24 seeds, " + juce::String (sound) + " sound, " + juce::String (tunes.size()) + " different tunes on " + juce::String (plansUsed.size())
                                  + " harmonic plans, " + juce::String (wholeBeats) + " whole beats with the 808 at C#1 or above, none of them a hand-written tune, the same seed the same piece");

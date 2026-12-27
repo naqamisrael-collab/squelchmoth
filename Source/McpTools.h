@@ -131,6 +131,7 @@ public:
     ToolResult call (const juce::String& name, const juce::var& args)
     {
         CrashGuard::note ("tool: " + name + " " + juce::JSON::toString (args, true).substring (0, 110));      // 2.70.2: the trail a crash report carries
+        struct WatchAfter { const juce::String& n; ~WatchAfter() { MemoryWatch::check ("the tool " + n + " finished"); } } watchAfter { name };      // 2.70.5 (does nothing unless the memory watch is on)
         for (auto& t : tools)
             if (t.name == name)
             {

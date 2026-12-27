@@ -858,6 +858,7 @@ public:
             }
             if (CrashGuard::state().safeMode) m.addItem (838, "Leave Safe Mode (load third-party plug-ins)");
             m.addItem (837, "Show Last Crash Report", CrashGuard::reportFile().existsAsFile());
+            m.addItem (836, MemoryWatch::armed() ? "Memory Watch: Switch Off (restarts Squelchmoth)" : "Memory Watch: Find What Closes the Program (restarts Squelchmoth)...");      // 2.70.5
             m.addSeparator();
             m.addItem (807, "Track Capacity Test...  (measures this computer; a few seconds)");
             m.addItem (806, "Preferences...  (" SQ_CMD "+,)");
@@ -1214,6 +1215,23 @@ public:
         else if (id == 800 || id == 911) toggleWindow ("engine", true);
         else if (id == 921) toggleWindow ("usage", true);
         else if (id == 837) CrashGuard::reportFile().revealToUser();
+        else if (id == 836)
+        {
+            const bool want = ! MemoryWatch::armed();
+            auto go = [this, want]
+            {
+                if (! MemoryWatch::arm (want)) return;
+                if (session.edit != nullptr && session.savingAllowed()) session.save();
+                MemoryWatch::restartWanted() = true;
+                juce::JUCEApplicationBase::quit();
+            };
+            if (! want) go();
+            else juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::InfoIcon, "Memory Watch",
+                     "For a Squelchmoth that closes by itself. The session is saved and Squelchmoth restarts, then checks its whole memory after every step of a "
+                     "session switch and a few times a second, and writes down the step at which anything goes wrong (Setup > Show Last Crash Report, or ask the assistant).\n\n"
+                     "It runs slower while the watch is on. Switch it off here when you are done; it also switches itself off after a day.",
+                     "Restart with the Watch", "Cancel", this, juce::ModalCallbackFunction::create ([go] (int r) { if (r != 0) go(); }));
+        }
         else if (id == 838) { CrashGuard::state().safeMode = false; reloadSessionForPlugins ("Safe Mode is off: third-party plug-ins are loading."); }
         else if (id >= 840 && id < 880)
         {
@@ -1853,6 +1871,7 @@ private:
         s << "   |   " << licence.statusText();
         s << "   |   (c) 2026 Rich Noise Audio";
         if (CrashGuard::state().safeMode) s = "SAFE MODE - third-party plug-ins are off (Setup > Leave Safe Mode)   |   " + s;
+        if (MemoryWatch::on()) s = juce::String (CrashGuard::watchMark().damaged.load() ? "MEMORY WATCH: damage found - see the report" : "MEMORY WATCH is on (slower) - Setup > Memory Watch to switch off") + "   |   " + s;
         const bool perfRecent = perfStatusText.isNotEmpty() && juce::Time::currentTimeMillis() - perfStatusTime < 12000;
         if (perfRecent) s = perfStatusText + "   |   " + s;
         status.setColour (juce::Label::textColourId, perfRecent || CrashGuard::state().safeMode ? Theme::amber() : Theme::dim());

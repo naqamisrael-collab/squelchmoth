@@ -355,7 +355,7 @@ void registerTrackTools2()
 
 void registerEngineTools()
 {
-    add ("playback_engine", "Setup > Playback Engine: show or change the audio interface - device_type (CoreAudio, ASIO, ALSA...), device (name), sample_rate, buffer_size (H/W Buffer Size), input_channels / output_channels (how many interface channels Squelchmoth opens) - and the Host Engine: host_processors (CPU threads for audio; 0 = automatic: one per real core, a single one on computers with two real cores or fewer), cpu_usage_limit (40-99 %), ignore_errors, dynamic_plugin_processing, low_buffer_optimization, overload_protection (raise the buffer automatically on repeated dropouts), elastic_background, disk_cache_seconds (6/15/30/60), light_instruments (the built-in instruments run their voices at the session rate while the session plays - about half the work - and at full quality for every bounce; on by default on computers with two real cores or fewer).",
+    add ("playback_engine", "Setup > Playback Engine: show or change the audio interface - device_type (CoreAudio, ASIO, ALSA...), device (name), sample_rate, buffer_size (H/W Buffer Size), input_channels / output_channels (how many interface channels Squelchmoth opens) - and the Host Engine: host_processors (CPU threads for audio; 0 = automatic: one per real core; two on two real cores with hyper-threading, one on a single core or two cores without it), cpu_usage_limit (40-99 %), ignore_errors, dynamic_plugin_processing, low_buffer_optimization, overload_protection (raise the buffer automatically on repeated dropouts), elastic_background, disk_cache_seconds (6/15/30/60), light_instruments (the built-in instruments run their voices at the session rate while the session plays - about half the work - and at full quality for every bounce; on by default on computers with two real cores or fewer).",
          R"json({"type":"object","properties":{"device_type":{"type":"string"},"device":{"type":"string"},"sample_rate":{"type":"number"},"buffer_size":{"type":"integer"},"input_channels":{"type":"integer","minimum":0,"maximum":256},"output_channels":{"type":"integer","minimum":0,"maximum":256},"host_processors":{"type":"integer","minimum":0,"maximum":128},"cpu_usage_limit":{"type":"integer","minimum":40,"maximum":99},"ignore_errors":{"type":"boolean"},"dynamic_plugin_processing":{"type":"boolean"},"low_buffer_optimization":{"type":"boolean"},"overload_protection":{"type":"boolean"},"elastic_background":{"type":"boolean"},"light_instruments":{"type":"boolean"},"disk_cache_seconds":{"type":"integer","minimum":1,"maximum":60}}})json",
          [this] (const juce::var& a)
          {
@@ -422,8 +422,11 @@ void registerEngineTools()
     add ("crash_recovery", "Crash protection AND the Safety Net. status - did the last run crash, the plug-in that caused it, Safe Mode, plug-ins switched off after a crash, the crash report, AND whether work has gone missing (a sudden fall in the track count that nothing asked for freezes automatic saving so the loss cannot be written over). "
          "rescue - open the newest backup that still holds the work, as a new '(restored)' session; the file you are in is left exactly as it is. all_well - the session is as you want it: let automatic saving carry on. "
          "turn_on_plugin / switch_off_plugin (name as listed, e.g. 'My EQ (VST3)'), leave_safe_mode. Turning plug-ins back on reopens the session after saving it. "
-         "If a tool ever answers that a save was refused, call this with status FIRST and tell the user before doing anything else.",
-         R"json({"type":"object","properties":{"action":{"type":"string","enum":["status","rescue","all_well","turn_on_plugin","switch_off_plugin","leave_safe_mode"]},"plugin":{"type":"string"}}})json",
+         "If a tool ever answers that a save was refused, call this with status FIRST and tell the user before doing anything else. "
+         "memory_watch_on / memory_watch_off - the MEMORY WATCH, for a program that closes by itself with a crash report that names an innocent line: the session is saved and Squelchmoth restarts by itself (about 10 s; the link comes back) "
+         "with the system's stricter memory bookkeeping, then checks its whole memory after every step of a session switch, after every tool call and a few times a second. Repeat what made it close; the first failed check is written down "
+         "(status: memory_watch, memory_watch_report_text - the step the damage came after and the last clean step). It runs slower while on; switch it off when done (it also switches itself off after a day). Say what you are doing before you turn it on.",
+         R"json({"type":"object","properties":{"action":{"type":"string","enum":["status","rescue","all_well","turn_on_plugin","switch_off_plugin","leave_safe_mode","memory_watch_on","memory_watch_off"]},"plugin":{"type":"string"}}})json",
          [this] (const juce::var& a)
          {
              auto action = str (a, "action", "status");
@@ -440,6 +443,19 @@ void registerEngineTools()
                  if (ui.refresh) ui.refresh();
                  return ToolResult::ok ("Opened " + juce::File (loss.rescueFile).getFileName() + " as a new '(restored)' session with " + juce::String ((int) te::getAllTracks (edit()).size())
                                         + " tracks. The session you were in is untouched. When you are happy, call crash_recovery action all_well.");
+             }
+             if (action == "memory_watch_on" || action == "memory_watch_off")
+             {
+                 const bool want = action == "memory_watch_on";
+                 if (want == MemoryWatch::on() && want == MemoryWatch::armed()) return ToolResult::ok (juce::String ("The memory watch is already ") + (want ? "on" : "off") + ". " + MemoryWatch::describe());
+                 if (! MemoryWatch::arm (want)) return ToolResult::error ("Could not write the memory watch's flag beside the settings.");
+                 if (want == MemoryWatch::on()) return ToolResult::ok (juce::String ("The memory watch stays ") + (want ? "on" : "off") + " after the next start as well.");
+                 if (session.edit != nullptr && session.savingAllowed()) session.save();
+                 MemoryWatch::restartWanted() = true;
+                 juce::Timer::callAfterDelay (700, [] { if (auto* app = juce::JUCEApplicationBase::getInstance()) app->quit(); });      // after this answer has gone out; no question: the session was just saved
+                 return ToolResult::ok (juce::String ("The session was saved and Squelchmoth is restarting with the memory watch ") + (want ? "ON" : "OFF")
+                                        + ". Give it about 15 seconds, then call crash_recovery action status: memory_watch says whether it took."
+                                        + (want ? " Then repeat what made the program close. It runs slower while the watch is on; switch it off afterwards with memory_watch_off." : ""));
              }
              auto reload = [this]
              {
@@ -473,6 +489,13 @@ void registerEngineTools()
              juce::Array<juce::var> off; for (auto& d : CrashGuard::disabledPlugins()) off.add (d);
              set (o, "plugins_switched_off", off);
              set (o, "crash_report", CrashGuard::reportFile().existsAsFile() ? CrashGuard::reportFile().getFullPathName() : juce::String());
+             // 2.70.5: the memory watch
+             set (o, "memory_watch", MemoryWatch::describe());
+             if (MemoryWatch::reportFile().existsAsFile())
+             {
+                 set (o, "memory_watch_report_time", MemoryWatch::reportFile().getLastModificationTime().toString (true, true));
+                 set (o, "memory_watch_report_text", MemoryWatch::reportFile().loadFileAsString().substring (0, 9000));
+             }
              // 2.70.1: the report itself, so the assistant can read where the app stopped without the user sending a file
              if (CrashGuard::reportFile().existsAsFile()) set (o, "crash_report_text", CrashGuard::reportFile().loadFileAsString().substring (0, 14000));
              // 1.91: the Safety Net

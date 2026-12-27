@@ -112,6 +112,11 @@ namespace CrashGuard
         if (thirdPartySeen().size() < 64) thirdPartySeen().addIfNotAlreadyThere (identifier.substring (0, 120));
     }
 
+    // 2.70.5 the memory watch's two marks (MemoryWatch.h): the step whose check is running or ran last, and the last step
+    // whose check came back clean. They live here so that a crash report can carry them.
+    struct WatchMark { char about[220] {}; char passed[220] {}; std::atomic<int> checks { 0 }; std::atomic<bool> damaged { false }; };
+    inline WatchMark& watchMark()               { static WatchMark m; return m; }
+
     inline void setPhase (const juce::String& phase)
     {
         if (folder() != juce::File()) markerFile().replaceWithText (phase);
@@ -132,6 +137,9 @@ namespace CrashGuard
         reportFile().replaceWithText (r);        // the essentials are on disk before anything below is tried
         if (thirdPartySeen().isEmpty()) r << "\nThird-party plug-ins loaded since the program started: none\n";
         else r << "\nThird-party plug-ins loaded since the program started:\n  " << thirdPartySeen().joinIntoString ("\n  ") << "\n";
+        if (watchMark().checks.load() > 0)
+            r << "\nMemory watch: " << watchMark().checks.load() << " checks made. The check running or last run was after: " << juce::String::fromUTF8 (watchMark().about)
+              << "\n              The last check that was clean was after: " << juce::String::fromUTF8 (watchMark().passed) << "\n";
         r << "\nThe last things asked of the program (oldest first):\n" << trailText();
         reportFile().replaceWithText (r);
     }

@@ -311,7 +311,7 @@ namespace Perf
             hostProc.addItem ("Automatic  (" + juce::String (Prefs::automaticProcessors()) + " on this computer)", 1000);
             for (int i = 1; i <= n; ++i) hostProc.addItem (juce::String (i) + (i == 1 ? " processor" : " processors") + (i == n ? "  (all)" : ""), i);
             hostProc.setSelectedId (Prefs::hostProcessorsAutomatic() ? 1000 : Prefs::hostProcessors(), juce::dontSendNotification);
-            hostProc.setTooltip ("How many CPU threads Squelchmoth spreads audio processing across. Automatic uses one per real core, and a single one on computers with two real cores or fewer, where sharing was measured to cause dropouts.");
+            hostProc.setTooltip ("How many CPU threads Squelchmoth spreads audio processing across. Automatic uses one per real core; two real cores with hyper-threading get two, a single core or two cores without it get one.");
             hostProc.onChange = [this] { Prefs::set ("pe_hostProcessors", hostProc.getSelectedId() == 1000 ? 0 : hostProc.getSelectedId()); applyNow (false); };
 
             for (int pct : { 50, 60, 70, 75, 80, 85, 90, 95, 99 }) cpuLimit.addItem (juce::String (pct) + " %", pct);

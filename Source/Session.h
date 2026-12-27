@@ -12,6 +12,7 @@
 #include "ExternalFx.h"
 #include "Analyzer.h"
 #include "CrashGuard.h"
+#include "MemoryWatch.h"
 #include "PluginCatalog.h"
 #include "TimeFormat.h"
 
@@ -118,7 +119,9 @@ public:
             return false;
 
         CrashGuard::setPhase ("loading " + f.getFullPathName());
+        MemoryWatch::check ("about to load " + f.getFileName());
         auto newEdit = te::loadEditFromFile (engine, f);
+        MemoryWatch::check ("the file " + f.getFileName() + " was loaded (its plug-ins made), the session before it still open");
         if (newEdit == nullptr)
         {
             CrashGuard::setPhase ("running");
@@ -1120,13 +1123,17 @@ public:
 
         if (edit != nullptr)
         {
+            const auto closing = getFile().getFileName();
             edit->getTransport().stop (false, true);
+            MemoryWatch::check ("playback of the closing session " + closing + " stopped");
             if (std::exchange (saveOnNextReplace, true)) save();
+            MemoryWatch::check ("the closing session " + closing + " saved");
 
             // Let every view drop its references to the old Edit's tracks/plugins/clips
             // while the old Edit is still alive, then destroy it.
             auto old = std::move (edit);
             sendSynchronousChangeMessage();
+            MemoryWatch::check ("the windows were told the session " + closing + " is closing");
             // 2.70: nothing outside the session may still hold one of its tracks or clips now. Whoever does would let go of
             // it after the session is gone, and that closed the app (the Beat page did, on the owner's Mac). So they are
             // counted; and if anything is still held, the closed session is not torn down at all - it is stopped, its
@@ -1148,9 +1155,14 @@ public:
                     for (auto t : te::getAllTracks (*old)) for (auto* pl : t->pluginList.getPlugins()) if (pl != nullptr && pl->windowState != nullptr) pl->windowState->closeWindowExplicitly();
                     old->getTransport().freePlaybackContext();
                     setAside.edits.push_back (std::move (old));
+                    MemoryWatch::check ("the closing session " + closing + " was set aside (its playback freed, nothing torn down)");
                 }
             }
-            old.reset();
+            if (old != nullptr)
+            {
+                old.reset();
+                MemoryWatch::check ("the closing session " + closing + " was torn down (its tracks, clips and plug-ins let go)");
+            }
         }
 
         edit = std::move (newEdit);
@@ -1165,8 +1177,10 @@ public:
             log.add ("Squelchmoth", "This session is " + juce::String ((double) edit->state.getProperty ("sqmSampleRate", 0.0) / 1000.0, 1)
                      + " kHz but the interface can't run at that rate - audio plays resampled. Choose another interface in Setup > Playback Engine.");
         edit->getTransport().ensureContextAllocated();
+        MemoryWatch::check ("playback built for " + f.getFileName());
         if (onEditOpened) onEditOpened (f);
         sendSynchronousChangeMessage();
+        MemoryWatch::check ("the windows rebuilt for " + f.getFileName());
     }
 
     std::function<void (const juce::File&)> onEditOpened;

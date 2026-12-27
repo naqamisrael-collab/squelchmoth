@@ -39,6 +39,47 @@
      static HelperHasNoDockIcon helperHasNoDockIcon;
  }
 #endif
+#if JUCE_MAC || JUCE_LINUX
+ #include <unistd.h>
+ #include <cstdlib>
+ #include <cstring>
+ #include <string>
+ #if JUCE_MAC
+  #include <mach-o/dyld.h>
+ #endif
+ // 2.70.5 the memory watch (MemoryWatch.h). When its flag file is there, the program starts over in place with the
+ // environment the system's memory store reads at start-up - before any window, any thread or any plug-in exists.
+ namespace
+ {
+     void startInMemoryWatchIfAsked (int argc, char** argv)
+     {
+         if (std::getenv ("SQUELCH_MEMORY_WATCH") != nullptr || argv == nullptr) return;
+         for (int i = 1; i < argc; ++i)
+             for (auto* key : { "PluginScan", "--selftest", "--preset-audit", "--render-faces", "--cpu-bench", "--site-shots", "--voice-demo", "--make-", "--check-key", "--dump-catalog" })
+                 if (argv[i] != nullptr && std::strstr (argv[i], key) != nullptr) return;      // helper copies and command-line modes are never watched
+         const char* home = std::getenv ("HOME"); if (home == nullptr) return;
+        #if JUCE_MAC
+         const std::string flag = std::string (home) + "/Library/Application Support/Squelchmoth/memory-watch.flag";
+         char path[4096] {}; uint32_t size = sizeof (path) - 1; if (_NSGetExecutablePath (path, &size) != 0) return;
+        #else
+         const std::string flag = std::string (home) + "/Squelchmoth/memory-watch.flag";      // where the settings file lives on Linux
+         char path[4096] {}; const auto n = readlink ("/proc/self/exe", path, sizeof (path) - 1); if (n <= 0) return;
+        #endif
+         if (access (flag.c_str(), F_OK) != 0) return;
+         setenv ("SQUELCH_MEMORY_WATCH", "1", 1);
+         setenv ("MallocNanoZone", "0", 1);       // small blocks go to the store whose free lists carry checksums and can be checked
+         setenv ("MallocScribble", "1", 1);       // freed memory is filled, so a late use of it shows
+         execv (path, argv);                      // only returns if it could not start over: then this run is a normal one
+         unsetenv ("SQUELCH_MEMORY_WATCH");
+     }
+    #if JUCE_MAC
+     struct MemoryWatchStart { MemoryWatchStart() { startInMemoryWatchIfAsked (*_NSGetArgc(), *_NSGetArgv()); } };
+     static MemoryWatchStart memoryWatchStart;
+    #else
+     __attribute__ ((constructor)) void memoryWatchStart (int argc, char** argv, char**) { startInMemoryWatchIfAsked (argc, argv); }
+    #endif
+ }
+#endif
 #include "StereoPan.h"
 #include "Analyzer.h"
 #include "MainComponent.h"
@@ -212,6 +253,7 @@ public:
         licence = std::make_unique<Licence> (*props);
         // crash protection: learn what happened last time before anything (or any plug-in) is loaded
         CrashGuard::begin (props->getFile().getParentDirectory(), juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown());
+        MemoryWatch::begin();      // 2.70.5: does nothing unless this run was started in watch mode
 
         auto ui = std::make_unique<SquelchmothUIBehaviour>();
         auto* uiRaw = ui.get();
@@ -441,6 +483,7 @@ public:
         session.reset();
         engine.reset();
         CrashGuard::end();
+        if (MemoryWatch::restartWanted()) MemoryWatch::startAgain();      // 2.70.5: the memory watch was switched on or off - come back up by itself
     }
 
     /** 1.32: quitting always asks about the open session first: Save, Don't Save or Cancel. (Before, it saved without asking.) */

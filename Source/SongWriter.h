@@ -14,7 +14,8 @@
 
 namespace Songbook
 {
-    struct Written { std::deque<std::string> text; Song song {}; juce::String summary; int plan = 0; juce::uint32 seed = 0; };
+    struct Written { std::deque<std::string> text; Song song {}; juce::String summary; int plan = 0; juce::uint32 seed = 0;
+                     int tuneTop = 0; double tuneMean = 0.0, tuneOpening = 0.0; };      // 2.70.5: where the tune lies on the keyboard (MIDI notes): its top note, its middle, the middle of its first four bars
 
     namespace writer
     {
@@ -209,6 +210,10 @@ namespace Songbook
                 run = t.semis == before ? run + 1 : 1; worstRun = juce::jmax (worstRun, run); if (before < 500) widest = juce::jmax (widest, std::abs (t.semis - before)); before = t.semis;
             }
             if (attempt < 48 && (rests < 12 || rests > 58 || high - low < 9 || high - low > 17 || peakBar < 4 || peakBar > 6 || worstRun > (repeated ? 4 : 3) || widest > 7)) continue;      // (no leap wider than a fifth: four of the first twelve drafts had one)
+            // 2.70.5 where the tune lies: its middle over the whole eight bars and over the first four (what the intro plays), by length
+            double lieSum = 0.0, lieSum4 = 0.0; int lieLen = 0, lieLen4 = 0;
+            for (int b = 0; b < 8; ++b) for (auto& t : bars[(size_t) b]) if (! t.rest) { lieSum += (double) t.semis * t.len; lieLen += t.len; if (b < 4) { lieSum4 += (double) t.semis * t.len; lieLen4 += t.len; } }
+            const double lieMean = lieLen > 0 ? lieSum / lieLen : 0.0, lieOpening = lieLen4 > 0 ? lieSum4 / lieLen4 : lieMean;
             juce::StringArray tuneBars, answerBars; int answers = 0;
             for (int b = 0; b < 8; ++b)
             {
@@ -265,9 +270,15 @@ namespace Songbook
             g.bass = keep (subBars.joinIntoString (" | ")); g.bass808 = true; g.melody = keep (tuneBars.joinIntoString (" | ")); g.counter = keep (answerBars.joinIntoString (" | "));
             g.chordSound = "Grand Piano"; g.padSound = "Ooh Choir Hum"; g.melodySound = "Grand Piano"; g.counterSound = "Music Box Celesta"; g.bassSound = "Classic 808";
             g.lufs = -9.5; g.keyRoot = 6 + (int) ((seed * 3u + (juce::uint32) attempt) % 4u);      // F# to A: in Bb and B the tune sat a third over the approved one and the music came out 5 dB brighter above 2 kHz
+            // 2.70.5 the key follows the tune, not the other way round. The owner gave the first composed piece (G minor: top note
+            // D6, middle 80.9, first four bars 78.9) a five and called the piano of the second (A minor: top E6, 81.3, 80.3) too
+            // bright; the piece he first approved lies lower still (C6, 78.0, 77.7). A piano tune is as bright as it is high, so a
+            // tune that would lie above the passed one is put in a lower key, a semitone at a time, down to E.
+            while (g.keyRoot > 4 && (72 + g.keyRoot + high > 86 || 72.0 + g.keyRoot + lieMean > 81.0 || 72.0 + g.keyRoot + lieOpening > 79.0)) --g.keyRoot;
             g.hand = keep (handBars.joinIntoString (" | ")); g.pickup = keep (pickBars.joinIntoString (" | ")); g.manner = 1;
             if (check (g).isNotEmpty()) { made.pop_back(); continue; }
             w.song = g; w.plan = planNo + 1; w.seed = seed;
+            w.tuneTop = 72 + g.keyRoot + high; w.tuneMean = 72.0 + g.keyRoot + lieMean; w.tuneOpening = 72.0 + g.keyRoot + lieOpening;
             w.summary = "harmonic plan " + juce::String (planNo + 1) + ": " + g.chords + "\n  hand: " + g.hand + "\n  pickups: " + g.pickup + "\n  tune: " + g.melody + "\n  answer: " + g.counter
                       + "\n  808: " + g.bass + "\n  kick: " + g.kick;
             return &w;

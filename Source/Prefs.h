@@ -37,7 +37,10 @@ namespace Prefs
     /** 1.88: what "Automatic" gives. Measured on a 2-core / 4-thread computer: 4 and 2 audio threads stalled each other (single
         blocks many times their average, dropouts), 1 thread played the same session with none. So: one thread on computers with
         1 or 2 real cores, otherwise one per real core (hyper-threads are left to the screen and the plug-in windows). */
-    inline int    automaticProcessorsFor (int physical, int logical) { physical = juce::jlimit (1, juce::jmax (1, logical), physical); return physical <= 2 ? 1 : physical; }
+    // 2.70.5: measured again on the same computer (2 real cores, 4 threads) after the limiter and tape were made cheaper: one
+    // thread played a full beat at 21 % load, two at 14 %, both without a single overload, the whole song through. So two
+    // real cores WITH hyper-threading now get two threads; two real cores without it keep one.
+    inline int    automaticProcessorsFor (int physical, int logical) { physical = juce::jlimit (1, juce::jmax (1, logical), physical); return physical <= 1 ? 1 : physical == 2 ? (logical >= 4 ? 2 : 1) : physical; }
     inline int    automaticProcessors()     { return automaticProcessorsFor (numPhysicalCpus(), numCpus()); }
     inline bool   hostProcessorsAutomatic() { return getInt ("pe_hostProcessors", 0) <= 0; }
     inline int    hostProcessors()          { auto v = getInt ("pe_hostProcessors", 0); return v <= 0 ? automaticProcessors() : juce::jlimit (1, numCpus(), v); }   // 0 = automatic
