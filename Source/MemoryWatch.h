@@ -7,7 +7,8 @@
 // off, freed memory scribbled over) and then checks the whole heap after every step of a session switch, after every
 // tool call, and a few times a second in between. The first check that fails writes "Memory watch report.txt": the
 // step it came after, the last step that was still clean, the third-party plug-ins loaded and the trail of what was
-// asked. It is a diagnostic: the program runs slower while it is on, and it turns itself off after a day.
+// asked. It is a diagnostic: the program runs slower while it is on. It lasts ONE run (2.70.6): the flag is used up
+// at the start it causes, so a watched run that freezes or closes is followed by a normal start.
 //
 // How it starts: a flag file beside the settings. A function that runs before anything else (see Main.cpp) sees the
 // flag, sets the environment the system's memory store reads at start-up, and starts the program over in place.
@@ -127,7 +128,8 @@ namespace MemoryWatch
         if (on()) t << "ON for this run: " << CrashGuard::watchMark().checks.load() << " checks made, the last took " << juce::String (lastCheckMs(), 1) << " ms"
                     << (CrashGuard::watchMark().damaged.load() ? "; DAMAGE WAS FOUND - read memory_watch_report_text" : "; no damage found so far");
         else t << "off for this run";
-        if (armed() != on()) t << (armed() ? "; it will be on after the next start" : "; it will be off after the next start");
+        if (on()) t << (armed() ? "; armed for the next start as well" : "; for this run only - the next start is a normal one");
+        else if (armed()) t << "; it will be on after the next start (for that one run)";
        #if ! JUCE_MAC
         if (on()) t << " (on this system the stricter memory store of macOS is not available: the checks run but can find nothing)";
        #endif

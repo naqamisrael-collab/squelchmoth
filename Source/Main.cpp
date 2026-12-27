@@ -66,6 +66,7 @@
          char path[4096] {}; const auto n = readlink ("/proc/self/exe", path, sizeof (path) - 1); if (n <= 0) return;
         #endif
          if (access (flag.c_str(), F_OK) != 0) return;
+         unlink (flag.c_str());                   // 2.70.6 one run only: whatever happens in the watched run, the next start is a normal one
          setenv ("SQUELCH_MEMORY_WATCH", "1", 1);
          setenv ("MallocNanoZone", "0", 1);       // small blocks go to the store whose free lists carry checksums and can be checked
          setenv ("MallocScribble", "1", 1);       // freed memory is filled, so a late use of it shows
@@ -254,6 +255,7 @@ public:
         // crash protection: learn what happened last time before anything (or any plug-in) is loaded
         CrashGuard::begin (props->getFile().getParentDirectory(), juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown());
         MemoryWatch::begin();      // 2.70.5: does nothing unless this run was started in watch mode
+        HangWatch::begin();        // 2.70.6: a freeze writes down where it is
 
         auto ui = std::make_unique<SquelchmothUIBehaviour>();
         auto* uiRaw = ui.get();
@@ -469,6 +471,7 @@ public:
 
     void shutdown() override
     {
+        HangWatch::end();
         if (session != nullptr && props != nullptr)
         {
             props->setValue ("lastSession", session->getFile().getFullPathName());

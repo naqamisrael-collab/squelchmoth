@@ -86,7 +86,7 @@ namespace CrashGuard
     // 2.70.2: what led up to a crash. A report used to say only which session was last OPENED; a fault in memory shows
     // itself long after it was made, so the report now carries the last things asked of the program (each with its time)
     // and every third-party plug-in loaded since the program started.
-    struct Trail { static constexpr int lines = 48, width = 176; char line[lines][width] {}; std::atomic<int> next { 0 }; };
+    struct Trail { static constexpr int lines = 64, width = 176; char line[lines][width] {}; std::atomic<int> next { 0 }; };
     inline Trail& trail()                       { static Trail t; return t; }
     inline void note (const juce::String& what)
     {
@@ -106,6 +106,14 @@ namespace CrashGuard
         return out;
     }
     inline juce::StringArray& thirdPartySeen()  { static juce::StringArray a; return a; }
+    /** 2.70.6: a long report cut to fit an answer keeps its beginning (what happened, the call stack) AND its end (the newest
+        lines of the trail) - cutting only the end threw away exactly the lines that say what was asked last. */
+    inline juce::String headAndTail (const juce::String& text, int maxChars)
+    {
+        if (text.length() <= maxChars) return text;
+        const int head = maxChars * 55 / 100, tail = maxChars - head - 60;
+        return text.substring (0, head) + "\n  [... " + juce::String (text.length() - head - tail) + " characters left out here ...]\n" + text.substring (text.length() - tail);
+    }
     inline void noteThirdParty (const juce::String& identifier)
     {
         const juce::ScopedLock sl (listLock());

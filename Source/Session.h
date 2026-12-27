@@ -13,6 +13,7 @@
 #include "Analyzer.h"
 #include "CrashGuard.h"
 #include "MemoryWatch.h"
+#include "HangWatch.h"
 #include "PluginCatalog.h"
 #include "TimeFormat.h"
 
@@ -1160,6 +1161,7 @@ public:
             }
             if (old != nullptr)
             {
+                CrashGuard::note ("the closing session is being torn down (nothing held it)");      // 2.70.6: the trail tells the two kinds of closing apart
                 old.reset();
                 MemoryWatch::check ("the closing session " + closing + " was torn down (its tracks, clips and plug-ins let go)");
             }

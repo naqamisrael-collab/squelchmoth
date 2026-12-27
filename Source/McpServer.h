@@ -348,7 +348,12 @@ public:
         if (p == nullptr) return ToolResult::ok ("No long call is waiting: every call so far was answered directly.");
         const int secs = juce::roundToInt ((juce::Time::getMillisecondCounterHiRes() - since) / 1000.0 + longWaitSeconds);
         if (p->wait_for (std::chrono::seconds (20)) != std::future_status::ready)
-            return ToolResult::ok ("STILL WORKING: '" + name + "' has now run for about " + juce::String (secs + 20) + " s. Call last_result again shortly. If it never ends, a box may be open on the user's screen waiting for a click.");
+        {
+            // 2.70.6: say what the program is doing, so "slow" and "frozen" can be told apart from here
+            const auto where = HangWatch::whereNow ("Asked by last_result: '" + name + "' has run for about " + juce::String (secs + 20) + " s.");
+            return ToolResult::ok ("STILL WORKING: '" + name + "' has now run for about " + juce::String (secs + 20) + " s. Call last_result again shortly. If it never ends, a box may be open on the user's screen waiting for a click."
+                                   + (where.isEmpty() ? juce::String() : "\n\nWhere the program is right now:\n" + where));
+        }
         auto r = p->get();
         r.text = "Answer of '" + name + "' (it took longer than the link waits):\n" + r.text;
         return r;

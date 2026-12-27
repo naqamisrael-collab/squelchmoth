@@ -4304,6 +4304,21 @@ inline int runSelfTest()
         check (cg2.crashedWhileLoading && cg2.safeMode && CrashGuard::isPluginDisabled ("AudioUnit-Anything"), "crash while opening a session -> next launch is Safe Mode");
         CrashGuard::state() = {};
         CrashGuard::end();
+       #if JUCE_MAC || JUCE_LINUX
+        {   // 2.70.6 the hang watch: asked from another thread while this one is busy, it writes down this thread's call stack
+            HangWatch::begin();
+            CrashGuard::note ("selftest: the hang watch is asked");
+            std::atomic<bool> done { false }; juce::String got;
+            std::thread asker ([&] { got = HangWatch::whereNow ("The self-test asks where the window thread is."); done.store (true); });
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            while (! done.load() && juce::Time::getMillisecondCounterHiRes() - t0 < 8000.0) juce::Thread::sleep (5);
+            asker.join();
+            check (got.contains ("hang report") && got.contains ("Call stack of the window thread") && ! got.contains ("did not answer") && got.contains ("selftest: the hang watch is asked")
+                   && got.fromFirstOccurrenceOf ("Call stack", false, false).upToFirstOccurrenceOf ("The last things", false, false).length() > 200 && dir.getChildFile ("Last hang report.txt").existsAsFile(),
+                   "2.70.6 a busy window thread can be asked where it is: the report holds its call stack and the trail (" + juce::String (got.length()) + " characters)");
+            HangWatch::end();
+        }
+       #endif
         CrashGuard::folder() = juce::File();
         dir.deleteRecursively();
     }
