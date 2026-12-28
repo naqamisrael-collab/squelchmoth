@@ -200,6 +200,8 @@
                 auto kb = in.removeFromBottom (14.0f);
                 for (int n = 0; n < 128; ++n) { const bool black = juce::MidiMessage::isMidiNoteBlack (n); g.setColour (black ? juce::Colours::black.withAlpha (0.8f) : Theme::text().withAlpha (0.35f)); g.fillRect (kb.getX() + kw * (float) n, kb.getY(), juce::jmax (1.0f, kw - 0.5f), kb.getHeight()); if (n % 12 == 0) { g.setColour (Theme::dim()); g.setFont (Theme::font (7.0f)); g.drawText ("C" + juce::String (n / 12 - 1), (int) (kb.getX() + kw * (float) n), (int) kb.getY() - 10, 24, 10, juce::Justification::centredLeft); } }
                 in.removeFromBottom (12.0f);
+                const int playingNote = synth() != nullptr ? synth()->lastNote() : -1;                               // 2.70.13: the zone that is sounding lights with the level
+                const float playingLvl = (synth() != nullptr && faceMotion() && playingNote >= 0) ? juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (synth()->displayLevel(), -100.0f) + 48.0f) / 42.0f) : 0.0f;   // -48 dB dark, -6 dB full
                 for (int i = 0; i < sp->numZones(); ++i)
                 {
                     auto z = sp->zone (i);
@@ -208,6 +210,11 @@
                     const bool sel = i == selected;
                     g.setColour (accent.withAlpha (sel ? 0.75f : 0.35f)); g.fillRoundedRectangle (cell, 2.0f);
                     g.setColour (sel ? Theme::text() : accent); g.drawRoundedRectangle (cell, 2.0f, sel ? 1.5f : 0.8f);
+                    if (playingLvl > 0.02f && playingNote >= lo && playingNote <= hi)
+                    {
+                        g.setColour (juce::Colours::white.withAlpha (0.55f * playingLvl)); g.fillRoundedRectangle (cell, 2.0f);
+                        g.setColour (Theme::amber().withAlpha (0.9f * playingLvl)); g.fillRect (in.getX() + kw * (float) playingNote, cell.getY(), juce::jmax (2.0f, kw), cell.getHeight());   // the key within the zone
+                    }
                     g.setColour (Theme::text()); g.fillRect (in.getX() + kw * (float) root, cell.getY(), juce::jmax (1.5f, kw), cell.getHeight());
                 }
                 if (synth() != nullptr && synth()->lastNote() >= 0 && synth()->displayLevel() > 0.02f) { g.setColour (Theme::text().withAlpha (0.8f)); g.fillRect (kb.getX() + kw * (float) synth()->lastNote(), kb.getY(), juce::jmax (1.5f, kw), kb.getHeight()); }
@@ -392,7 +399,25 @@
             auto left = r.removeFromLeft (r.getWidth() * 0.5f); r.removeFromLeft (8.0f);
             box (left, "PACKS  11 packs, " + juce::String (sig != nullptr ? (int) sig->presets.size() : 0) + " sounds   click a pack, then a sound");
             auto& packs = SqSynth::SqPollenPlugin::packs();
-            for (int i = 0; i < (int) packs.size(); ++i) cover (g, cardRect (i), packs[(size_t) i], po->pack.get() == packs[(size_t) i].name, phase);
+            // 2.70.13: the covers rest in silence; the pack that is sounding breathes with the level
+            {
+                auto* sc = dynamic_cast<SqSynth::SynthCommon*> (&plugin);
+                const float lvl = (sc != nullptr && faceMotion() && sc->activeVoiceCount() > 0) ? juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (sc->displayLevel(), -100.0f) + 48.0f) / 42.0f) : 0.0f;   // -48 dB dark, -6 dB full
+                soundGlow += (lvl - soundGlow) * (lvl > soundGlow ? 0.5f : 0.15f);
+                if (soundGlow > 0.02f) soundPhase += 0.04f + 0.22f * soundGlow;
+            }
+            for (int i = 0; i < (int) packs.size(); ++i)
+            {
+                const bool isSel = po->pack.get() == packs[(size_t) i].name;
+                cover (g, cardRect (i), packs[(size_t) i], isSel, soundPhase);
+                if (isSel && soundGlow > 0.02f)
+                {
+                    const auto cr = cardRect (i); const juce::Colour pc (packs[(size_t) i].colour);
+                    g.setColour (juce::Colours::white.withAlpha (0.22f * soundGlow)); g.fillRoundedRectangle (cr, 6.0f);
+                    g.setColour (pc.brighter (0.7f).withAlpha (0.30f * soundGlow)); g.drawRoundedRectangle (cr.expanded (3.0f + 4.0f * soundGlow), 10.0f, 5.0f);
+                    g.setColour (pc.brighter (0.9f).withAlpha (0.85f * soundGlow)); g.drawRoundedRectangle (cr.expanded (1.0f + 2.0f * soundGlow), 8.0f, 1.5f + 2.0f * soundGlow);
+                }
+            }
             auto mid = r.removeFromLeft (r.getWidth() * 0.55f); r.removeFromLeft (8.0f);
             box (mid, po->pack.get().toUpperCase() + "  " + juce::String (presets.size()) + " sounds" + (po->presetName.get().isNotEmpty() ? "   now: " + po->presetName.get() : juce::String()));
             const auto& pk = packs[(size_t) SqSynth::SqPollenPlugin::packIndex (po->pack.get())];
@@ -422,4 +447,5 @@
         }
         bool hitTest (int x, int y) override   { return cardsArea().contains ((float) x, (float) y); }
         SqSynth::SqPollenPlugin* po = nullptr; const Signature::Entry* sig = nullptr; juce::ListBox list; juce::Array<int> presets; juce::String lastPack;
+        float soundGlow = 0.0f, soundPhase = 0.0f;   // 2.70.13
     };

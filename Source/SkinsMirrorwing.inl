@@ -79,6 +79,16 @@
             if (mp == nullptr) return;
             float l, r; mp->takePeaks (l, r); meter.update (l, r, 0.0f);
             if (! mp->newest (envNow, lfoNow, cutNow, vNote)) { envNow.fill (0); lfoNow.fill (0); }
+            // 2.70.13: each oscillator's cycle is traced by a point of light while a note plays. Its speed follows the note and the
+            // oscillator's own octave and semitone setting (one octave up = 1.41 times faster, so pitch relations can be seen and
+            // followed by eye); the glow follows envelope 1. With no note it rests where it stopped.
+            const double nowMs = juce::Time::getMillisecondCounterHiRes();
+            const double dt = scanMs > 0 ? juce::jlimit (0.0, 0.1, (nowMs - scanMs) * 0.001) : 0.0; scanMs = nowMs;
+            const bool lit = vNote >= 0 && faceMotion();
+            coreGlow += ((lit ? juce::jlimit (0.0f, 1.0f, envNow[0]) : 0.0f) - coreGlow) * (lit ? 0.5f : 0.2f);
+            if (lit)
+                for (int k = 0; k < juce::jmin ((int) P::numOsc, (int) scanPh.size()); ++k)
+                    scanPh[(size_t) k] = std::fmod (scanPh[(size_t) k] + dt * 0.85 * std::pow (2.0, ((double) vNote - 60.0) / 24.0 + (double) val (mp->po (k, P::oOct)) * 0.5 + (double) val (mp->po (k, P::oSemi)) / 24.0), 1.0);
             repaint();
         }
 
@@ -167,6 +177,7 @@
         }
 
         // ---- oscillators
+        double scanMs = 0; std::array<double, 8> scanPh {}; float coreGlow = 0.0f;   // 2.70.13
         void drawCycle (juce::Graphics& g, juce::Rectangle<float> wv, double shape, double width, double fold, juce::Colour c, float alpha)
         {
             juce::Path cyc; const int N = 160;
@@ -197,6 +208,17 @@
             g.setColour (text (0.07f)); g.drawHorizontalLine ((int) in.getCentreY(), in.getX() + 4, in.getRight() - 4);
             const double shp = val (mp->po (k, P::oShape)), wd = val (mp->po (k, P::oWidth)) / 100.0, fo = val (mp->po (k, P::oFold)) / 100.0;
             drawCycle (g, in, shp, wd, fo, c, on ? 1.0f : 0.35f);
+            if (on && coreGlow > 0.02f && k < (int) scanPh.size())                                               // 2.70.13: the core lights and a point of light travels its cycle
+            {
+                drawCycle (g, in, shp, wd, fo, c.brighter (0.7f), 0.55f * coreGlow);
+                const double t = scanPh[(size_t) k]; SqMote::Osc o; o.phase = t; o.inc = 1.0 / 2048.0;
+                const double v = SqMirror::Voice::fold (o.value (shp, wd), fo);
+                const float x = in.getX() + 4 + (in.getWidth() - 8) * (float) t, y = in.getCentreY() - (float) juce::jlimit (-1.2, 1.2, v) * in.getHeight() * 0.38f;
+                const float R = 9.0f + 7.0f * coreGlow;
+                g.setGradientFill (juce::ColourGradient (c.brighter (0.5f).withAlpha (0.75f * coreGlow), x, y, c.withAlpha (0.0f), x + R, y, true)); g.fillEllipse (x - R, y - R, R * 2.0f, R * 2.0f);
+                g.setColour (juce::Colours::white.withAlpha (0.95f * coreGlow)); g.fillEllipse (x - 3.0f, y - 3.0f, 6.0f, 6.0f);
+                g.setColour (c.withAlpha (0.55f * coreGlow)); g.drawRoundedRectangle (r.reduced (1.0f), 10.0f, 1.2f + 1.6f * coreGlow);
+            }
             g.setColour (text (0.75f)); g.setFont (Theme::font (8.0f, true));
             g.drawText (juce::String (SqMote::shapeName ((float) shp)).toUpperCase() + " " + juce::String (shp, 2) + (fo > 0.005 ? "  FOLD " + juce::String ((int) std::lround (fo * 100)) + "%" : juce::String()), in.reduced (6.0f, 4.0f), juce::Justification::topLeft);
             g.drawText ("LEVEL " + juce::String ((int) val (mp->po (k, P::oLevel))) + "%", in.reduced (6.0f, 4.0f), juce::Justification::bottomRight);
