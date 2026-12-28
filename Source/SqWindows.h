@@ -1054,6 +1054,7 @@ public:
             { "bool", "pl_scanAtLaunch", "Find new plugins automatically at every launch", 1 },
             { "text", "pl_extraPaths", "Extra plugin folders (separate with ;)", 0 },
             { "bool", "pl_openWindowOnInsert", "Open the plugin window when a plugin is inserted", 1 },
+            { "choice", "pl_faceMotion", "Moving pictures on plug-in faces (reels, aurora, embers)", 1, 0, 1, "Off - meters and numbers stay live;On" },
             { "bool", "pl_outOfProcessScan", "Scan each plugin in a separate process (safer, slower)", 1 } }), true);
         tabs.addTab ("Claude", Theme::panel(), buildPanel ({
             { "bool", "cl_autoConnect", "Connect to Claude automatically at launch", 1 },

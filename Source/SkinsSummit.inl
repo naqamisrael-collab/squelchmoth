@@ -46,7 +46,52 @@
             if (title.isNotEmpty()) { g.setColour (text (0.45f)); g.setFont (Theme::font (9.0f, true)); g.drawText (title, r.reduced (12.0f, 8.0f).removeFromTop (12.0f), juce::Justification::left); }
         }
 
-        void timerCallback() override { repaint(); }
+        // 2.70.11: the aurora over the mountain. It lights with the output level, drifts only while sound passes, and flares
+        // under the ceiling line in proportion to the gain reduction. In silence it rests and nothing is drawn.
+        double auroraMs = 0; float auroraGlow = 0, auroraFlare = 0, auroraDrift = 0;
+        void timerCallback() override
+        {
+            const double now = juce::Time::getMillisecondCounterHiRes();
+            const float dt = auroraMs > 0 ? (float) juce::jlimit (0.0, 0.1, (now - auroraMs) * 0.001) : 0.0f; auroraMs = now;
+            if (sm != nullptr)
+            {
+                const bool live = faceMotion() && activityDb() > -60.0f;
+                const float outDb = juce::Decibels::gainToDecibels (sm->levelOut.load(), -100.0f);
+                const float wantGlow  = live ? juce::jlimit (0.0f, 1.0f, (outDb + 42.0f) / 36.0f) : 0.0f;        // -42 dB dark, -6 dB and above full
+                const float wantFlare = live ? juce::jlimit (0.0f, 1.0f, std::abs (sm->grNow.load()) / 6.0f) : 0.0f;   // 6 dB of limiting = the full flare
+                auroraGlow  += (wantGlow  - auroraGlow)  * juce::jmin (1.0f, dt * (wantGlow  > auroraGlow  ? 5.0f : 1.6f));
+                auroraFlare += (wantFlare - auroraFlare) * juce::jmin (1.0f, dt * (wantFlare > auroraFlare ? 14.0f : 3.0f));
+                auroraDrift += dt * (7.0f + 16.0f * auroraFlare) * (auroraGlow > 0.004f ? 1.0f : 0.0f);            // pixels a second
+                if (auroraDrift > 1.0e6f) auroraDrift = 0.0f;
+            }
+            repaint();
+        }
+        void paintAurora (juce::Graphics& g, juce::Rectangle<float> p, float yCeiling)
+        {
+            if (auroraGlow <= 0.004f) return;
+            juce::Graphics::ScopedSaveState s (g); g.reduceClipRegion (p.toNearestInt());
+            const int tw = juce::jmax (2, juce::roundToInt (p.getWidth())), th = juce::jmax (2, juce::roundToInt (p.getHeight() * 0.66f));
+            const auto tex = fxFor ("fx_aurora_png", tw, th);
+            const int x0 = (int) p.getX(), y0 = (int) yCeiling;                                                    // the curtains hang from the ceiling line
+            if (tex.isValid())
+            {
+                auto layer = [&] (float drift, float opacity)
+                {
+                    const int off = (((int) drift) % tw + tw) % tw;
+                    g.setOpacity (juce::jlimit (0.0f, 1.0f, opacity));                                             // a picture is drawn at the brush's opacity
+                    g.drawImageAt (tex, x0 - off, y0); g.drawImageAt (tex, x0 - off + tw, y0);
+                };
+                layer (auroraDrift, (0.46f + 0.22f * auroraFlare) * auroraGlow);
+                layer (-auroraDrift * 0.62f + (float) tw * 0.37f, 0.30f * auroraGlow);                             // a second curtain, slower, the other way
+                g.setOpacity (1.0f);
+            }
+            if (auroraFlare > 0.01f)
+            {
+                const float h = p.getHeight() * 0.15f;
+                g.setGradientFill (juce::ColourGradient (ice().withAlpha (0.24f * auroraFlare), 0, yCeiling, teal().withAlpha (0.0f), 0, yCeiling + h, false));
+                g.fillRect (p.getX(), yCeiling, p.getWidth(), h);
+            }
+        }
 
         void paint (juce::Graphics& g) override
         {
@@ -85,6 +130,7 @@
                 g.setColour (text (d % 6 == 0 ? 0.06f : 0.03f)); g.drawHorizontalLine ((int) y, p.getX(), p.getRight());
                 if (d % 6 == 0) { g.setColour (text (0.35f)); g.drawText (juce::String (-d), (int) p.getRight() + 4, (int) y - 6, 26, 12, juce::Justification::left); }
             }
+            paintAurora (g, p, yLev (sm->bank[SqSummitLimiterPlugin::ceiling]));                                   // behind the history and every number
             const int N = SqSummitLimiterPlugin::histLen, w = sm->histW.load(), cols = std::min (N - 1, (int) p.getWidth());
             juce::Path inP, outP, grP;
             for (int i = 0; i <= cols; ++i)

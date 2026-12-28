@@ -21,6 +21,43 @@ namespace Skins
 {
     inline juce::File& presetsRoot()   { static juce::File f; return f; }   // set by the app: <Sessions>/Plugin Presets
 
+    /** 2.70.11: a glow picture from the app's own resources (fx_<name>.png), scaled once to the size it is drawn at, so the
+        30-a-second draw is a plain copy with no resampling. */
+    inline juce::Image fxFor (const char* resource, int w, int h)
+    {
+        struct Entry { juce::Image src, fit; };
+        static std::map<juce::String, Entry> cache;
+        auto& e = cache[resource];
+        if (! e.src.isValid()) { int size = 0; if (auto data = BinaryData::getNamedResource (resource, size)) e.src = juce::ImageFileFormat::loadFrom (data, (size_t) size); }
+        if (! e.src.isValid() || w < 2 || h < 2) return {};
+        if (e.fit.getWidth() != w || e.fit.getHeight() != h) e.fit = (e.src.getWidth() == w && e.src.getHeight() == h) ? e.src : e.src.rescaled (w, h, juce::Graphics::highResamplingQuality);
+        return e.fit;
+    }
+    /** 2.70.11: Setup > Preferences > Plugins, "Moving pictures on plug-in faces". Off keeps every meter, history and number
+        live and rests the decoration (reels, aurora, embers). */
+    inline bool faceMotion() { return Prefs::getInt ("pl_faceMotion", 1) > 0; }
+
+    /** 2.70.11: the hits a face follows. Fed the input level 30 times a second, it notes each moment the sound strikes (a rise
+        of 8 dB over the recent level, above -45 dB), so a display can send a pulse of light along its own time axis. */
+    struct HitPulses
+    {
+        struct Pulse { double born = 0; float strength = 0; };
+        std::array<Pulse, 8> p {}; int next = 0; float slowDb = -100.0f; double lastBorn = 0;
+        static double nowSec() { return juce::Time::getMillisecondCounterHiRes() * 0.001; }
+        void feed (float levelDb, bool enabled)
+        {
+            const double now = nowSec();
+            levelDb = juce::jmax (-100.0f, levelDb);
+            if (enabled && levelDb > -45.0f && levelDb > slowDb + 8.0f && now - lastBorn > 0.15)
+            {
+                p[(size_t) next] = { now, juce::jlimit (0.3f, 1.0f, (levelDb + 45.0f) / 39.0f) };            // -6 dB and above = a full-strength pulse
+                next = (next + 1) % (int) p.size(); lastBorn = now;
+            }
+            slowDb = levelDb > slowDb ? levelDb : slowDb + (levelDb - slowDb) * 0.12f;                           // follows a rise at once (one hit, one pulse, however slow its attack), falls slowly
+            if (! enabled) for (auto& q : p) q.strength = 0.0f;
+        }
+    };
+
     inline juce::Image artFor (const juce::String& key)
     {
         static std::map<juce::String, juce::Image> cache;
@@ -1601,7 +1638,7 @@ namespace Skins
             static const juce::Image plate = picture ("vt_plate_jpg"), reel = picture ("vt_reel_png");
             const double now = juce::Time::getMillisecondCounterHiRes(); const float dt = (float) juce::jlimit (0.0, 0.1, (now - lastMs) / 1000.0); lastMs = now;
             const float level = activityDb();                                   // the track's level, as the meter beside the faders reads it
-            const bool sounding = level > -60.0f;
+            const bool sounding = level > -60.0f && faceMotion();
             run += ((sounding ? 1.0f : 0.0f) - run) * juce::jmin (1.0f, dt * 2.2f);                    // the reels take a moment to start and to stop
             clock += dt * run;
             const float drift = (lastWow * (std::sin ((float) clock * 3.456f) + 0.35f * std::sin ((float) clock * 8.168f + 1.0f))

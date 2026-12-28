@@ -15,7 +15,7 @@
         SpindleViz (HandleMap& h, te::Plugin& p, juce::Colour c) : Viz (h, p, c), sp (dynamic_cast<SqSpindleDelayPlugin*> (&p)) { setInterceptsMouseClicks (true, false); startTimerHz (30); }
         SqSpindleDelayPlugin* sp;
         std::function<void()> onChange;
-        double reelAngle = 0;
+        double reelAngle = 0; float reelRun = 0; HitPulses pulses;   // 2.70.11: the reel turns only while sound passes; hits light the repeats
 
         static juce::Colour night() { return juce::Colour (0xff060a12); }
         static juce::Colour teal()  { return juce::Colour (0xff3fe0d0); }
@@ -45,7 +45,13 @@
         }
         void timerCallback() override
         {
-            if (sp != nullptr) { const double t = std::max (1.0, (double) sp->liveL.load()); reelAngle += 0.033 * juce::MathConstants<double>::twoPi * std::min (3.0, 250.0 / t); }
+            if (sp != nullptr)
+            {
+                const bool live = faceMotion() && activityDb() > -60.0f;
+                reelRun += ((live ? 1.0f : 0.0f) - reelRun) * 0.07f;                                               // about half a second to start and to stop
+                const double t = std::max (1.0, (double) sp->liveL.load()); reelAngle += 0.033 * juce::MathConstants<double>::twoPi * std::min (3.0, 250.0 / t) * (double) reelRun;
+                pulses.feed (juce::Decibels::gainToDecibels (sp->levelIn.load(), -100.0f), live);
+            }
             repaint();
         }
 
@@ -95,6 +101,15 @@
             const double hcut = sp->bank[P::highCut], darkPerPass = juce::jlimit (0.0, 1.0, 1.0 - hcut / 20000.0);
             double l = 1.0, r = 1.0; double tl = 0, tr = 0;
             if (routing == 1) r = 0;   // ping-pong: the input goes in on the left
+            // 2.70.11: how brightly a repeat at this time is lit: it flashes the moment a hit's sound reaches it, then fades over 0.32 s
+            const double nowS = HitPulses::nowSec();
+            auto litAt = [&] (double ms)
+            {
+                float best = 0.0f;
+                for (auto& hp : pulses.p) { if (hp.strength <= 0.0f) continue; const double since = (nowS - hp.born) * 1000.0 - ms; if (since >= 0.0 && since < 320.0) best = std::max (best, hp.strength * (float) (1.0 - since / 320.0)); }
+                return best;
+            };
+            { const float lit = litAt (0.0); if (lit > 0.01f) { g.setColour (cream().withAlpha (0.35f * lit)); g.fillRect (t.getX() - 5.0f, yMid - half, 10.0f, half * 2); } }
             for (int k = 1; k <= 24; ++k)
             {
                 double nl, nr, ntl, ntr;
@@ -114,7 +129,25 @@
                     g.setColour (c.withAlpha (0.18f)); g.fillRoundedRectangle (x - 4.0f, y0, 8.0f, h, 3.0f);
                     g.setColour (c); g.fillRoundedRectangle (x - 1.5f, y0, 3.0f, h, 1.5f);
                     g.setColour (cream().withAlpha (0.9f - dark * 0.6f)); g.fillEllipse (x - 2.5f, (side == 0 ? y0 : y0 + h) - 2.5f, 5, 5);
+                    if (const float lit = litAt (ms) * (float) std::pow (amp, 0.3); lit > 0.02f)
+                    {
+                        g.setColour (c.brighter (0.8f).withAlpha (0.16f * lit)); g.fillRoundedRectangle (x - 16.0f, y0 - 6.0f, 32.0f, h + 12.0f, 12.0f);
+                        g.setColour (c.brighter (0.6f).withAlpha (0.42f * lit)); g.fillRoundedRectangle (x - 7.0f, y0 - 3.0f, 14.0f, h + 6.0f, 6.0f);
+                        g.setColour (cream().withAlpha (0.85f * lit)); g.fillRoundedRectangle (x - 1.5f, y0, 3.0f, h, 1.5f);
+                        const float ty = side == 0 ? y0 : y0 + h; g.fillEllipse (x - 4.5f, ty - 4.5f, 9.0f, 9.0f);
+                    }
                 }
+            }
+            // 2.70.11: the sound itself, travelling along the time axis from each hit, so the eye sees it arrive at every repeat
+            for (auto& hp : pulses.p)
+            {
+                if (hp.strength <= 0.0f) continue;
+                const double ageMs = (nowS - hp.born) * 1000.0; if (ageMs < 0.0 || ageMs > span) continue;
+                const float x = xAt (ageMs), a = hp.strength * (float) (1.0 - 0.75 * ageMs / span), tail = 60.0f;
+                g.setGradientFill (juce::ColourGradient (cream().withAlpha (0.0f), std::max (t.getX(), x - tail), yMid, cream().withAlpha (0.75f * a), x, yMid, false));
+                g.fillRect (std::max (t.getX(), x - tail), yMid - 1.0f, x - std::max (t.getX(), x - tail), 2.0f);
+                g.setColour (teal().withAlpha (0.30f * a)); g.fillEllipse (x - 8.0f, yMid - 8.0f, 16.0f, 16.0f);
+                g.setColour (cream().withAlpha (0.95f * a)); g.fillEllipse (x - 3.0f, yMid - 3.0f, 6.0f, 6.0f);
             }
             g.setColour (text (0.35f)); g.setFont (Theme::font (8.5f, true));
             g.drawText ("L", (int) t.getX() + 4, (int) t.getY(), 12, 12, juce::Justification::left);

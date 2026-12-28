@@ -47,7 +47,12 @@
             if (title.isNotEmpty()) { g.setColour (text (0.45f)); g.setFont (Theme::font (9.0f, true)); g.drawText (title, r.reduced (12.0f, 8.0f).removeFromTop (12.0f), juce::Justification::left); }
         }
 
-        void timerCallback() override { repaint(); }
+        HitPulses pulses;                                                                                          // 2.70.11
+        void timerCallback() override
+        {
+            if (av != nullptr) pulses.feed (juce::Decibels::gainToDecibels (av->levelIn.load(), -100.0f), faceMotion() && activityDb() > -60.0f);
+            repaint();
+        }
 
         void paint (juce::Graphics& g) override
         {
@@ -152,6 +157,37 @@
             {
                 g.setColour (text (0.35f)); g.setFont (Theme::font (9.0f, true));
                 g.drawText (taps.empty() ? "NO EARLY REFLECTIONS IN THIS SPACE" : "EARLY REFLECTIONS OFF", juce::Rectangle<float> (xp + 8, yMid - 26, 260, 12), juce::Justification::left);
+            }
+            // 2.70.11: light enters the room with each hit. It crosses the predelay, lights each reflection as it reaches it and
+            // travels down the tail in real time, fading at the tail's own rate (shown at half the dB slope so the eye can follow).
+            {
+                const double nowS = HitPulses::nowSec();
+                juce::Graphics::ScopedSaveState ss (g); g.reduceClipRegion (p.toNearestInt().expanded (2, 0));
+                for (auto& hp : pulses.p)
+                {
+                    if (hp.strength <= 0.0f) continue;
+                    const double age = nowS - hp.born; if (age < 0.0 || age > span) continue;
+                    const double fall = av->freeze.get() ? 1.0 : std::pow (10.0, -1.5 * std::max (0.0, age - onset) / std::max (0.1, T));
+                    const float a = hp.strength * (float) fall; if (a < 0.03f) continue;
+                    const float x = xAt (age), trail = 84.0f;
+                    {   // the light fills the tail's own shape behind its leading edge, so it reads as the room lighting up, not as a cursor
+                        juce::Graphics::ScopedSaveState inTail (g);
+                        juce::Path shape (fillU); shape.addPath (fillD); g.reduceClipRegion (shape);
+                        g.setGradientFill (juce::ColourGradient (cream().withAlpha (0.0f), x - trail, yMid, cream().withAlpha (0.50f * a), x, yMid, false));
+                        g.fillRect (x - trail, yMid - half, trail, half * 2.0f);
+                        g.setColour (cream().withAlpha (0.90f * a)); g.fillRect (x - 1.0f, yMid - half, 2.0f, half * 2.0f);
+                    }
+                    g.setColour (cream().withAlpha (0.22f * a)); g.fillRect (x - 0.5f, yMid - half, 1.0f, half * 2.0f);   // a faint line outside the tail, so the predelay is seen being crossed
+                    if (earlyLvl > 0.001)
+                        for (auto& t : taps)
+                        {
+                            const double since = age - (pd + t.sec); if (since < 0.0 || since > 0.30) continue;      // a reflection stays lit for 0.3 s after the light reaches it
+                            const float lit = hp.strength * (float) (1.0 - since / 0.30), tx = xAt (pd + t.sec);
+                            const double dl = juce::Decibels::gainToDecibels (std::max (1e-5, (double) std::abs (t.gL))), dr = juce::Decibels::gainToDecibels (std::max (1e-5, (double) std::abs (t.gR)));
+                            g.setColour (amber().withAlpha (0.28f * lit)); g.fillRect (tx - 3.5f, yUp (dl), 7.0f, yDn (dr) - yUp (dl));
+                            g.setColour (cream().withAlpha (0.55f * lit)); g.fillEllipse (tx - 5.0f, yUp (dl) - 5.0f, 10.0f, 10.0f); g.fillEllipse (tx - 5.0f, yDn (dr) - 5.0f, 10.0f, 10.0f);
+                        }
+                }
             }
             g.setColour (text (0.12f)); g.drawHorizontalLine ((int) yMid, p.getX(), p.getRight());
             // live: wet level and ducking, the last ~8 seconds, as a slim strip along the top

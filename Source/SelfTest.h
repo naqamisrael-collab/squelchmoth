@@ -9714,6 +9714,17 @@ inline int runSelfTest()
                 check (nPre >= 10 && nAdv >= 3 && nAdv < nPre && pp.contains ("Worn Transport") && std::abs (vp->wow->getCurrentValue() - 0.6f) < 0.001f && juce::roundToInt (vp->speed->getCurrentValue()) == 0
                        && Edition::packOf ("sqmVoltageTape") == Edition::Pack::color && vp->unit.get() > 0 && Skins::artFor ("voltagetape").isValid() && Skins::artFor ("voltage").isValid() && Skins::artFor ("voltagepower").isValid(),
                        "Voltage Tape has " + juce::String (nPre) + " presets (" + juce::String (nAdv) + " advanced), belongs to Color & Space, a preset sets Wow 0.6 % at 7.5 in/s, and all three Voltage plug-ins have their plate artwork");
+                {   // 2.70.11: the pictures the moving faces are drawn from are inside the app, at the size asked for, and the motion setting is read live
+                    const auto au = Skins::fxFor ("fx_aurora_png", 640, 200), em = Skins::fxFor ("fx_embers_png", 512, 512), tp = Skins::fxFor ("vt_plate_jpg", 700, 395), rl = Skins::fxFor ("vt_reel_png", 160, 160);
+                    const bool wasOn = Skins::faceMotion();
+                    Prefs::set ("pl_faceMotion", 0); const bool off = ! Skins::faceMotion();
+                    Prefs::set ("pl_faceMotion", 1); const bool on = Skins::faceMotion();
+                    Prefs::set ("pl_faceMotion", wasOn ? 1 : 0);
+                    check (au.getWidth() == 640 && au.getHeight() == 200 && au.hasAlphaChannel() && em.getWidth() == 512 && em.hasAlphaChannel() && tp.getWidth() == 700 && rl.getWidth() == 160 && rl.hasAlphaChannel()
+                           && ! Skins::fxFor ("fx_nothing_png", 64, 64).isValid() && off && on,
+                           "moving faces: the aurora, ember, tape transport and reel pictures load from the app (aurora " + juce::String (au.getWidth()) + " x " + juce::String (au.getHeight()) + ", embers " + juce::String (em.getWidth())
+                           + ", plate " + juce::String (tp.getWidth()) + ", reel " + juce::String (rl.getWidth()) + "), a missing picture gives none, and Preferences > Plugins turns the motion off and on");
+                }
                 call ("set_plugin_parameters", R"({"track":"Audio 1","slot":"Voltage Tape","params":[{"param":"Speed","text":"30 in/s"},{"param":"EQ","text":"IEC"},{"param":"Quality","text":"8x"}]})");
                 check (juce::roundToInt (vp->speed->getCurrentValue()) == 2 && vp->speed->getCurrentValueAsString() == "30 in/s" && vp->eq->getCurrentValue() >= 0.5f && juce::roundToInt (vp->quality->getCurrentValue()) == 1, "the assistant sets Speed, EQ and Quality by name (30 in/s, IEC, 8x)");
             }

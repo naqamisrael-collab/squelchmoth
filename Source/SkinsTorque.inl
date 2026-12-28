@@ -145,10 +145,18 @@
 
         // ---- timer
         float pkIn = -100, pkOut = -100, pkGr = 0;
+        double emberMs = 0; float heat = 0, emberRise = 0;
         void timerCallback() override
         {
             if (tq == nullptr) return;
             pkIn = std::max (tq->inNow.load(), pkIn - 0.6f); pkOut = std::max (tq->outNow.load(), pkOut - 0.6f); pkGr = std::min (tq->grNow.load(), pkGr + 0.3f);
+            // 2.70.11: heat. Embers rise in the history only while the compressor is taking gain away; 10 dB = full heat.
+            const double now = juce::Time::getMillisecondCounterHiRes();
+            const float dt = emberMs > 0 ? (float) juce::jlimit (0.0, 0.1, (now - emberMs) * 0.001) : 0.0f; emberMs = now;
+            const float want = (faceMotion() && activityDb() > -60.0f) ? juce::jlimit (0.0f, 1.0f, std::abs (tq->grNow.load()) / 10.0f) : 0.0f;
+            heat += (want - heat) * juce::jmin (1.0f, dt * (want > heat ? 9.0f : 2.4f));
+            if (heat > 0.004f) emberRise += dt * (16.0f + 84.0f * heat);                                       // pixels a second
+            if (emberRise > 1.0e6f) emberRise = 0.0f;
             repaint();
         }
 
@@ -208,6 +216,7 @@
             grP.lineTo (p.getRight(), p.getY()); grP.closeSubPath();
             g.setGradientFill (juce::ColourGradient (text (0.20f), 0, p.getY(), text (0.03f), 0, p.getBottom(), false)); g.fillPath (inP);
             g.setGradientFill (juce::ColourGradient (ember().withAlpha (0.65f), 0, p.getY(), amber().withAlpha (0.08f), 0, p.getY() + p.getHeight() * 0.5f, false)); g.fillPath (grP);
+            paintEmbers (g, p);                                                                                 // over the fills, under the output line and every number
             g.setColour (amber().withAlpha (0.25f)); g.strokePath (outP, juce::PathStrokeType (4.0f));
             g.setColour (amber()); g.strokePath (outP, juce::PathStrokeType (1.4f));
             // threshold
@@ -216,6 +225,38 @@
             const float dash[] = { 5.0f, 4.0f }; juce::Path tl; tl.startNewSubPath (p.getX(), yt); tl.lineTo (p.getRight(), yt);
             juce::Path td; juce::PathStrokeType (1.0f).createDashedStroke (td, tl, dash, 2); g.setColour (copper().withAlpha (0.8f)); g.fillPath (td);
             g.setColour (copper()); g.setFont (Theme::font (9.0f, true)); g.drawText ("THRESHOLD " + juce::String (T, 1), (int) p.getX() + 4, (int) yt - 13, 140, 11, juce::Justification::left);
+        }
+
+        /** 2.70.11: embers. One picture that repeats in both directions, drawn twice at two speeds for depth, fading out as
+            it rises. Nothing is drawn when the compressor is at rest. */
+        void paintEmbers (juce::Graphics& g, juce::Rectangle<float> p)
+        {
+            if (heat <= 0.004f) return;
+            const int T = 512;
+            const auto tex = fxFor ("fx_embers_png", T, T);
+            if (! tex.isValid()) return;
+            const auto pi = p.toNearestInt();
+            const int bands = 8;
+            auto layer = [&] (float rise, int dx, float gain)
+            {
+                const int oy = (((int) rise) % T + T) % T;
+                for (int b = 0; b < bands; ++b)
+                {
+                    const float t = ((float) b + 0.5f) / (float) bands;                                           // 0 at the top of the pane
+                    const float fade = t * t * (3.0f - 2.0f * t);                                                 // embers die out as they rise
+                    const int yA = pi.getY() + pi.getHeight() * b / bands, yB = pi.getY() + pi.getHeight() * (b + 1) / bands;
+                    juce::Graphics::ScopedSaveState s (g);
+                    g.reduceClipRegion (pi.getX(), yA, pi.getWidth(), yB - yA);
+                    g.setOpacity (juce::jlimit (0.0f, 1.0f, gain * heat * (0.12f + 0.88f * fade)));               // a picture is drawn at the brush's opacity
+                    for (int ty = pi.getY() - oy; ty < yB; ty += T)
+                        if (ty + T > yA)
+                            for (int tx = pi.getX() - dx; tx < pi.getRight(); tx += T)
+                                g.drawImageAt (tex, tx, ty);
+                }
+            };
+            layer (emberRise, 0, 0.95f);
+            layer (emberRise * 1.7f + 211.0f, 157, 0.55f);
+            g.setOpacity (1.0f);
         }
 
         void paintTransfer (juce::Graphics& g)
@@ -251,6 +292,12 @@
             if (in > -60)
             {
                 const float x = xOf (in), y = yOf (tq->curveOutDb (in) + tq->grNow.load() - SqTorque::staticGainDb (in, T, tq->bank[SqTorqueCompPlugin::ratio], W, tq->bank[SqTorqueCompPlugin::range], st.upward, st.muLaw) * std::max (1.0, tq->bank[SqTorqueCompPlugin::mix] / 100.0));
+                if (heat > 0.01f)                                                                               // 2.70.11: the dot glows hotter the harder it works
+                {
+                    const float R = 14.0f + 22.0f * heat;
+                    g.setGradientFill (juce::ColourGradient (ember().withAlpha (0.55f * heat), x, y, ember().withAlpha (0.0f), x + R, y, true));
+                    g.fillEllipse (x - R, y - R, R * 2.0f, R * 2.0f);
+                }
                 g.setColour (ember().withAlpha (0.3f)); g.fillEllipse (x - 9, y - 9, 18, 18);
                 g.setColour (amber()); g.fillEllipse (x - 4.5f, y - 4.5f, 9, 9);
             }
