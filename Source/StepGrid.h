@@ -12,6 +12,7 @@
 //           steps, resolution, swing, kit; Beat Starter genre + dice; copy / paste / double / clear; to Piano Roll
 // Everything is undoable (Cmd+Z here or in the Edit window) and saves with the session.
 
+#include "Prefs.h"
 #include "Behaviours.h"
 #include "BeatLab.h"
 
@@ -834,7 +835,7 @@ public:
         comp->onOpenPianoRoll = [this] (te::MidiClip& mc) { if (onOpenPianoRoll) onOpenPianoRoll (mc); };
         setContentOwned (comp, true);
         setResizable (true, true);
-        centreWithSize (getWidth(), getHeight());
+        SqScreen::centre (*this, getWidth(), getHeight());
         setVisible (true);
         toFront (true);
     }

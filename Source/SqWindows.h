@@ -3,6 +3,7 @@
 // Clip List, Groups, Undo History, Session Setup, I/O Setup, Playback Engine, Plugins, Color Palette,
 // Preferences (incl. Display colours) and the Welcome / Quick Start window.
 
+#include "Prefs.h"
 #include "TransportController.h"
 #include "PluginScanner.h"
 #include "SqOwnedWindow.h"
@@ -60,7 +61,7 @@ public:
         if (! placed)
         {
             if (nearTo != nullptr) setCentrePosition (nearTo->getScreenBounds().getCentre());
-            else centreWithSize (getWidth(), getHeight());
+            else SqScreen::centre (*this, getWidth(), getHeight());
         }
         keepOnScreen();
 

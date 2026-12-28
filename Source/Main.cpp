@@ -605,7 +605,7 @@ public:
             setContentOwned (new MainComponent (s, t, srv, tun, sc, p, lic), true);
             setResizable (true, false);
             setResizeLimits (1000, 640, 10000, 10000);
-            centreWithSize (getWidth(), getHeight());
+            SqScreen::centre (*this, getWidth(), getHeight());
             setVisible (true);
             getContentComponent()->grabKeyboardFocus();
            #if JUCE_WINDOWS

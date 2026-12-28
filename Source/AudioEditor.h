@@ -2,6 +2,7 @@
 // Squelchmoth 1.8.1 - Cut Lab, the audio editor window: open a WAV or a clip's audio, record from the
 // inputs, select and edit (cut / copy / paste / trim / silence / fade / normalise / reverse / gain), process (denoise,
 // convolution, blur, time stretch, pitch shift), loop points and regions, save, send to the timeline or drag the file out.
+#include "Prefs.h"
 #include "Session.h"
 #include "Theme.h"
 
@@ -210,7 +211,7 @@ namespace AudioEditor
             : DocumentWindow ("Cut Lab", Theme::bg(), DocumentWindow::allButtons), session (s), content (*this)
         {
             setUsingNativeTitleBar (true); setContentNonOwned (&content, false); setResizable (true, true);
-            centreWithSize (1280, 720); setVisible (true);
+            SqScreen::centre (*this, 1280, 720); setVisible (true);
             if (fileToOpen.existsAsFile()) open (fileToOpen);
             startTimerHz (30);
         }

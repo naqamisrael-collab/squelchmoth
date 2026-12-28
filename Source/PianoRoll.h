@@ -630,7 +630,7 @@ public:
         setUsingNativeTitleBar (true);
         setContentNonOwned (&content, false);
         setResizable (true, true);
-        centreWithSize (1240, 720);
+        SqScreen::centre (*this, 1240, 720);
         setVisible (true);
         toFront (true);
         startTimerHz (20);

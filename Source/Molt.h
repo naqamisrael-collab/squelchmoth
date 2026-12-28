@@ -12,6 +12,7 @@
 //  * Full-quality preview, presets (pull-up / pull-down and musical), before / after waveform
 //  * Render writes new files (the originals are kept) and is undoable.
 
+#include "Prefs.h"
 #include "Theme.h"
 #include "MoltDsp.h"
 
@@ -519,7 +520,7 @@ namespace Molt
             setUsingNativeTitleBar (true);
             setContentNonOwned (&panel, true);
             setResizable (true, false);
-            centreWithSize (panel.getWidth(), panel.getHeight());
+            SqScreen::centre (*this, panel.getWidth(), panel.getHeight());
             setVisible (true);
         }
         void closeButtonPressed() override { setVisible (false); if (onClose) onClose(); }

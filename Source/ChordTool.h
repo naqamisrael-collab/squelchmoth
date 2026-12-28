@@ -9,6 +9,7 @@
 //
 // Everything the window does is also reachable through the MCP 'chords' tool (McpToolsRack.h).
 
+#include "Prefs.h"
 #include "Theme.h"
 #include "MidiTools.h"
 
@@ -36,7 +37,7 @@ public:
         setUsingNativeTitleBar (true);
         setContentNonOwned (&content, false);
         setResizable (true, true);
-        centreWithSize (1120, 640);
+        SqScreen::centre (*this, 1120, 640);
         setVisible (true);
         toFront (true);
         startTimerHz (30);

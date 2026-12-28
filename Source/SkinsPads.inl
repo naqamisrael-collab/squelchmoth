@@ -134,6 +134,11 @@
                 g.setGradientFill (juce::ColourGradient (base.brighter (0.25f + flash * 0.6f), r.getX(), r.getY(), base.darker (0.3f), r.getX(), r.getBottom(), false));
                 g.fillRoundedRectangle (r, 6.0f);
                 if (flash > 0.01f) { g.setColour (juce::Colours::white.withAlpha (flash * 0.5f)); g.fillRoundedRectangle (r, 6.0f); }
+                if (flash > 0.02f && faceMotion())                                                               // 2.70.12: a ring spreads from the pad as the hit dies away
+                {
+                    const float prog = 1.0f - flash, rr = juce::jmin (r.getWidth(), r.getHeight()) * (0.14f + 0.40f * prog);
+                    g.setColour (juce::Colours::white.withAlpha (0.60f * flash)); g.drawEllipse (r.getCentreX() - rr, r.getCentreY() - rr, rr * 2.0f, rr * 2.0f, 1.0f + 2.0f * flash);
+                }
                 g.setColour (juce::Colours::white.withAlpha (0.12f)); g.fillRoundedRectangle (r.reduced (2).withHeight (r.getHeight() * 0.4f), 5.0f);
                 g.setColour (selected ? Theme::acid() : juce::Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (r, 6.0f, selected ? 2.0f : 1.0f);
                 g.setColour (has ? juce::Colours::white : Theme::dim()); g.setFont (Theme::font (10.0f, true));

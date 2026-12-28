@@ -3613,6 +3613,9 @@ inline int runSelfTest()
                     check (hp != nullptr && layers >= 3 && d1.length > 10000 && d1.mixDb > -60.0 && d1.differing == 0 && d2.differing == 0 && d3.differing > 100,
                            "random layers: a Hive Pads pad with " + juce::String (layers) + " layers set to Random bounces the same three times, and differs from the same pad on round robin (" + juce::String (d3.diffDb, 1) + " dBFS)");
                     for (auto& f : w) f.deleteFile();
+                    // 2.70.12: a pad lights by how hard it was hit, and the pictures of a hit never reach above full
+                    check (std::abs (SqHivePadsPlugin::flashFor (0.0f) - 0.30f) < 1.0e-6f && std::abs (SqHivePadsPlugin::flashFor (0.5f) - 0.65f) < 1.0e-6f && SqHivePadsPlugin::flashFor (1.0f) == 1.0f && SqHivePadsPlugin::flashFor (3.0f) == 1.0f,
+                           "moving faces: a Hive Pads pad lights 0.30 for the softest hit, 0.65 at half velocity and 1 for the hardest");
                 }
                 // 2.58: everything on the not-yet-run list, run. What it found: (1) a ghost written on the same instant as a
                 // backbeat cut the backbeat off when the drums were steps; (2) a hit longer than two steps was shortened to two;
@@ -9714,6 +9717,12 @@ inline int runSelfTest()
                 check (nPre >= 10 && nAdv >= 3 && nAdv < nPre && pp.contains ("Worn Transport") && std::abs (vp->wow->getCurrentValue() - 0.6f) < 0.001f && juce::roundToInt (vp->speed->getCurrentValue()) == 0
                        && Edition::packOf ("sqmVoltageTape") == Edition::Pack::color && vp->unit.get() > 0 && Skins::artFor ("voltagetape").isValid() && Skins::artFor ("voltage").isValid() && Skins::artFor ("voltagepower").isValid(),
                        "Voltage Tape has " + juce::String (nPre) + " presets (" + juce::String (nAdv) + " advanced), belongs to Color & Space, a preset sets Wow 0.6 % at 7.5 in/s, and all three Voltage plug-ins have their plate artwork");
+                {   // 2.70.12: a window centred on the screen takes the size asked for, with or without a screen to centre on (JUCE's own call crashed with none)
+                    juce::Component lone; SqScreen::centre (lone, 320, 200);
+                    juce::Component parent, child; parent.setSize (800, 600); parent.addAndMakeVisible (child); SqScreen::centre (child, 200, 100);
+                    check (lone.getWidth() == 320 && lone.getHeight() == 200 && child.getBounds() == juce::Rectangle<int> (300, 250, 200, 100),
+                           "windows: centring a window gives it the size asked for whether or not a screen is known, and a child is centred in its parent (" + child.getBounds().toString() + ")");
+                }
                 {   // 2.70.11: the pictures the moving faces are drawn from are inside the app, at the size asked for, and the motion setting is read live
                     const auto au = Skins::fxFor ("fx_aurora_png", 640, 200), em = Skins::fxFor ("fx_embers_png", 512, 512), tp = Skins::fxFor ("vt_plate_jpg", 700, 395), rl = Skins::fxFor ("vt_reel_png", 160, 160);
                     const bool wasOn = Skins::faceMotion();

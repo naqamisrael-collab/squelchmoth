@@ -7,6 +7,7 @@
 // Graph notes override Moth Tune's automatic mode only where they exist. Every change is undoable and is saved in
 // the session with the plug-in.
 
+#include "Prefs.h"
 #include "Theme.h"
 #include "SqVocal.h"
 #include "Scales.h"
@@ -535,7 +536,7 @@ namespace TuneGraph
             setUsingNativeTitleBar (true);
             setContentNonOwned (&editor, false);
             setResizable (true, true);
-            centreWithSize (1280, 720);
+            SqScreen::centre (*this, 1280, 720);
             setVisible (true);
             toFront (true);
         }

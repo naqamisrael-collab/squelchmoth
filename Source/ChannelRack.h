@@ -14,6 +14,7 @@
 //   Keyboard: the Note lane drawn as a mini keyboard per step; Shift-click adds a chord note (up to 4).
 // Every change is undoable and saved with the session; the Edit window shows the same tracks.
 
+#include "Prefs.h"
 #include "Behaviours.h"
 #include "Rack.h"
 #include "BurnToMidi.h"
@@ -1159,7 +1160,7 @@ public:
         setContentOwned (rack, true);
         setResizable (true, true);
         setResizeLimits (720, 300, 4000, 3000);
-        centreWithSize (1140, 520);
+        SqScreen::centre (*this, 1140, 520);
         setVisible (true);
         toFront (true);
     }

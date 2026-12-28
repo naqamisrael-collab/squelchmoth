@@ -254,6 +254,8 @@ public:
     SqDsp::ParamBank bank;
     juce::CachedValue<int> currentBank, selectedPad;
     std::array<float, numPads> padFlash {};
+    /** 2.70.12: how brightly a pad lights for a hit: 0.30 for the softest, 1 for the hardest. */
+    static float flashFor (float vel)   { return 0.30f + 0.70f * juce::jlimit (0.0f, 1.0f, vel); }
     float lastLevel = 0.0f;
     juce::ValueTree pads;
     juce::AudioFormatManager formats;
@@ -325,7 +327,7 @@ private:
             v->svfL.reset(); v->svfR.reset();
             if (v->attack <= 0.0005f) { v->env = 1.0f; v->phase = 1; }
         }
-        padFlash[(size_t) pad] = 1.0f;
+        padFlash[(size_t) pad] = flashFor (vel);
     }
 
     // ValueTree listener: reload samples when layers change (off the audio thread)

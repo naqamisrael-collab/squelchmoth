@@ -2313,14 +2313,52 @@ namespace Skins
         }
     };
 
-    struct SamplerViz : public Viz   // the zone map on a keyboard
+    struct SamplerViz : public Viz   // the zone map on a keyboard; a drum kit (one key a sound) is drawn as a row of pads
     {
         using Viz::Viz;
+        // 2.70.12: which sounds were just hit. The sampler does not report its notes, so they are read from the track's own
+        // clips at the playhead: it follows playback (notes played live from a keyboard are not shown).
+        struct HitNote { double t; int note; float vel; };
+        std::vector<HitNote> hitNotes; double hitsBuiltMs = -1.0e9, lastPos = -1.0; std::array<float, 128> keyLit {};
+        void refreshHits()
+        {
+            hitNotes.clear();
+            auto track = dynamic_cast<te::AudioTrack*> (plugin.getOwnerTrack());
+            if (track == nullptr) return;
+            for (auto c : track->getClips())
+            {
+                if (auto sc = dynamic_cast<te::StepClip*> (c))
+                {
+                    juce::MidiMessageSequence seq; sc->generateMidiSequence (seq, true, nullptr);                 // edit time, in seconds
+                    for (auto* e : seq) if (e->message.isNoteOn()) hitNotes.push_back ({ e->message.getTimeStamp(), e->message.getNoteNumber(), e->message.getFloatVelocity() });
+                }
+                else if (auto mc = dynamic_cast<te::MidiClip*> (c))
+                {
+                    for (auto* n : mc->getSequenceLooped().getNotes()) hitNotes.push_back ({ n->getEditStartTime (*mc).inSeconds(), n->getNoteNumber(), (float) n->getVelocity() / 127.0f });
+                }
+            }
+            std::sort (hitNotes.begin(), hitNotes.end(), [] (const HitNote& a, const HitNote& b) { return a.t < b.t; });
+        }
+        void followHits()
+        {
+            for (auto& k : keyLit) k = juce::jmax (0.0f, k - 0.13f);                                             // a hit fades in about a third of a second
+            auto& tc = plugin.edit.getTransport();
+            if (! faceMotion() || ! tc.isPlaying()) { lastPos = -1.0; return; }
+            const double nowMs = juce::Time::getMillisecondCounterHiRes();
+            if (nowMs - hitsBuiltMs > 1500.0) { refreshHits(); hitsBuiltMs = nowMs; }                            // the pattern may have been edited: read it again every 1.5 s
+            const double pos = tc.getPosition().inSeconds();
+            if (lastPos < 0.0 || pos < lastPos || pos - lastPos > 0.5) lastPos = pos - 0.06;                     // started, looped round or jumped
+            auto it = std::upper_bound (hitNotes.begin(), hitNotes.end(), lastPos, [] (double v, const HitNote& h) { return v < h.t; });
+            for (; it != hitNotes.end() && it->t <= pos; ++it)
+                if (it->note >= 0 && it->note < 128) keyLit[(size_t) it->note] = juce::jmax (keyLit[(size_t) it->note], 0.30f + 0.70f * juce::jlimit (0.0f, 1.0f, it->vel));
+            lastPos = pos;
+        }
         void paint (juce::Graphics& g) override
         {
             auto r = getLocalBounds().toFloat().reduced (6.0f);
             auto sp = dynamic_cast<te::SamplerPlugin*> (&plugin);
             if (sp == nullptr) return;
+            followHits();
             const int lo = 24, hi = 108; auto kw = r.getWidth() / (float) (hi - lo);
             auto kb = r.removeFromBottom (26.0f);
             for (int n = lo; n < hi; ++n)
@@ -2328,6 +2366,7 @@ namespace Skins
                 int k = n % 12; bool black = k == 1 || k == 3 || k == 6 || k == 8 || k == 10;
                 g.setColour (black ? juce::Colours::black.withAlpha (0.8f) : Theme::text().withAlpha (0.8f));
                 g.fillRect (kb.getX() + kw * (float) (n - lo), kb.getY(), kw - 0.5f, black ? kb.getHeight() * 0.6f : kb.getHeight());
+                if (const float lit = keyLit[(size_t) n]; lit > 0.02f) { g.setColour (Theme::amber().withAlpha (0.95f * lit)); g.fillRect (kb.getX() + kw * (float) (n - lo), kb.getY(), kw - 0.5f, black ? kb.getHeight() * 0.6f : kb.getHeight()); }   // 2.70.12: the key that was just played
             }
             r.removeFromBottom (12.0f);
             g.setFont (Theme::font (8.5f));
@@ -2339,6 +2378,38 @@ namespace Skins
             }
             auto n = sp->getNumSounds();
             if (n == 0) { g.setColour (Theme::dim()); g.setFont (Theme::font (11.0f)); g.drawText ("No samples yet - click ADD SAMPLE (or drop WAVs on the window) and set the root / range", r.toNearestInt(), juce::Justification::centred); return; }
+            // 2.70.12: a drum kit (2 to 16 sounds, each on one or two keys) is drawn as a row of pads that light by how hard
+            // each was hit; anything else keeps the zone map, and its zones light the same way
+            bool kitLike = n >= 2 && n <= 16;
+            for (int i = 0; i < n && kitLike; ++i) kitLike = sp->getMaxKey (i) - sp->getMinKey (i) <= 1;
+            auto litOf = [&] (int i) { float v = 0.0f; for (int k = juce::jlimit (0, 127, sp->getMinKey (i)); k <= juce::jlimit (0, 127, sp->getMaxKey (i)); ++k) v = juce::jmax (v, keyLit[(size_t) k]); return v; };
+            if (kitLike)
+            {
+                auto pa = r.withTrimmedBottom (2.0f);
+                const float pw = pa.getWidth() / (float) n;
+                for (int i = 0; i < n; ++i)
+                {
+                    auto pr = juce::Rectangle<float> (pa.getX() + pw * (float) i, pa.getY(), pw, pa.getHeight()).reduced (2.0f, 1.0f);
+                    const float lit = litOf (i);
+                    const auto base = accent.interpolatedWith (Theme::amber(), 0.25f + 0.05f * (float) (i % 4));
+                    g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (pr.translated (0, 2), 5.0f);
+                    g.setGradientFill (juce::ColourGradient (base.brighter (0.15f + 0.6f * lit), pr.getX(), pr.getY(), base.darker (0.45f), pr.getX(), pr.getBottom(), false));
+                    g.fillRoundedRectangle (pr, 5.0f);
+                    if (lit > 0.01f)
+                    {
+                        g.setColour (juce::Colours::white.withAlpha (0.50f * lit)); g.fillRoundedRectangle (pr, 5.0f);
+                        const float rr = juce::jmin (pr.getWidth(), pr.getHeight()) * (0.14f + 0.40f * (1.0f - lit));   // a ring spreads as the hit dies away
+                        g.setColour (juce::Colours::white.withAlpha (0.60f * lit)); g.drawEllipse (pr.getCentreX() - rr, pr.getCentreY() + 8.0f - rr, rr * 2.0f, rr * 2.0f, 1.0f + 2.0f * lit);
+                    }
+                    g.setColour (juce::Colours::white.withAlpha (0.10f)); g.fillRoundedRectangle (pr.reduced (1.5f).withHeight (pr.getHeight() * 0.36f), 4.0f);
+                    g.setColour (juce::Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (pr, 5.0f, 1.0f);
+                    g.setColour (juce::Colours::white); g.setFont (Theme::font (9.0f, true));
+                    g.drawFittedText (sp->getSoundName (i), pr.toNearestInt().reduced (4, 3), juce::Justification::topLeft, 3, 0.8f);
+                    g.setColour (juce::Colours::white.withAlpha (0.65f)); g.setFont (Theme::font (8.0f));
+                    g.drawText (juce::MidiMessage::getMidiNoteName (sp->getKeyNote (i), true, true, 4), pr.toNearestInt().reduced (4, 3), juce::Justification::bottomLeft);
+                }
+                return;
+            }
             auto rowH = juce::jmin (18.0f, r.getHeight() / (float) n);
             for (int i = 0; i < n; ++i)
             {
@@ -2346,6 +2417,7 @@ namespace Skins
                 auto x0 = kb.getX() + kw * (float) juce::jlimit (lo, hi, mn) , x1 = kb.getX() + kw * (float) (juce::jlimit (lo, hi, mx) + 1);
                 auto zone = juce::Rectangle<float> (x0, r.getY() + rowH * (float) i, juce::jmax (4.0f, x1 - x0), rowH - 2.0f);
                 g.setColour (accent.withAlpha (0.35f + 0.1f * (float) (i % 3))); g.fillRoundedRectangle (zone, 3.0f);
+                if (const float lit = litOf (i); lit > 0.02f) { g.setColour (juce::Colours::white.withAlpha (0.55f * lit)); g.fillRoundedRectangle (zone, 3.0f); }   // 2.70.12: the zone that just played
                 g.setColour (Theme::text()); g.setFont (Theme::font (9.0f, true));
                 g.drawFittedText (sp->getSoundName (i), zone.toNearestInt().reduced (3, 0), juce::Justification::centredLeft, 1);
                 auto rx = kb.getX() + kw * (float) juce::jlimit (lo, hi, root) + kw * 0.5f;
@@ -2359,11 +2431,21 @@ namespace Skins
     struct EightOhEightViz : public Viz   // the punch / glide pitch curve, the drive curve and a live scope
     {
         using Viz::Viz;
+        // 2.70.12: the last 4 seconds of the playing pitch (24 readings a second), when the note began, and the cone's travel
+        std::array<float, 96> glideHist {}; int glideW = 0; float lastEnv = 0.0f, cone = 0.0f; double onsetMs = 0.0; bool histStarted = false;
         void paint (juce::Graphics& g) override
         {
             auto r = getLocalBounds().toFloat().reduced (6.0f);
             auto* p = dynamic_cast<Sq808Plugin*> (&plugin);
             if (p == nullptr) return;
+            const bool motion = faceMotion();
+            const float envNow = p->displayEnv.load(), noteNow = p->displayNote.load();
+            const double nowMs = juce::Time::getMillisecondCounterHiRes();
+            if (! histStarted) { glideHist.fill (-1.0f); histStarted = true; }
+            if (envNow > 0.05f && (lastEnv <= 0.05f || envNow > lastEnv + 0.2f)) onsetMs = nowMs;               // a new note (or a re-strike while one still rings)
+            lastEnv = envNow;
+            glideHist[(size_t) glideW] = (motion && envNow > 0.01f && noteNow >= 0.0f) ? noteNow : -1.0f; glideW = (glideW + 1) % (int) glideHist.size();
+            cone += ((motion ? juce::jlimit (0.0f, 1.0f, envNow) : 0.0f) - cone) * (envNow > cone ? 0.6f : 0.18f);
             auto left = r.removeFromLeft (r.getWidth() * 0.38f);
             r.removeFromLeft (8.0f);
             auto mid = r.removeFromLeft (r.getWidth() * 0.32f);
@@ -2393,6 +2475,20 @@ namespace Skins
                 }
                 g.setColour (accent.withAlpha (0.25f)); g.strokePath (amp, juce::PathStrokeType (1.2f));
                 g.setColour (accent); g.strokePath (pitch, juce::PathStrokeType (2.2f));
+                if (motion && envNow > 0.02f)                                                                    // 2.70.12: where the playing note is on these two curves, in real time
+                {
+                    const float tSpan = juce::jmin (2.5f, decay), t = (float) ((nowMs - onsetMs) * 0.001);
+                    if (t >= 0.0f && t <= tSpan)
+                    {
+                        const float x = in.getX() + t / tSpan * in.getWidth();
+                        const float yp = in.getBottom() - juce::jlimit (0.0f, 1.0f, punch * std::exp (-t / pt) / 36.0f) * in.getHeight() * 0.9f - in.getHeight() * 0.06f;
+                        const float ya = in.getBottom() - std::exp (-6.9f * t / decay) * in.getHeight();
+                        g.setColour (juce::Colours::white.withAlpha (0.22f)); g.drawVerticalLine ((int) x, in.getY(), in.getBottom());
+                        g.setColour (accent.withAlpha (0.35f)); g.fillEllipse (x - 7.0f, yp - 7.0f, 14.0f, 14.0f);
+                        g.setColour (juce::Colours::white); g.fillEllipse (x - 3.0f, yp - 3.0f, 6.0f, 6.0f);
+                        g.setColour (accent.withAlpha (0.8f)); g.fillEllipse (x - 2.5f, ya - 2.5f, 5.0f, 5.0f);
+                    }
+                }
                 g.setColour (Theme::dim()); g.setFont (Theme::font (8.5f));
                 g.drawText ("+" + juce::String (juce::roundToInt (punch)) + " st", in.toNearestInt().removeFromTop (12), juce::Justification::topRight);
                 g.drawText (juce::String (juce::jmin (2.5f, decay), 1) + " s", in.toNearestInt().removeFromBottom (12), juce::Justification::bottomRight);
@@ -2429,6 +2525,20 @@ namespace Skins
             {
                 auto in = r.reduced (8.0f, 16.0f);
                 const int w = p->scopeWrite.load();
+                if (cone > 0.01f)                                                                                // 2.70.12: the cone. It sits still in silence and travels with the sub while a note rings
+                {
+                    const float push = juce::jlimit (-1.0f, 1.0f, p->scope[(size_t) ((w - 1) & 511)]);          // the newest sample = where the cone is now
+                    const float R = juce::jmin (in.getWidth(), in.getHeight()) * 0.46f, cx = in.getCentreX(), cy = in.getCentreY();
+                    const float rings[] = { 1.0f, 0.74f, 0.50f };
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const float rr = R * rings[k] * (1.0f + 0.10f * cone * push * (1.0f - 0.25f * (float) k));
+                        g.setColour (Theme::acid().withAlpha ((0.16f + 0.26f * cone) * (1.0f - 0.2f * (float) k))); g.drawEllipse (cx - rr, cy - rr, rr * 2.0f, rr * 2.0f, 1.4f);
+                    }
+                    const float cap = R * 0.26f * (1.0f + 0.16f * cone * push);
+                    g.setGradientFill (juce::ColourGradient (Theme::acid().withAlpha (0.36f * cone), cx, cy, Theme::acid().withAlpha (0.0f), cx + cap, cy, true));
+                    g.fillEllipse (cx - cap, cy - cap, cap * 2.0f, cap * 2.0f);
+                }
                 juce::Path sc;
                 for (int i = 0; i < 512; ++i)
                 {
@@ -2443,6 +2553,31 @@ namespace Skins
                     g.setColour (Theme::text()); g.setFont (Theme::font (16.0f, true));
                     g.drawText (juce::MidiMessage::getMidiNoteName (juce::roundToInt (note), true, true, 4) + "  " + juce::String (440.0 * std::pow (2.0, (note - 69.0) / 12.0), 1) + " Hz",
                                 in.toNearestInt(), juce::Justification::topRight);
+                }
+                {   // 2.70.12: the glide drawn as it happens - the pitch that actually played over the last 4 seconds
+                    float lo = 1.0e9f, hi = -1.0e9f; for (float v : glideHist) if (v >= 0.0f) { lo = juce::jmin (lo, v); hi = juce::jmax (hi, v); }
+                    if (hi >= lo)
+                    {
+                        auto gs = in.withTrimmedTop (in.getHeight() - 42.0f).withTrimmedBottom (13.0f);
+                        g.setColour (juce::Colours::black.withAlpha (0.50f)); g.fillRoundedRectangle (gs, 3.0f);
+                        const float mid = (lo + hi) * 0.5f, half = juce::jmax (1.5f, (hi - lo) * 0.5f + 0.5f);
+                        const int N = (int) glideHist.size();
+                        juce::Path gp; bool pen = false; float lastX = 0, lastY = 0;
+                        for (int i = 0; i < N; ++i)
+                        {
+                            const float v = glideHist[(size_t) ((glideW + i) % N)];
+                            if (v < 0.0f) { pen = false; continue; }
+                            const float x = gs.getX() + 3.0f + (gs.getWidth() - 6.0f) * (float) i / (float) (N - 1), y = gs.getCentreY() - (v - mid) / half * (gs.getHeight() * 0.5f - 3.0f);
+                            if (! pen) { gp.startNewSubPath (x, y); pen = true; } else gp.lineTo (x, y);
+                            lastX = x; lastY = y;
+                        }
+                        g.setColour (Theme::amber().withAlpha (0.30f)); g.strokePath (gp, juce::PathStrokeType (4.0f));
+                        g.setColour (Theme::amber()); g.strokePath (gp, juce::PathStrokeType (1.5f));
+                        if (pen) { g.setColour (juce::Colours::white); g.fillEllipse (lastX - 2.5f, lastY - 2.5f, 5.0f, 5.0f); }
+                        g.setColour (juce::Colours::white.withAlpha (0.55f)); g.setFont (Theme::font (7.5f, true));
+                        g.drawText ("PITCH, LAST 4 S   " + juce::MidiMessage::getMidiNoteName (juce::roundToInt (lo), true, true, 4) + (juce::roundToInt (hi) != juce::roundToInt (lo) ? " - " + juce::MidiMessage::getMidiNoteName (juce::roundToInt (hi), true, true, 4) : juce::String()),
+                                    gs.reduced (5.0f, 2.0f), juce::Justification::topLeft);
+                    }
                 }
                 g.setColour (Theme::dim()); g.setFont (Theme::font (8.5f));
                 g.drawText ("GLIDE: " + Sq808Plugin::glideModeNames()[juce::jlimit (0, 2, p->glideMode.get())] + (p->glideMode.get() == 0 ? "  (overlap notes to slide)" : ""),
@@ -3320,7 +3455,7 @@ namespace Skins
                 g.setColour (Theme::text()); g.setFont (Theme::font (11.0f));
                 g.drawText (sp->getSoundName (row), 6, 0, w / 2, h, juce::Justification::centredLeft);
                 g.setColour (Theme::dim()); g.setFont (Theme::font (10.0f));
-                g.drawText ("root " + juce::MidiMessage::getMidiNoteName (sp->getKeyNote (row), true, true, 3) + "   range " + juce::MidiMessage::getMidiNoteName (sp->getMinKey (row), true, true, 3) + " - " + juce::MidiMessage::getMidiNoteName (sp->getMaxKey (row), true, true, 3) + "   " + juce::String (sp->getSoundGainDb (row), 1) + " dB", w / 2, 0, w / 2 - 6, h, juce::Justification::centredRight);
+                g.drawText ("root " + juce::MidiMessage::getMidiNoteName (sp->getKeyNote (row), true, true, 4) + "   range " + juce::MidiMessage::getMidiNoteName (sp->getMinKey (row), true, true, 4) + " - " + juce::MidiMessage::getMidiNoteName (sp->getMaxKey (row), true, true, 4) + "   " + juce::String (sp->getSoundGainDb (row), 1) + " dB", w / 2, 0, w / 2 - 6, h, juce::Justification::centredRight);   // 2.70.12: the same octave numbering as the keyboard ruler, the pads and the kits (C2 = kick)
             }
             void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override { owner.editZone (row); }
             SkinEditor& owner;

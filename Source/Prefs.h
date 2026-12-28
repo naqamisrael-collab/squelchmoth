@@ -4,6 +4,19 @@
 
 #include <JuceHeader.h>
 
+namespace SqScreen
+{
+    /** 2.70.12: centre a window on the main screen. JUCE's own centreWithSize reads the main screen without checking that
+        there is one; with no screen known at that moment it read through nothing and the program crashed (caught twice in
+        the self-test on its virtual screen, inside the Beat Maker window). With no screen the window takes its size at a
+        fixed place instead. */
+    inline void centre (juce::Component& c, int w, int h)
+    {
+        if (c.getParentComponent() != nullptr || juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr) c.centreWithSize (w, h);
+        else c.setBounds (60, 60, w, h);
+    }
+}
+
 namespace Prefs
 {
     inline juce::PropertiesFile*& file()    { static juce::PropertiesFile* p = nullptr; return p; }

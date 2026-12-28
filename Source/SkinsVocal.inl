@@ -25,6 +25,7 @@
         }
         SqTunePlugin* tune;
         float viewCentre = 60.0f;
+        float pullGlow = 0.0f;   // 2.70.12: how brightly the pull at the "now" edge is lit (0 with no voice)
         std::function<void()> onChange;
 
         juce::Rectangle<float> graphArea() const   { auto r = getLocalBounds().toFloat().reduced (8.0f); r.removeFromBottom (78.0f); return r.removeFromLeft (r.getWidth() - 230.0f); }
@@ -95,7 +96,47 @@
             trace ([] (const SqTunePlugin::Disp& d) { return d.target; }, juce::Colours::white.withAlpha (0.55f), 1.0f, true);
             trace ([] (const SqTunePlugin::Disp& d) { return d.in; }, juce::Colours::white.withAlpha (0.45f), 1.4f, false);
             trace ([] (const SqTunePlugin::Disp& d) { return d.out; }, acc, 2.4f, false);
+            // 2.70.12: the pull. The lane of the note it is pulling to lights up toward the "now" edge, and there the sung
+            // pitch and the tuned pitch are joined by a band that stretches with the correction: green when the voice is
+            // within 10 cents, yellow by 50, red at a semitone. With no voice it fades and nothing is drawn.
+            {
+                const float tIn = tune->liveIn.load(), tOut = tune->liveOut.load(), tTg = tune->liveTarget.load();
+                const bool voice = faceMotion() && tIn > 0 && tOut > 0;
+                pullGlow += ((voice ? 1.0f : 0.0f) - pullGlow) * (voice ? 0.35f : 0.12f);
+                if (pullGlow > 0.02f && tIn > 0 && tOut > 0)
+                {
+                    const float xNow = ga.getRight() - 4.0f, hgt = ga.getHeight() / span;
+                    if (tTg > 0)
+                    {
+                        const float yT = yFor (tTg), x0 = ga.getX() + ga.getWidth() * 0.40f;
+                        g.setGradientFill (juce::ColourGradient (acc.withAlpha (0.0f), x0, yT, acc.brighter (0.4f).withAlpha (0.34f * pullGlow), xNow, yT, false));
+                        g.fillRect (x0, yT - hgt * 0.5f, xNow - x0, hgt);
+                    }
+                    const float off = juce::jlimit (0.0f, 1.0f, std::abs (tIn - tOut));                           // semitones the voice is being moved
+                    const juce::Colour pullCol = off < 0.5f ? juce::Colour (0xff3affb0).interpolatedWith (juce::Colour (0xffffe03a), juce::jlimit (0.0f, 1.0f, (off - 0.1f) / 0.4f))
+                                                            : juce::Colour (0xffffe03a).interpolatedWith (juce::Colour (0xffff3a5a), (off - 0.5f) / 0.5f);
+                    const float yI = yFor (tIn), yO = yFor (tOut);
+                    g.setColour (pullCol.withAlpha (0.28f * pullGlow)); g.fillRoundedRectangle (xNow - 5.0f, juce::jmin (yI, yO) - 2.0f, 10.0f, std::abs (yI - yO) + 4.0f, 5.0f);
+                    g.setColour (pullCol.withAlpha (0.90f * pullGlow)); g.fillRect (xNow - 1.5f, juce::jmin (yI, yO), 3.0f, std::abs (yI - yO));
+                }
+            }
             g.restoreState();
+            if (pullGlow > 0.02f)
+            {
+                const float tIn = tune->liveIn.load(), tOut = tune->liveOut.load();
+                if (tIn > 0 && tOut > 0)
+                {
+                    const float xNow = ga.getRight() - 4.0f, yI = yFor (tIn), yO = yFor (tOut);
+                    if (yI > ga.getY() + 6.0f && yI < ga.getBottom() - 6.0f) { g.setColour (juce::Colours::white.withAlpha (0.85f * pullGlow)); g.drawEllipse (xNow - 4.0f, yI - 4.0f, 8.0f, 8.0f, 1.6f); }   // where the voice is
+                    if (yO > ga.getY() + 6.0f && yO < ga.getBottom() - 6.0f)
+                    {
+                        const float halo = 11.0f + 9.0f * juce::jlimit (0.0f, 1.0f, tune->liveLevel.load() * 2.5f);  // the tuned note, breathing with the level
+                        g.setGradientFill (juce::ColourGradient (acc.withAlpha (0.55f * pullGlow), xNow, yO, acc.withAlpha (0.0f), xNow + halo, yO, true));
+                        g.fillEllipse (xNow - halo, yO - halo, halo * 2.0f, halo * 2.0f);
+                        g.setColour (juce::Colours::white.withAlpha (0.95f * pullGlow)); g.fillEllipse (xNow - 3.5f, yO - 3.5f, 7.0f, 7.0f);
+                    }
+                }
+            }
             g.setColour (acc.withAlpha (0.35f)); g.drawRoundedRectangle (ga, 6.0f, 1.0f);
             // legend
             g.setFont (Theme::font (9.0f, true));
