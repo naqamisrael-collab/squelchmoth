@@ -21,7 +21,7 @@ juce_add_gui_app (${TARGET_NAME}
     COMPANY_NAME "Rich Noise Audio"
     COMPANY_COPYRIGHT "Copyright (c) 2026 Rich Noise Audio. All rights reserved."
     BUNDLE_ID "com.richnoiseaudio.squelchmoth"
-    VERSION 2.70.9
+    VERSION 2.70.10
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon_1024.png"
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Squelchmoth needs the microphone/audio input to record."
