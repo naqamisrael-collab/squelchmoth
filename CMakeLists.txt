@@ -6,7 +6,7 @@ set (TARGET_NAME Squelchmoth)
 # Runs on macOS Big Sur (11.0) and newer, Intel and Apple Silicon.
 set (CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project (${TARGET_NAME} VERSION 2.70.9 LANGUAGES C CXX)
+project (${TARGET_NAME} VERSION 2.70.10 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 20)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,6 +48,8 @@ juce_add_binary_data (${TARGET_NAME}BinaryData SOURCES
     Resources/welcome_banner.jpg
     Resources/fonts/ScoreFont.otf
     Resources/licence/keys3.bin
+    Resources/plugart/vt_plate.jpg
+    Resources/plugart/vt_reel.png
     Resources/plugart/pa_mothsynth.jpg
     Resources/plugart/pa_chrysalis.jpg
     Resources/plugart/pa_hivedrums.jpg

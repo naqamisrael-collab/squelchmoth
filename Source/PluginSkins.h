@@ -1570,10 +1570,13 @@ namespace Skins
         }
         std::shared_ptr<const SqCapture::Model> shown; juce::String name; std::vector<float> curve;
     };
-    /** Voltage Tape: the numbers and the wave come from the machine's own parts at its present settings. */
+    /** Voltage Tape (2.70.10): the machine itself, moving. A rendered transport with its reels turning while sound passes
+        (faster at the higher tape speeds, wavering with Wow and Flutter), two needles that follow the level into the tape and
+        out of it, a lamp behind the glass that warms with Drive - and, beside it, the numbers worked out from the machine's
+        own parts at its present settings. Pictures: Resources/plugart/vt_plate.jpg and vt_reel.png (made for this face). */
     struct VoltageTapeViz : public Viz, private juce::Timer
     {
-        VoltageTapeViz (HandleMap& hm, te::Plugin& p, juce::Colour c) : Viz (hm, p, c) { startTimerHz (8); }
+        VoltageTapeViz (HandleMap& hm, te::Plugin& p, juce::Colour c) : Viz (hm, p, c) { startTimerHz (8); lastMs = juce::Time::getMillisecondCounterHiRes(); }
         void timerCallback() override
         {
             auto* vp = dynamic_cast<SqVoltageTapePlugin*> (&plugin); if (vp == nullptr) return;
@@ -1582,37 +1585,125 @@ namespace Skins
             if (have && d == lastDrive && b == lastBias && bu == lastBump && sp == lastSpeed && e == lastEq && w == lastWow && f == lastFlutter) return;
             reading = SqVoltageTapePlugin::measure (vp->unit.get(), d, b, sp, e, bu); lastDrive = d; lastBias = b; lastBump = bu; lastSpeed = sp; lastEq = e; lastWow = w; lastFlutter = f; have = true; repaint();
         }
+        static juce::Image picture (const char* resource)
+        {
+            int size = 0; if (auto data = BinaryData::getNamedResource (resource, size)) return juce::ImageFileFormat::loadFrom (data, (size_t) size);
+            return {};
+        }
+        /** The transport's place in this display: the picture is 1400 x 790, kept whole, at the left. */
+        juce::Rectangle<float> deckArea() const
+        {
+            auto r = getLocalBounds().toFloat().reduced (4.0f); const float w = juce::jmin (r.getWidth() * 0.74f, r.getHeight() * 1400.0f / 790.0f);
+            return juce::Rectangle<float> (w, w * 790.0f / 1400.0f).withPosition (r.getX(), r.getY() + (r.getHeight() - w * 790.0f / 1400.0f) * 0.5f);
+        }
         void paint (juce::Graphics& g) override
         {
-            auto r = getLocalBounds().toFloat().reduced (6.0f);
-            auto left = r.removeFromLeft (juce::jmin (200.0f, r.getWidth() * 0.36f)).reduced (4.0f); r.removeFromLeft (8.0f);
-            auto caption = r.removeFromTop (16.0f);
-            g.setColour (juce::Colours::black.withAlpha (0.4f)); g.fillRoundedRectangle (left, 4.0f);
-            g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.getUnion (caption).expanded (4.0f, 2.0f), 4.0f);
-            if (! have) return;
+            static const juce::Image plate = picture ("vt_plate_jpg"), reel = picture ("vt_reel_png");
+            const double now = juce::Time::getMillisecondCounterHiRes(); const float dt = (float) juce::jlimit (0.0, 0.1, (now - lastMs) / 1000.0); lastMs = now;
+            const float level = activityDb();                                   // the track's level, as the meter beside the faders reads it
+            const bool sounding = level > -60.0f;
+            run += ((sounding ? 1.0f : 0.0f) - run) * juce::jmin (1.0f, dt * 2.2f);                    // the reels take a moment to start and to stop
+            clock += dt * run;
+            const float drift = (lastWow * (std::sin ((float) clock * 3.456f) + 0.35f * std::sin ((float) clock * 8.168f + 1.0f))
+                               + lastFlutter * (0.8f * std::sin ((float) clock * 59.69f) + 0.4f * std::sin ((float) clock * 144.5f + 2.0f))) * run;   // % of speed
+            const float degreesASecond = (lastSpeed <= 0 ? 75.0f : lastSpeed == 1 ? 150.0f : 300.0f) * (1.0f + drift * 0.02f);
+            angleL += degreesASecond * dt * run; angleR += degreesASecond * dt * run * 0.82f;                          // the take-up reel is fuller, so it turns slower
+            if (angleL > 360.0f) angleL -= 360.0f; if (angleR > 360.0f) angleR -= 360.0f;
+
+            const auto deck = deckArea(); const float k = deck.getWidth() / 1400.0f;
+            auto at = [&] (float x, float y) { return juce::Point<float> (deck.getX() + x * k, deck.getY() + y * k); };
+            if (plate.isValid())
+            {
+                const float scale = g.getInternalContext().getPhysicalPixelScaleFactor(); const int w = juce::roundToInt (deck.getWidth() * scale), h = juce::roundToInt (deck.getHeight() * scale);
+                if (w > 0 && h > 0 && (! plateFit.isValid() || plateFit.getWidth() != w || plateFit.getHeight() != h)) plateFit = plate.rescaled (w, h, juce::Graphics::highResamplingQuality);
+                g.setOpacity (1.0f); g.drawImage (plateFit, deck, juce::RectanglePlacement::stretchToFit);
+            }
+            else { g.setColour (juce::Colour (0xff1a1c19)); g.fillRoundedRectangle (deck, 5.0f); }
+
+            auto drawReel = [&] (float cx, float cy, float degrees)
+            {
+                if (! reel.isValid()) return;
+                const float size = 364.0f * k, s = size / (float) reel.getWidth(); const auto c = at (cx, cy);
+                g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillEllipse (c.x - size * 0.5f + 1.0f, c.y - size * 0.5f + 3.0f * k * 3.0f, size, size);      // its shadow on the deck
+                g.setOpacity (1.0f);                                                // a picture is drawn at the brush's opacity: the shadow's must not carry over
+                g.drawImageTransformed (reel, juce::AffineTransform::translation (-(float) reel.getWidth() * 0.5f, -(float) reel.getHeight() * 0.5f)
+                                                  .rotated (juce::degreesToRadians (degrees)).scaled (s).translated (c.x, c.y));
+            };
+            drawReel (309.3f, 266.5f, angleL); drawReel (1088.6f, 267.2f, angleR + 40.0f);
+
+            // the two meters, in the glass the picture leaves empty: the level into the tape (the track's level with Drive on
+            // top) and the level coming out. 0 on the scale is -12 dBFS.
+            const float into = sounding ? level + lastDrive + 12.0f : -40.0f, outOf = sounding ? level + 12.0f : -40.0f;
+            needleIn += (into - needleIn) * juce::jmin (1.0f, dt * (into > needleIn ? 11.0f : 4.0f)); needleOut += (outOf - needleOut) * juce::jmin (1.0f, dt * (outOf > needleOut ? 11.0f : 4.0f));
+            if (into > 3.0f) peakIn = 1.0f; if (outOf > 3.0f) peakOut = 1.0f;
+            peakIn = juce::jmax (0.0f, peakIn - dt * 0.9f); peakOut = juce::jmax (0.0f, peakOut - dt * 0.9f);
+            const float glow = juce::jlimit (0.0f, 1.0f, (lastDrive + 12.0f) / 36.0f) * (0.4f + 0.6f * run);
+            auto meter = [&] (float x0, float y0, float x1, float y1, float db, float peak, const char* title, float lamp)
+            {
+                const auto a = at (x0, y0), b = at (x1, y1); const juce::Rectangle<float> box (a.x, a.y, b.x - a.x, b.y - a.y); const float w = box.getWidth(), h = box.getHeight();
+                juce::Graphics::ScopedSaveState ss (g); g.reduceClipRegion (box.reduced (3.0f * k * 2.0f).toNearestInt());
+                juce::ColourGradient lit (juce::Colour (0xffffc46e).withAlpha (0.20f + 0.30f * lamp), box.getCentreX(), box.getBottom() + 8.0f, juce::Colour (0x00ffaa46), box.getCentreX() + w * 0.62f, box.getBottom() + 8.0f, true);
+                g.setGradientFill (lit); g.fillRect (box);
+                const float cx = box.getCentreX(), cy = box.getBottom() + h * 0.72f, R = h * 1.42f;
+                auto angleFor = [] (float d) { const float n = juce::jlimit (0.0f, 1.0f, (d + 20.0f) / 23.0f); return juce::degreesToRadians (-40.0f + 80.0f * std::pow (n, 1.25f)); };   // 0 = straight up
+                auto on = [&] (float ang, float radius) { return juce::Point<float> (cx + std::sin (ang) * radius, cy - std::cos (ang) * radius); };
+                juce::Path arc; arc.addCentredArc (cx, cy, R, R, 0.0f, angleFor (-20.0f), angleFor (0.0f), true); g.setColour (juce::Colour (0xffefe6cf)); g.strokePath (arc, juce::PathStrokeType (juce::jmax (1.0f, 1.2f * k * 1.6f)));
+                juce::Path hot; hot.addCentredArc (cx, cy, R, R, 0.0f, angleFor (0.0f), angleFor (3.0f), true); g.setColour (juce::Colour (0xffff5a44)); g.strokePath (hot, juce::PathStrokeType (juce::jmax (1.5f, 2.4f * k * 1.6f)));
+                g.setFont (Theme::font (juce::jmax (7.5f, 13.0f * k * 1.25f)));
+                for (int d : { -20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3 })
+                {
+                    const bool major = d == -20 || d == -10 || d == -7 || d == -5 || d == -3 || d == 0 || d == 3; const float ang = angleFor ((float) d);
+                    g.setColour (d > 0 ? juce::Colour (0xffff7a66) : juce::Colour (0xffefe6cf)); g.drawLine (juce::Line<float> (on (ang, R), on (ang, R + (major ? 12.0f : 7.0f) * k * 1.3f)), major ? 1.4f : 0.9f);
+                    if (major) { const auto t = on (ang, R + 27.0f * k * 1.35f); g.drawText ((d > 0 ? "+" : "") + juce::String (d), juce::Rectangle<float> (40.0f, 12.0f).withCentre (t), juce::Justification::centred, false); }
+                }
+                g.setColour (juce::Colour (0xffbdb6a2)); g.setFont (Theme::font (juce::jmax (7.0f, 11.0f * k * 1.25f)));
+                g.drawText ("dB", juce::Rectangle<float> (60.0f, 11.0f).withCentre ({ cx, box.getY() + h * 0.64f }), juce::Justification::centred, false);
+                g.drawText (title, juce::Rectangle<float> (120.0f, 11.0f).withCentre ({ cx, box.getY() + h * 0.82f }), juce::Justification::centred, false);
+                const float ang = angleFor (juce::jlimit (-22.0f, 3.6f, db));
+                g.setColour (juce::Colours::black.withAlpha (0.5f)); g.drawLine (juce::Line<float> ({ cx + 2.0f, cy + 3.0f }, on (ang, R + 8.0f * k) + juce::Point<float> (2.0f, 3.0f)), 2.0f);
+                g.setColour (juce::Colour (0xfffff3d6)); g.drawLine (juce::Line<float> ({ cx, cy }, on (ang, R + 8.0f * k)), 1.5f);
+                const float lampR = juce::jmax (2.5f, 6.0f * k * 1.2f); const juce::Point<float> lampAt (box.getRight() - 24.0f * k, box.getY() + 24.0f * k);
+                g.setColour (peak > 0.02f ? juce::Colour (0xffff5a44).withAlpha (juce::jmin (1.0f, 0.35f + peak)) : juce::Colour (0xff3a1512)); g.fillEllipse (juce::Rectangle<float> (lampR * 2.0f, lampR * 2.0f).withCentre (lampAt));
+            };
+            meter (112.9f, 585.7f, 684.6f, 764.5f, needleIn, peakIn, "TO TAPE", glow); meter (715.4f, 585.7f, 1279.4f, 764.5f, needleOut, peakOut, "OUTPUT", glow * 0.8f);
+
+            // beside the machine: what the tape is doing, worked out from its parts
+            auto side = getLocalBounds().toFloat().reduced (4.0f); side.removeFromLeft (deck.getWidth() + 8.0f);
+            if (side.getWidth() < 90.0f || ! have) return;
+            g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (side, 4.0f);
             g.setFont (Theme::font (9.0f));
+            auto signedDb = [] (double v) { return (v >= 0 ? "+" : "") + juce::String (v, 1) + " dB"; };
+            const float rowH = juce::jlimit (15.0f, 22.0f, (side.getHeight() - 70.0f) / 9.0f);
             auto row = [&] (int i, const juce::String& label, const juce::String& value, juce::Colour c)
             {
-                auto line = left.reduced (8.0f, 6.0f).withHeight (15.0f).translated (0.0f, (float) i * 16.0f);
+                auto line = side.reduced (8.0f, 6.0f).withHeight (rowH).translated (0.0f, (float) i * rowH);
                 g.setColour (Theme::dim()); g.drawText (label, line.toNearestInt(), juce::Justification::centredLeft);
                 g.setColour (c); g.drawText (value, line.toNearestInt(), juce::Justification::centredRight);
             };
-            auto signedDb = [] (double v) { return (v >= 0 ? "+" : "") + juce::String (v, 1) + " dB"; };
-            row (0, "FLUX CURVE", (reading.lowUs > 0 ? juce::String (juce::roundToInt (reading.lowUs)) + " + " : juce::String()) + juce::String (reading.highUs, reading.highUs == std::floor (reading.highUs) ? 0 : 1) + " us", Theme::text());
+            row (0, "SPEED", SqVoltageTapePlugin::speedNames()[juce::jlimit (0, 2, lastSpeed)], Theme::text());
             row (1, "BIAS", reading.biasState == 0 ? "UNDER" : reading.biasState == 1 ? "WORKING RANGE" : "OVER", reading.biasState == 1 ? Theme::text() : Theme::amber());
             row (2, "3RD HARMONIC", juce::String (reading.third, 1) + " dB", accent);
             row (3, "5TH HARMONIC", juce::String (reading.fifth, 1) + " dB", accent.withAlpha (0.8f));
             row (4, "AT 50 HZ", signedDb (reading.at50), Theme::text());
             row (5, "AT 10 KHZ", signedDb (reading.at10k), Theme::text());
             row (6, "AT 20 KHZ", signedDb (reading.at20k), Theme::text());
-            if (left.getHeight() > 140.0f) row (7, "WOW + FLUTTER", juce::String (lastWow + lastFlutter, 2) + " % PEAK", Theme::dim());
-            const auto wave = reading.wave; const size_t n = wave.size();
-            drawWave (g, r, [] (float t) { return std::sin (t * 12.566f) * 0.9f; }, Theme::dim().withAlpha (0.5f), 1.2f);
-            if (n > 1) drawWave (g, r, [&wave, n] (float t) { return wave[(size_t) juce::jlimit (0, (int) n - 1, (int) (t * (float) (n - 1)))]; }, accent, 2.0f);
-            g.setFont (Theme::font (9.0f)); g.setColour (Theme::text().withAlpha (0.8f));
-            g.drawText ("worked out from the tape:  test sine -0.9 dBFS  ->  kept at " + juce::String (reading.levelDb + 20.0 * std::log10 (0.9), 1) + " dBFS (level-matched)", caption.toNearestInt(), juce::Justification::centredLeft, true);
+            row (7, "WOW + FLUTTER", juce::String (lastWow + lastFlutter, 2) + " % PEAK", Theme::dim());
+            row (8, "DRIFT NOW", (drift >= 0 ? "+" : "") + juce::String (drift, 2) + " %", accent);
+            // the speed drift as it happens, under the numbers
+            auto scope = side.reduced (8.0f, 6.0f); scope.removeFromTop (rowH * 9.0f + 4.0f);
+            if (scope.getHeight() > 24.0f)
+            {
+                trace[(size_t) traceAt] = drift; traceAt = (traceAt + 1) % (int) trace.size();
+                const float full = juce::jmax (0.1f, std::ceil ((lastWow * 1.35f + lastFlutter * 1.2f) * 10.0f) / 10.0f), mid = scope.getCentreY();
+                g.setColour (Theme::dim().withAlpha (0.35f)); g.drawHorizontalLine (juce::roundToInt (mid), scope.getX(), scope.getRight());
+                juce::Path p; for (size_t i = 0; i < trace.size(); ++i) { const float x = scope.getX() + scope.getWidth() * (float) i / (float) (trace.size() - 1), y = mid - juce::jlimit (-1.1f, 1.1f, trace[((size_t) traceAt + i) % trace.size()] / full) * scope.getHeight() * 0.42f; if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y); }
+                g.setColour (accent); g.strokePath (p, juce::PathStrokeType (1.3f));
+                g.setColour (Theme::dim()); g.setFont (Theme::font (8.0f)); g.drawText ("+/-" + juce::String (full, 1) + " %", scope.toNearestInt(), juce::Justification::topRight);
+            }
         }
-        SqVoltageTapePlugin::Reading reading; bool have = false; int lastSpeed = -1, lastEq = -1; float lastDrive = 0, lastBias = 0, lastBump = 0, lastWow = 0, lastFlutter = 0;
+        SqVoltageTapePlugin::Reading reading; bool have = false; int lastSpeed = 1, lastEq = -1; float lastDrive = 0, lastBias = 0, lastBump = 0, lastWow = 0, lastFlutter = 0;
+        juce::Image plateFit; double lastMs = 0, clock = 0; float run = 0, angleL = 0, angleR = 0, needleIn = -40.0f, needleOut = -40.0f, peakIn = 0, peakOut = 0;
+        std::array<float, 120> trace {}; int traceAt = 0;
     };
     /** Voltage Power: the same idea - every number and the wave come from the plug-in's own circuit at its present settings. */
     struct VoltagePowerViz : public Viz, private juce::Timer
@@ -2534,7 +2625,7 @@ namespace Skins
         else if (name == "Voltage Bridge") { s.family = Family::voltageBridge; s.knob = KnobStyle::vintage; s.width = 900; s.groups = { G ("COMPRESS", { "Threshold", "Ratio", "Gain" }, true), G ("TIMING", { "Attack", "Recovery" }), G ("OUTPUT", { "Mix", "Quality" }) }; }
         else if (name == "Voltage Overdrive") { s.family = Family::voltageOverdrive; s.knob = KnobStyle::vintage; s.groups = { G ("DRIVE", { "Drive", "Tone" }, true), G ("DIODES", { "Diodes", "Symmetry" }), G ("OUTPUT", { "Output", "Mix", "Quality" }) }; }
         else if (name == "Voltage Capture") { s.family = Family::voltageCapture; s.knob = KnobStyle::vintage; s.groups = { G ("MODEL", { "Model" }, true), G ("LEVEL", { "Input", "Output", "Mix" }) }; }
-        else if (name == "Voltage Tape")  { s.family = Family::voltageTape; s.knob = KnobStyle::vintage; s.width = 820; s.groups = { G ("TAPE", { "Drive", "Bias" }, true), G ("MACHINE", { "Speed", "EQ", "Head Bump" }), G ("TRANSPORT", { "Wow", "Flutter" }), G ("OUTPUT", { "Output", "Mix", "Quality" }) }; }
+        else if (name == "Voltage Tape")  { s.family = Family::voltageTape; s.knob = KnobStyle::vintage; s.width = 820; s.height = 660; s.vizH = 350; s.groups = { G ("TAPE", { "Drive", "Bias" }, true), G ("MACHINE", { "Speed", "EQ", "Head Bump" }), G ("TRANSPORT", { "Wow", "Flutter" }), G ("OUTPUT", { "Output", "Mix", "Quality" }) }; }
         else if (name == "Voltage Power") { s.family = Family::voltagePower; s.knob = KnobStyle::vintage; s.groups = { G ("STAGE", { "Drive", "Bias", "Tube" }, true), G ("TRANSFORMER", { "Load", "Iron" }), G ("OUTPUT", { "Output", "Mix", "Quality" }) }; }
         else if (name == "Scorch Drive")  { s.family = Family::sat; s.knob = KnobStyle::chicken; s.groups = { G ("DRIVE", { "Drive", "Highpass", "Out Level" }, true) }; }
         else if (name == "Lumen Channel" || name == "Lumen Buss") { s.family = Family::console; s.knob = KnobStyle::vintage; s.groups = { G ("CONSOLE", { "Input" }, true) }; }
